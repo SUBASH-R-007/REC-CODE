@@ -72,3 +72,20 @@ if (( failures > 0 )); then
   exit 1
 fi
 echo "OK: all ${#REQUIRED[@]} settings verified."
+
+# The record the worker reads for the settings it cannot read itself
+# (apps/judge-worker/src/hardening.ts, ROOT_ATTESTATION): it runs as
+# `recjudge`, and net.core.bpf_jit_harden is mode 0600. Root-owned file in a
+# root-owned directory, replaced atomically; only written when everything
+# passed. A key the worker CAN read it reads live, never from here.
+if [[ "$(id -u)" == 0 ]]; then
+  attest_dir=/run/recjudge-host
+  install -d -m 0755 -o root -g root "$attest_dir"
+  tmp="$(mktemp "$attest_dir/.verified-sysctls.XXXXXX")"
+  for entry in "${REQUIRED[@]}"; do
+    key="${entry%%=*}"
+    printf '%s=%s\n' "$key" "$(cat "/proc/sys/${key//.//}")" >> "$tmp"
+  done
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$attest_dir/verified-sysctls"
+fi

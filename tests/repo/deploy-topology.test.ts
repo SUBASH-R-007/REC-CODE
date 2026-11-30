@@ -193,6 +193,30 @@ describe("no secret is in the repository", () => {
   });
 });
 
+describe("the judge host's cloud-init survives its own rendering", () => {
+  it("still lets the bootstrap fill in nftables.conf after every placeholder in the file is substituted", () => {
+    /**
+     * cloud-init.yaml's header tells the operator to substitute every
+     * placeholder in the file, "for example with sed". Its embedded
+     * bootstrap renders infra/judge/nftables.conf with the SAME tokens, so
+     * a whole-file substitution rewrote the bootstrap's own sed into a
+     * no-op, the firewall kept its placeholders and `nft -c` stopped the
+     * bootstrap — the first time a judge VM was built from it. Render the
+     * file the documented way and check the bootstrap can still name every
+     * token nftables.conf has.
+     */
+    const rendered = readRepoFile("infra/judge/cloud-init.yaml").replace(/@[A-Z_]+@/g, "RENDERED");
+    const tokens = [...new Set(readRepoFile("infra/judge/nftables.conf").match(/@[A-Z_]+@/g) ?? [])];
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const token of tokens) {
+      const name = token.slice(1, -1);
+      expect(rendered, `the rendered bootstrap can no longer substitute ${token} in nftables.conf`).toContain(
+        `\${at}${name}\${at}`,
+      );
+    }
+  });
+});
+
 describe("the ops scripts", () => {
   const scripts = findFiles({ under: ["scripts/ops"], extensions: [".sh"] });
 

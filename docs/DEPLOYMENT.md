@@ -170,9 +170,9 @@ cd /opt/recx && sudo git checkout <commit>
 §13):
 
 ```bash
-zstd -dc recx-web-<commit>.tar.zst   | sudo docker load
-zstd -dc recx-tools-<commit>.tar.zst | sudo docker load
 sha256sum -c SHA256SUMS
+sudo docker load -i recx-web-<commit>.tar
+sudo docker load -i recx-tools-<commit>.tar
 ```
 
 **or build them on the server** from the same commit:
@@ -437,8 +437,8 @@ needs, with a `SHA256SUMS` over all of it:
 
 | File | |
 |---|---|
-| `recx-web-<commit>.tar.zst` | the application image (`docker load`) |
-| `recx-tools-<commit>.tar.zst` | the tools image |
+| `recx-web-<commit>.tar` | the application image (`docker load -i`; ~180 MB, layers already compressed) |
+| `recx-tools-<commit>.tar` | the tools image (~770 MB) |
 | `toolchains.tar.xz` | the judge's eleven toolchains, verified in isolate |
 | `recx-<commit>.tar.gz` | the source at that commit (`git archive`) — includes this guide and `deploy/` |
 | `IMAGES.txt` | image IDs and the public-image digests the env file pins |
@@ -458,8 +458,21 @@ Recorded with dates in `docs/RUNBOOK.md` §3. In short:
   refused), production reference data with no demo account, sign-in forcing
   a new password; Redis refusing unauthenticated clients; a nightly backup
   set taken and verified.
-* **Tested in a nested-KVM VM on the same laptop:** the judge VM built from
-  `cloud-init.yaml` by `judge-vm.sh` — see the RUNBOOK row for exactly how
-  far it got.
-* **Not tested:** a real server, a real certificate, a real 300-student
-  burst on this topology, and the multi-host files.
+* **Tested in a nested-KVM VM on the same laptop (five builds, 2026-11-30):**
+  `judge-vm.sh` built the judge from `cloud-init.yaml` unattended — archives
+  served and fetched whole, bootstrap complete, the VM restarted into the
+  hardened boot path, `verify-host.sh` 14/14, the worker's own check
+  *host hardening verified*, all 11 languages advertised, sandbox self-check
+  12/12, calibration measured. Against the **production** web app (the
+  single-host stack above) the node registered **ONLINE**, hardened,
+  self-check OK and **eligible for the graded lanes** — the state a laptop
+  judge can never reach — and validating a checker-scored draft through it
+  judged the C++ and Python models AC and the deliberately wrong one WA, then
+  published it. The five builds found five defects, all fixed (RUNBOOK §3),
+  two of which would have stopped every real judge: the worker could not read
+  a root-only kernel setting on Ubuntu 24.04 and so refused all jobs, and
+  `cloud-init.yaml` rewrote its own firewall placeholders when rendered as
+  its header instructs.
+* **Not tested:** a real server, a real public certificate (the VM trusted
+  the test stack's internal CA for the run), a VM larger than 3 vCPUs / 4 GB,
+  a real 300-student burst on this topology, and the multi-host files.

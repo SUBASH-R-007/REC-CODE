@@ -222,6 +222,34 @@ for _ in $(seq 1 720); do
   sleep 5
 done
 [ "${got:-0}" -ge "$want" ] || die "the VM did not fetch its archives within 60 min — check: virsh console recx-$NODE_ID"
-step "archives fetched; the VM is provisioning itself and will reboot into the hardened boot path."
-step "watch it:  virsh console recx-$NODE_ID   (bootstrap log: /var/log/recjudge-bootstrap.log in the VM)"
-step "then /admin/judge shows $NODE_ID ONLINE with its first heartbeat (~10 min with a toolchain archive)."
+# The server logs a request when its response STARTS, not when the body has
+# been sent: stopping here cut the 600 MB toolchain archive short in testing
+# ("curl: (18) transfer closed with 151351452 bytes remaining"), and the
+# VM's checksum then stopped its bootstrap. So keep serving until nothing
+# has had a connection open to the server for 15 seconds.
+quiet=0
+for _ in $(seq 1 360); do
+  if ss -Htn state established "( sport = :$SERVE_PORT )" | grep -q .; then quiet=0; else quiet=$((quiet + 1)); fi
+  [ "$quiet" -ge 3 ] && break
+  sleep 5
+done
+[ "$quiet" -ge 3 ] || die "the VM was still downloading after 30 min — check: virsh console recx-$NODE_ID"
+kill "$SERVER" 2>/dev/null || true
+step "archives fetched; the VM is provisioning itself (bootstrap log: /var/log/recjudge-bootstrap.log in the VM)"
+
+# virt-install runs a --cloud-init first boot as an install phase in which a
+# reboot STOPS the domain, and restarts it itself only while attached — it is
+# not, with --noautoconsole. So the bootstrap's closing reboot leaves the VM
+# shut off, and nothing starts it (found by building one, 2026-11-30). Wait
+# for that, then start it into the hardened boot path. A bootstrap that fails
+# never reboots (cloud-init's power_state is conditional on it finishing), so
+# a VM still running after an hour is one to look at.
+for _ in $(seq 1 360); do
+  [ "$(virsh domstate "recx-$NODE_ID" 2>/dev/null)" = "shut off" ] && break
+  sleep 10
+done
+[ "$(virsh domstate "recx-$NODE_ID" 2>/dev/null)" = "shut off" ] \
+  || die "the bootstrap has not finished after 60 min — check: virsh console recx-$NODE_ID, then /var/log/recjudge-bootstrap.log"
+virsh start "recx-$NODE_ID" >/dev/null
+step "bootstrap done; VM started into the hardened boot path (autostart is on for later boots)."
+step "then /admin/judge shows $NODE_ID ONLINE with its first heartbeat, within a minute."

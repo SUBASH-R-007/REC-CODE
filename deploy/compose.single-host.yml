@@ -46,8 +46,10 @@
 # Started on a development laptop under Docker Desktop with RECX_PUBLIC_HOST
 # set to localhost (docs/RUNBOOK.md §3 has the row): every service healthy,
 # migrations applied through the tools image, a super-admin bootstrapped and
-# signed in. Not run here on a real server, with a real certificate or with
-# the judge VM — the RUNBOOK row says what would have to be true.
+# signed in; and with a judge VM built by judge-vm.sh under nested KVM, which
+# registered ONLINE and hardened against this stack and judged a validation
+# run. Not run here on a real server, with a real certificate or with a
+# full-size judge — the RUNBOOK rows say what would have to be true.
 #
 # ── Images are pinned by DIGEST ────────────────────────────────────────────
 # As in every file under deploy/: each image comes from a required variable,
