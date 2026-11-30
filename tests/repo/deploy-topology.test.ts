@@ -32,6 +32,10 @@ describe("the deployment files exist and say they have not been run", () => {
       // database. Its cluster is in this file too, because a sandbox on
       // the database host would be a sandbox one network hop from every
       // submission the platform has ever stored.
+      // The first real deployment is ONE server (docs/DEPLOYMENT.md): its
+      // application side in one project, with the judge in a KVM VM beside
+      // it rather than in any compose file.
+      "deploy/compose.single-host.yml",
       "deploy/compose.sql-judge.yml",
     ]);
     expect(readRepoFile("deploy/Caddyfile").length).toBeGreaterThan(500);
@@ -118,6 +122,26 @@ describe("only the edge publishes a port to the world", () => {
       (m) => m[1]!,
     );
     expect(published.sort()).toEqual(["443:443", "443:443/udp", "80:80"]);
+  });
+
+  it("on a single host, publishes only the edge to the world and everything else to one address", () => {
+    /**
+     * One server holds the database AND the edge, so the difference between
+     * "published" and "published on an address" is the whole of the
+     * database host's rule above. Postgres is bound to the host's loopback
+     * (backups, migrations), Redis to the judge VM's bridge address — never
+     * to every interface, which is what a bare "5432:5432" means.
+     */
+    const published = [
+      ...readRepoFile("deploy/compose.single-host.yml").matchAll(/^\s*-\s*"([^"]*\d+:\d+[^"]*)"/gm),
+    ].map((m) => m[1]!);
+    const toTheWorld = published.filter((p) => /^\d+:\d+(\/udp)?$/.test(p));
+    expect(toTheWorld.sort()).toEqual(["443:443", "443:443/udp", "80:80"]);
+    const bound = published.filter((p) => !toTheWorld.includes(p));
+    expect(bound.sort()).toEqual([
+      "${RECX_JUDGE_BRIDGE_IP:?the host's address on the judge VM bridge, normally 192.168.122.1}:6379:6379",
+      "127.0.0.1:5432:5432",
+    ]);
   });
 });
 
@@ -322,6 +346,18 @@ describe("the compose files and the processes agree on variable names", () => {
       schema: () => schemaKeys("apps/scheduler/src/config.ts", "const shape = {"),
     },
     {
+      what: "the single-host web app",
+      file: "deploy/compose.single-host.yml",
+      service: "web",
+      schema: () => schemaKeys("apps/web/src/lib/env.ts", "const shape = {"),
+    },
+    {
+      what: "the single-host scheduler",
+      file: "deploy/compose.single-host.yml",
+      service: "scheduler",
+      schema: () => schemaKeys("apps/scheduler/src/config.ts", "const shape = {"),
+    },
+    {
       what: "the judge worker",
       file: "deploy/compose.judge.yml",
       service: "judge-worker",
@@ -352,8 +388,10 @@ describe("the compose files and the processes agree on variable names", () => {
      * LOCKED, so outside development its config REFUSES a missing
      * DATABASE_URL_DIRECT rather than falling back to the pooled URL.
      */
-    const scheduler = serviceEnv("deploy/compose.app.yml", "scheduler");
-    expect(scheduler.some((key) => key.replace(/_FILE$/, "") === "DATABASE_URL_DIRECT")).toBe(true);
+    for (const file of ["deploy/compose.app.yml", "deploy/compose.single-host.yml"]) {
+      const scheduler = serviceEnv(file, "scheduler");
+      expect(scheduler.some((key) => key.replace(/_FILE$/, "") === "DATABASE_URL_DIRECT"), file).toBe(true);
+    }
     expect(readRepoFile("apps/scheduler/src/config.ts")).toContain(
       "is required outside development (the scheduler needs the direct, non-pooled URL)",
     );
@@ -367,8 +405,10 @@ describe("the compose files and the processes agree on variable names", () => {
      * variable must be on, or every per-address rate limit is inert and
      * every audit row loses its ipHash while looking perfectly healthy.
      */
-    expect(serviceEnv("deploy/compose.app.yml", "web")).toContain("TRUST_PROXY");
-    expect(readRepoFile("deploy/compose.app.yml")).toMatch(/TRUST_PROXY:\s*"true"/);
+    for (const file of ["deploy/compose.app.yml", "deploy/compose.single-host.yml"]) {
+      expect(serviceEnv(file, "web"), file).toContain("TRUST_PROXY");
+      expect(readRepoFile(file), file).toMatch(/TRUST_PROXY:\s*"true"/);
+    }
   });
 
   it("passes every secret a process reads as a file, not as a value", () => {
