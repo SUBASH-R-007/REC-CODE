@@ -107,3 +107,33 @@ describe("the routes a sitting talks to", () => {
     ).toContain('args.attempt.examSessionId !== null');
   });
 });
+
+describe("the page that renders a sitting", () => {
+  const ATTEMPT_PAGE = "apps/web/src/app/(exam)/assessments/[slug]/attempt/page.tsx";
+
+  it("checks containment, so a paper cannot be read outside its browser", () => {
+    expect(readRepoFile(ATTEMPT_PAGE)).toContain("checkPageContainment(");
+  });
+
+  it("hands containment the attempt's REC Exam Browser sitting, or it refuses that browser", () => {
+    /**
+     * The same shape of defect as the hall above, with the opposite symptom.
+     * `verifyExamBrowserRequest` checks a request against the sitting the
+     * ATTEMPT names; this page built its attempt for the check without
+     * that column, so the expected sitting was always null and every
+     * KIOSK_RECX paper was refused (`unknown_sitting`) by the page that
+     * renders it — inside the very exam browser that had just started it.
+     * Found by sitting one on a laptop: start succeeded, the paper never
+     * appeared. The routes were right all along, because `guardAttempt`
+     * passes the whole attempt row.
+     */
+    expect(
+      readRepoFile(ATTEMPT_PAGE),
+      "the attempt page must pass the attempt's examBrowserSittingId to checkPageContainment",
+    ).toContain("examBrowserSittingId: live.examBrowserSittingId");
+    expect(
+      readRepoFile("apps/web/src/lib/exam/containment.ts"),
+      "the REC Exam Browser check still reads the expected sitting off the attempt, which is what makes the line above load-bearing",
+    ).toContain("expectedSittingId: args.attempt.examBrowserSittingId ?? null");
+  });
+});
