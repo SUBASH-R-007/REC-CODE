@@ -92,8 +92,17 @@ export function buildSebConfig(options: SebConfigOptions): string {
     // helps: it removes the easy drift, not the determined cheat.
     int("browserViewMode", 1),
     bool("allowBrowsingBackForward", false),
-    bool("newBrowserWindowByLinkPolicy", false),
-    bool("newBrowserWindowByScriptPolicy", false),
+    // INTEGER policies — 0 block, 1 open in the same window, 2 open a new
+    // window — and SEB's default is 2. They were written as booleans, and
+    // SEB for Windows maps this key with a switch on integer values, so
+    // `false` matched nothing and every target="_blank" link opened a second
+    // window: the opposite of the comment above. 1 keeps a link working
+    // (it replaces the page) without a window to wander into, and
+    // ...BlockForeign narrows it to this site. The script policy is the
+    // macOS build's key; Windows reads only the link one.
+    int("newBrowserWindowByLinkPolicy", 1),
+    bool("newBrowserWindowByLinkBlockForeign", true),
+    int("newBrowserWindowByScriptPolicy", 1),
     bool("enableBrowserWindowToolbar", false),
     bool("showMenuBar", false),
     bool("showTaskBar", true),
@@ -106,6 +115,11 @@ export function buildSebConfig(options: SebConfigOptions): string {
     // Nothing but this college's own site loads at all.
     bool("URLFilterEnable", true),
     bool("URLFilterEnableContentFilter", true),
+    // No files in or out. SEB for Windows reads two keys; allowDownUploads
+    // is the macOS build's single one, and on its own it left Windows at
+    // its defaults.
+    bool("allowDownloads", false),
+    bool("allowUploads", false),
     bool("allowDownUploads", false),
     // A virtual machine is the standard way to run a "kiosk" browser and a
     // second, unwatched desktop beside it.

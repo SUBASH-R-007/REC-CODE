@@ -84,7 +84,75 @@ describe("the SEB configuration", () => {
   });
 });
 
+/** Each top-level setting and the plist type its value was written as. */
+function typedSettings(xml: string): Map<string, string> {
+  const settings = new Map<string, string>();
+  for (const m of xml.matchAll(/^ {2}<key>([^<]+)<\/key>\n {2}<(true|false|integer|string|array)\b/gm)) {
+    const type = m[2] === "true" || m[2] === "false" ? "bool" : m[2]!;
+    settings.set(m[1]!, type);
+  }
+  return settings;
+}
+
+describe("every setting is written with the type SEB reads it as", () => {
+  /**
+   * The file used to be correct XML with the wrong TYPE in it:
+   * newBrowserWindowByLinkPolicy is an integer policy (0 block, 1 same
+   * window, 2 new window) and SEB for Windows maps it with a switch on
+   * integer values, so the boolean this wrote matched nothing and SEB kept
+   * its default of 2 — every target="_blank" link opened a second window.
+   * Checked against SafeExamBrowser.Configuration's BrowserDataMapper and
+   * Keys (seb-win-refactoring), 2026-12-01.
+   */
+  const EXPECTED: Record<string, "bool" | "integer" | "string" | "array"> = {
+    startURL: "string",
+    sendBrowserExamKey: "bool",
+    examSessionClearCookiesOnStart: "bool",
+    allowQuit: "bool",
+    quitURL: "string",
+    quitURLConfirm: "bool",
+    browserViewMode: "integer",
+    allowBrowsingBackForward: "bool",
+    newBrowserWindowByLinkPolicy: "integer",
+    newBrowserWindowByLinkBlockForeign: "bool",
+    newBrowserWindowByScriptPolicy: "integer",
+    enableBrowserWindowToolbar: "bool",
+    showTaskBar: "bool",
+    allowSpellCheck: "bool",
+    browserWindowAllowReload: "bool",
+    showReloadButton: "bool",
+    URLFilterEnable: "bool",
+    URLFilterEnableContentFilter: "bool",
+    allowDownloads: "bool",
+    allowUploads: "bool",
+    allowVirtualMachine: "bool",
+    URLFilterRules: "array",
+  };
+
+  it.each(Object.entries(EXPECTED))("%s is a %s", (key, type) => {
+    expect(typedSettings(config()).get(key)).toBe(type);
+  });
+
+  it("keeps a link in the one window rather than opening another", () => {
+    const xml = config();
+    expect(xml).toContain("<key>newBrowserWindowByLinkPolicy</key>\n  <integer>1</integer>");
+    expect(xml).toContain("<key>newBrowserWindowByLinkBlockForeign</key>\n  <true/>");
+  });
+
+  it("turns downloads and uploads off under the keys SEB for Windows reads", () => {
+    const xml = config();
+    expect(xml).toContain("<key>allowDownloads</key>\n  <false/>");
+    expect(xml).toContain("<key>allowUploads</key>\n  <false/>");
+  });
+});
+
 describe("the launch link", () => {
+  it("keeps the signed token SEB needs, since SEB fetches the file without cookies", () => {
+    expect(sebLaunchUrl("https://rec.example/api/exam/seb-config/mid-sem?t=1796.abc_-")).toBe(
+      "sebs://rec.example/api/exam/seb-config/mid-sem?t=1796.abc_-",
+    );
+  });
+
   it("hands an https config to SEB over sebs:", () => {
     expect(sebLaunchUrl("https://rec.example/api/exam/mid-sem/seb-config")).toBe(
       "sebs://rec.example/api/exam/mid-sem/seb-config",

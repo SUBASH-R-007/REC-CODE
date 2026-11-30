@@ -1,7 +1,7 @@
 import { buildSebConfig } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
-import { AppError } from "@/lib/errors";
+import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { SEB_CONFIG_TOKEN_PARAM, sebConfigTokenValid } from "@/lib/exam/seb-config-link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,27 +23,40 @@ export const dynamic = "force-dynamic";
  * deployment's start URL, served so that one link on the readiness page
  * opens Safe Exam Browser on the right exam.
  *
- * Signed in, because the file names the paper and a college's own exam
- * timetable is not public. Not scoped any harder than that on purpose: it
- * carries no questions, no answers and no keys — the settings SEB needs
- * and nothing else — and a candidate who cannot sit the paper gains
- * nothing by holding it.
+ * Who may have it: a signed-in session (the "Download the .seb file"
+ * link), or a request carrying the readiness page's signed link token
+ * (`?t=`, lib/exam/seb-config-link.ts) — which is the only way the "Open in
+ * Safe Exam Browser" link can work, because SEB fetches the file itself
+ * with no cookies. Before the token, that fetch was redirected to the
+ * sign-in page and SEB received HTML instead of settings. Anything else gets
+ * a plain 401 rather than a redirect: a client that downloads configuration
+ * should never be handed a web page and asked to make sense of it.
+ *
+ * Not scoped any harder than that on purpose: it carries no questions, no
+ * answers and no keys — the settings SEB needs and nothing else — and a
+ * candidate who cannot sit the paper gains nothing by holding it.
  *
  * Offered for any paper rather than only a kiosk one: an invigilator
  * testing a hall before the day needs the file before the mode is final,
  * and a paper that is not KIOSK_SEB simply never checks the keys.
  */
 export async function GET(request: Request, context: { params: Promise<{ slug: string }> }): Promise<Response> {
-  try {
-    await requireUser();
-  } catch (error) {
-    if (error instanceof AppError) {
-      return Response.json({ error: error.message }, { status: error.status, headers: { "cache-control": "no-store" } });
-    }
-    throw error;
+  const { slug } = await context.params;
+  const url = new URL(request.url);
+  const token = url.searchParams.get(SEB_CONFIG_TOKEN_PARAM);
+  const allowed = token !== null ? sebConfigTokenValid(slug, token) : (await getCurrentUser()) !== null;
+  if (!allowed) {
+    return Response.json(
+      {
+        error:
+          token !== null
+            ? "This exam link has expired. Reload the readiness page and open Safe Exam Browser from there again."
+            : "Sign in to download this exam file.",
+      },
+      { status: 401, headers: { "cache-control": "no-store" } },
+    );
   }
 
-  const { slug } = await context.params;
   const paper = await db.assessment.findUnique({
     where: { slug },
     select: { slug: true, status: true },
@@ -58,7 +71,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
    * candidates to a different hostname than the one they reached us on is
    * a configuration whose key can never match.
    */
-  const origin = new URL(request.url).origin;
+  const origin = url.origin;
   const config = buildSebConfig({
     startUrl: `${origin}/assessments/${paper.slug}/readiness`,
     quitUrl: `${origin}/assessments`,

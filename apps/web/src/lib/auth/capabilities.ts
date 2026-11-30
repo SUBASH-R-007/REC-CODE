@@ -1379,6 +1379,18 @@ export const PUBLIC_ROUTES: readonly RouteRef[] = Object.freeze([
    * database trigger refuses to let fall.
    */
   "app/api/auth/second-factor/route.ts#POST",
+  /**
+   * The .seb file for a kiosk paper. Reachable with a signed-in session OR
+   * with the readiness page's signed link token -- because "Open in Safe
+   * Exam Browser" is a `seb://` link SEB fetches ITSELF, with no cookies,
+   * and behind the session alone it was redirected to the sign-in page and
+   * never opened an exam. What stands in for a guard without a session is
+   * the token (`lib/exam/seb-config-link.ts`): an HMAC over the paper and an
+   * expiry four hours out, so it opens one paper's settings for one
+   * afternoon. The file itself is a start URL and browser settings -- no
+   * questions, answers or keys, which the exposure sweep holds it to.
+   */
+  "app/api/exam/seb-config/[slug]/route.ts#GET",
 ] as const);
 
 export type StaffCapabilityKey = (typeof STAFF_CAPABILITIES)[number]["key"];
