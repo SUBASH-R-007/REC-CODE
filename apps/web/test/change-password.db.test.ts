@@ -151,7 +151,8 @@ describe.skipIf(!ENABLED)("changing your own password against recx_test", () => 
     actorId = await account("none", null);
     const result = await change({ current: "anything", next: NEW, confirm: NEW });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/sign-in page/i);
+    // No emailed link any more (2026-12-01): the department sets a temporary one.
+    if (!result.ok) expect(result.error).toMatch(/department coordinator.*temporary/i);
     expect(await hashOf(actorId)).toBeNull();
   }, 60_000);
 });
