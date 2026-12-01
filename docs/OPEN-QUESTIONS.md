@@ -4972,3 +4972,60 @@ high-stakes assessments until it has run cleanly through two practice
 contests. No contest has been run with real students on this deployment, so
 the condition is unmeetable before launch — and building the surface first
 would be building for a date rather than for a requirement.
+
+## Question pools: several problems for one question number (2026-12-01)
+
+**What a department asked for.** "Add multiple problems to the same question
+number; each candidate gets one at random; no two candidates who sit one
+after the other get the same problem." Built as follows, and three choices in
+it are worth recording.
+
+**A pool hangs off the question, not beside it.** `AssessmentProblem` stays
+THE question: its number, points, language narrowing and moderation are
+unchanged. The other problems are `AssessmentProblemAlternative` rows under
+it. Which one a candidate got is frozen into their layout as the question's
+`problemVersionId`, the field every exam route already read. So the run,
+check, snapshot and submit routes, rejudging and moderation needed no change,
+and marking needed only one: it matched a candidate's submission to the
+question's FIRST problem, and now matches it to the one they drew
+(`questionVersionFor`). The alternative was several `AssessmentProblem` rows
+at one position. That would have turned every reader that adds up a paper's
+questions into a pool-aware one, and each reader missed would have been a
+total that was quietly wrong.
+
+**"One after the other" means start order within a hall, not seat
+adjacency.** `AssessmentAttempt.seatLabel` exists but nothing in the
+application writes it, so there is no seat to be adjacent to. The rule
+implemented is this: a candidate never draws the problem that the previous
+sitting to START in the same hall drew. In a lab that is usually the person
+who logged in just ahead, often at the next machine. A department that wants
+true seat adjacency needs seat labels to be written first. That is the open
+part.
+
+**It is a guarantee, not a tendency.** The predecessor is read, and the new
+sitting written, inside one transaction under
+`pg_advisory_xact_lock('assessment-pool:<id>')`. `createdAt` is taken from
+the database clock after the lock is held, so "the last to start" is one
+well-defined row even when candidates press Start in the same instant.
+`exam-start-pools.db.test.ts` starts eight candidates concurrently. With the
+lock removed it failed three runs out of three, so the test has teeth.
+
+The draw itself is `drawFromPool` in `@recx/shared`. It is random from the
+attempt's seed and salted, so it does not correlate with the hidden-test
+order. That makes a disputed draw re-derivable from the stored seed and the
+predecessor's layout.
+
+The database keeps a pool honest with four triggers in
+`20261201120000_question_pools`:
+
+- an alternative is a frozen revision on its question's own paper;
+- one paper holds a revision once, across both tables, so a submission can
+  never belong to two questions;
+- nothing about an alternative changes after it is written;
+- the interactive and quality-hold refusals a question has apply to its
+  alternatives too.
+
+**Authoring** happens on the existing form: add a problem at a number a coding
+question already holds, and it joins that question's pool. That used to be
+refused as "the position is taken". Removing a pooled question's first problem
+promotes the next one rather than taking the whole pool with it.

@@ -11,6 +11,7 @@ import {
   createAssessment,
   removeAssessmentMcq,
   removeAssessmentProblem,
+  removeAssessmentProblemAlternative,
   scheduleExamSession,
   setAssessmentStatus,
 } from "@/server/actions/admin-assessments";
@@ -276,7 +277,12 @@ export function AddQuestionForm({ assessmentId, nextPosition }: { assessmentId: 
             setError(result.error);
             return;
           }
-          toast(`Question ${result.data.position} pinned at revision ${result.data.revision}.`, "success");
+          toast(
+            result.data.pooled
+              ? `Added to question ${result.data.position}'s pool at revision ${result.data.revision}: each candidate gets one of its ${result.data.poolSize} problems, worth the question's ${result.data.points} point${result.data.points === 1 ? "" : "s"}.`
+              : `Question ${result.data.position} pinned at revision ${result.data.revision}.`,
+            "success",
+          );
           router.refresh();
         })
       }
@@ -294,6 +300,13 @@ export function AddQuestionForm({ assessmentId, nextPosition }: { assessmentId: 
         {!pending && <ListPlus className="h-4 w-4" aria-hidden />}
         Add
       </Button>
+      {/* Question pools: said where the author types the number, because
+          reusing a number is the whole gesture. */}
+      <p className="w-full text-xs text-text-secondary">
+        To give candidates different problems for the same question, add another problem at that question&rsquo;s
+        number. Each candidate gets one of them at random, and two candidates who start one after the other never get
+        the same one.
+      </p>
       {error ? <p role="alert" className="w-full text-sm text-danger">{error}</p> : null}
     </form>
   );
@@ -414,7 +427,45 @@ export function RemoveQuestionButton({ assessmentProblemId }: { assessmentProble
       onClick={() =>
         start(async () => {
           const result = await removeAssessmentProblem({ assessmentProblemId });
-          toast(result.ok ? `Question ${result.data.position} removed.` : result.error, result.ok ? "success" : "error");
+          toast(
+            !result.ok
+              ? result.error
+              : result.data.promoted
+                ? `Problem removed. The next problem in question ${result.data.position}'s pool takes its place.`
+                : `Question ${result.data.position} removed.`,
+            result.ok ? "success" : "error",
+          );
+          router.refresh();
+        })
+      }
+    >
+      {!pending && <Trash2 className="h-3.5 w-3.5" aria-hidden />}
+      Remove
+    </Button>
+  );
+}
+
+/** Take one problem out of a question's pool (question pools). */
+export function RemoveAlternativeButton({ alternativeId }: { alternativeId: string }) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [pending, start] = useTransition();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      loading={pending}
+      onClick={() =>
+        start(async () => {
+          const result = await removeAssessmentProblemAlternative({ alternativeId });
+          toast(
+            !result.ok
+              ? result.error
+              : result.data.poolSize > 1
+                ? `Removed from question ${result.data.position}'s pool, which now has ${result.data.poolSize} problems.`
+                : `Removed. Question ${result.data.position} is an ordinary question again.`,
+            result.ok ? "success" : "error",
+          );
           router.refresh();
         })
       }

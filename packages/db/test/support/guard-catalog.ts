@@ -104,6 +104,8 @@ export const GUARD_FUNCTIONS = [
   "recx_refuse_held_assessment_problem",
   // 20261110090000_phase16e_consent_records
   "recx_refuse_consent_change",
+  // 20261201120000_question_pools
+  "recx_refuse_misplaced_question_alternative",
 ] as const;
 export type GuardFunction = (typeof GUARD_FUNCTIONS)[number];
 
@@ -444,6 +446,45 @@ export const GUARD_TRIGGERS: readonly GuardTrigger[] = [
     name: "AssessmentProblem_no_quality_hold",
     timing: "BEFORE INSERT OR UPDATE",
     table: "AssessmentProblem",
+    fn: "recx_refuse_held_assessment_problem",
+    level: "ROW",
+  },
+  // 20261201120000_question_pools
+  {
+    /**
+     * Question pools. An alternative is pinned as a question is -- a frozen
+     * revision, on the question's own paper, never changed afterwards --
+     * and one paper holds a revision ONCE across both tables, so a
+     * candidate's submission can never belong to two questions. No unique
+     * index spans two tables, so one function guards both sides.
+     */
+    name: "AssessmentProblemAlternative_pinned",
+    timing: "BEFORE INSERT OR UPDATE",
+    table: "AssessmentProblemAlternative",
+    fn: "recx_refuse_misplaced_question_alternative",
+    level: "ROW",
+  },
+  {
+    /** The mirror of AssessmentProblemAlternative_pinned; see that entry. */
+    name: "AssessmentProblem_not_an_alternative",
+    timing: "BEFORE INSERT OR UPDATE",
+    table: "AssessmentProblem",
+    fn: "recx_refuse_misplaced_question_alternative",
+    level: "ROW",
+  },
+  {
+    /** A pool is not a way round SPEC §11's interactive rule. */
+    name: "AssessmentProblemAlternative_no_interactive",
+    timing: "BEFORE INSERT OR UPDATE",
+    table: "AssessmentProblemAlternative",
+    fn: "recx_refuse_interactive_assessment_problem",
+    level: "ROW",
+  },
+  {
+    /** Nor round a held problem: the hold applies to every new pin. */
+    name: "AssessmentProblemAlternative_no_quality_hold",
+    timing: "BEFORE INSERT OR UPDATE",
+    table: "AssessmentProblemAlternative",
     fn: "recx_refuse_held_assessment_problem",
     level: "ROW",
   },

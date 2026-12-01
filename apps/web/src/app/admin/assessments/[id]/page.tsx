@@ -8,6 +8,7 @@ import { getAssessmentDetail } from "@/server/queries/admin-assessments";
 import {
   AddMcqForm,
   AddQuestionForm,
+  RemoveAlternativeButton,
   RemoveMcqButton,
   RemoveQuestionButton,
   ScheduleHallForm,
@@ -186,6 +187,13 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
           Each is pinned at the problem&rsquo;s live frozen revision, by id. A later revision of the problem does not
           change what this assessment asks.
         </p>
+        {assessment.problems.some((p) => p.alternatives.length > 0) ? (
+          <p className="mt-1 text-xs text-text-secondary">
+            A question with more than one problem is a pool: each candidate is given one of its problems when they
+            start, at random, and never the one the candidate who started just before them in the same hall was
+            given. Every problem in a pool is marked out of the question&rsquo;s points.
+          </p>
+        ) : null}
         {assessment.problems.length === 0 ? (
           <div className="mt-4">
             <EmptyState title="No questions yet" description="An empty paper cannot be published." />
@@ -207,13 +215,18 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                 </tr>
               </thead>
               <tbody>
-                {assessment.problems.map((p) => (
-                  <tr key={p.id} className="border-b border-border last:border-0">
+                {assessment.problems.flatMap((p) => [
+                  <tr key={p.id} className={p.alternatives.length > 0 ? "" : "border-b border-border last:border-0"}>
                     <td className={`${TD} tabular-nums`}>{p.position}</td>
                     <td className={TD}>
                       <Link href={`/problems/${p.slug}`} className="text-primary hover:underline">
                         {p.displayCode} {p.title}
                       </Link>
+                      {p.alternatives.length > 0 ? (
+                        <span className="ml-2 align-middle">
+                          <Badge tone="info">Pool of {p.alternatives.length + 1}</Badge>
+                        </span>
+                      ) : null}
                     </td>
                     <td className={`${TD} tabular-nums`}>r{p.revision}</td>
                     <td className={`${TD} tabular-nums`}>{p.points}</td>
@@ -232,8 +245,33 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                         <RemoveQuestionButton assessmentProblemId={p.id} />
                       </td>
                     ) : null}
-                  </tr>
-                ))}
+                  </tr>,
+                  // Question pools: the other problems this number may be
+                  // drawn from, under it, sharing its points and languages.
+                  ...p.alternatives.map((a, i) => (
+                    <tr
+                      key={a.id}
+                      className={i === p.alternatives.length - 1 ? "border-b border-border last:border-0" : ""}
+                    >
+                      <td className={`${TD} text-xs text-text-secondary`}>or</td>
+                      <td className={TD}>
+                        <Link href={`/problems/${a.slug}`} className="text-primary hover:underline">
+                          {a.displayCode} {a.title}
+                        </Link>
+                      </td>
+                      <td className={`${TD} tabular-nums`}>r{a.revision}</td>
+                      <td className={`${TD} text-xs text-text-secondary`}>same</td>
+                      {assessment.availableLanguages.length > 1 ? (
+                        <td className={`${TD} text-xs text-text-secondary`}>same</td>
+                      ) : null}
+                      {draft ? (
+                        <td className={TD}>
+                          <RemoveAlternativeButton alternativeId={a.id} />
+                        </td>
+                      ) : null}
+                    </tr>
+                  )),
+                ])}
               </tbody>
             </table>
           </div>

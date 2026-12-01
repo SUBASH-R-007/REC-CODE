@@ -215,10 +215,20 @@ export type AddAssessmentProblemInput = z.input<typeof addProblemSchema>;
  * Pin a problem into an assessment at its LIVE frozen version, by id and
  * never as a pointer — the same rule a contest follows, and for the same
  * reason: a later revision must not change what a candidate was asked.
+ *
+ * Question pools: a problem added at a number a coding question already
+ * holds joins THAT question's pool instead of being refused. Each candidate
+ * is then given one problem of the pool, drawn when they start, and two
+ * candidates who start one after the other in the same hall never get the
+ * same one (`startOrResumeAttempt`). The question keeps its points, its
+ * language narrowing and its moderation; `pooled` and `poolSize` let the
+ * form say which of the two happened.
  */
 export async function addAssessmentProblem(
   input: AddAssessmentProblemInput,
-): Promise<ActionResult<{ id: string; position: number; revision: number }>> {
+): Promise<
+  ActionResult<{ id: string; position: number; revision: number; pooled: boolean; poolSize: number; points: number }>
+> {
   return runAction(async () => {
     const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
     const parsed = addProblemSchema.parse(input);
@@ -328,6 +338,57 @@ export async function addAssessmentProblem(
      * papers until it has run cleanly through two practice contests.
      */
 
+    /**
+     * Question pools. The number is taken by a coding question, so this
+     * problem becomes another one that question may be drawn from. Its
+     * points are the question's: candidates drawing different problems for
+     * the same number must be marked out of the same total.
+     */
+    const question = await db.assessmentProblem.findUnique({
+      where: { assessmentId_position: { assessmentId: assessment.id, position: parsed.position } },
+      select: { id: true, position: true, points: true, _count: { select: { alternatives: true } } },
+    });
+    if (question) {
+      try {
+        await db.assessmentProblemAlternative.create({
+          data: {
+            assessmentProblemId: question.id,
+            assessmentId: assessment.id,
+            problemVersionId: problem.liveVersion.id,
+          },
+          select: { id: true },
+        });
+      } catch {
+        throw new ConflictError(
+          `That problem is already on this paper, so it cannot join question ${question.position}'s pool.`,
+        );
+      }
+      const poolSize = question._count.alternatives + 2;
+      await audit({
+        actorId: actor.id,
+        action: "assessment.problem_pooled",
+        entityType: "Assessment",
+        entityId: assessment.id,
+        sensitivity: "SENSITIVE",
+        metadata: {
+          position: String(question.position),
+          problem: parsed.problemSlug,
+          revision: String(problem.liveVersion.revision),
+          poolSize: String(poolSize),
+        },
+        ipHash: await requestIpHash(),
+      });
+      revalidatePath(`/admin/assessments/${assessment.id}`);
+      return {
+        id: question.id,
+        position: question.position,
+        revision: problem.liveVersion.revision,
+        pooled: true,
+        poolSize,
+        points: question.points,
+      };
+    }
+
     try {
       const row = await db.assessmentProblem.create({
         data: {
@@ -352,7 +413,7 @@ export async function addAssessmentProblem(
         ipHash: await requestIpHash(),
       });
       revalidatePath(`/admin/assessments/${assessment.id}`);
-      return { ...row, revision: problem.liveVersion.revision };
+      return { ...row, revision: problem.liveVersion.revision, pooled: false, poolSize: 1, points: parsed.points };
     } catch {
       throw new ConflictError("That position is taken, or that problem is already in this assessment.");
     }
@@ -361,6 +422,9 @@ export async function addAssessmentProblem(
 
 const removeProblemSchema = z.object({ assessmentProblemId: idSchema });
 export type RemoveAssessmentProblemInput = z.input<typeof removeProblemSchema>;
+
+const removeAlternativeSchema = z.object({ alternativeId: idSchema });
+export type RemoveAssessmentProblemAlternativeInput = z.input<typeof removeAlternativeSchema>;
 
 /**
  * The multiple-choice half of a paper (Phase 12r).
@@ -495,33 +559,119 @@ export async function removeAssessmentMcq(
   }, "removeAssessmentMcq");
 }
 
+/**
+ * Remove a question's first problem.
+ *
+ * Question pools: when the question has alternatives, removing its first
+ * problem must not take the whole pool with it -- the author pressed
+ * Remove on one row. The next alternative becomes the question's problem
+ * instead, keeping the number, points and language narrowing. The pinned
+ * version of a question never changes (`AssessmentProblem_frozen_version`),
+ * so that is a delete and a re-create in one transaction; on a DRAFT
+ * nothing refers to the question's id yet.
+ */
 export async function removeAssessmentProblem(
   input: RemoveAssessmentProblemInput,
-): Promise<ActionResult<{ position: number }>> {
+): Promise<ActionResult<{ position: number; promoted: boolean }>> {
   return runAction(async () => {
     const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
     const parsed = removeProblemSchema.parse(input);
     const row = await db.assessmentProblem.findUnique({
       where: { id: parsed.assessmentProblemId },
-      select: { id: true, position: true, assessment: { select: { id: true, status: true } } },
+      select: {
+        id: true,
+        position: true,
+        points: true,
+        allowedLanguages: true,
+        assessment: { select: { id: true, status: true } },
+        alternatives: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { problemVersionId: true } },
+      },
     });
     if (!row) throw new NotFoundError("That question was not found.");
     if (row.assessment.status !== "DRAFT") {
       throw new ValidationError("A published assessment's question set is fixed.");
     }
-    await db.assessmentProblem.delete({ where: { id: row.id } });
+    const [next, ...rest] = row.alternatives;
+    if (next === undefined) {
+      await db.assessmentProblem.delete({ where: { id: row.id } });
+    } else {
+      await db.$transaction(async (tx) => {
+        // Cascades to the alternatives, which are re-created under the
+        // question's new row below.
+        await tx.assessmentProblem.delete({ where: { id: row.id } });
+        const promoted = await tx.assessmentProblem.create({
+          data: {
+            assessmentId: row.assessment.id,
+            problemVersionId: next.problemVersionId,
+            position: row.position,
+            points: row.points,
+            allowedLanguages: row.allowedLanguages,
+          },
+          select: { id: true },
+        });
+        if (rest.length > 0) {
+          await tx.assessmentProblemAlternative.createMany({
+            data: rest.map((alternative) => ({
+              assessmentProblemId: promoted.id,
+              assessmentId: row.assessment.id,
+              problemVersionId: alternative.problemVersionId,
+            })),
+          });
+        }
+      });
+    }
     await audit({
       actorId: actor.id,
       action: "assessment.problem_removed",
       entityType: "Assessment",
       entityId: row.assessment.id,
       sensitivity: "SENSITIVE",
-      metadata: { position: String(row.position) },
+      metadata: { position: String(row.position), poolRemaining: String(row.alternatives.length) },
       ipHash: await requestIpHash(),
     });
     revalidatePath(`/admin/assessments/${row.assessment.id}`);
-    return { position: row.position };
+    return { position: row.position, promoted: next !== undefined };
   }, "removeAssessmentProblem");
+}
+
+/**
+ * Take one problem out of a question's pool (question pools). The question
+ * and its first problem stay; with the last alternative gone it is an
+ * ordinary question again.
+ */
+export async function removeAssessmentProblemAlternative(
+  input: RemoveAssessmentProblemAlternativeInput,
+): Promise<ActionResult<{ position: number; poolSize: number }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = removeAlternativeSchema.parse(input);
+    const row = await db.assessmentProblemAlternative.findUnique({
+      where: { id: parsed.alternativeId },
+      select: {
+        id: true,
+        assessment: { select: { id: true, status: true } },
+        assessmentProblem: { select: { position: true, _count: { select: { alternatives: true } } } },
+      },
+    });
+    if (!row) throw new NotFoundError("That problem was not found in this question's pool.");
+    if (row.assessment.status !== "DRAFT") {
+      throw new ValidationError("A published assessment's question set is fixed.");
+    }
+    await db.assessmentProblemAlternative.delete({ where: { id: row.id } });
+    // The question's own problem plus the alternatives left after this one.
+    const poolSize = row.assessmentProblem._count.alternatives;
+    await audit({
+      actorId: actor.id,
+      action: "assessment.problem_unpooled",
+      entityType: "Assessment",
+      entityId: row.assessment.id,
+      sensitivity: "SENSITIVE",
+      metadata: { position: String(row.assessmentProblem.position), poolSize: String(poolSize) },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(`/admin/assessments/${row.assessment.id}`);
+    return { position: row.assessmentProblem.position, poolSize };
+  }, "removeAssessmentProblemAlternative");
 }
 
 const sessionSchema = z
@@ -1280,7 +1430,14 @@ export async function duplicateAssessment(
         audienceSection: true,
         problems: {
           orderBy: { position: "asc" },
-          select: { position: true, points: true, problemVersionId: true, allowedLanguages: true },
+          select: {
+            position: true,
+            points: true,
+            problemVersionId: true,
+            allowedLanguages: true,
+            // Question pools travel with the copy, at the same revisions.
+            alternatives: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { problemVersionId: true } },
+          },
         },
         mcqs: {
           orderBy: { position: "asc" },
@@ -1337,6 +1494,23 @@ export async function duplicateAssessment(
             allowedLanguages: problem.allowedLanguages,
           })),
         });
+        const pooled = source.problems.filter((problem) => problem.alternatives.length > 0);
+        if (pooled.length > 0) {
+          const questions = await tx.assessmentProblem.findMany({
+            where: { assessmentId: created.id },
+            select: { id: true, position: true },
+          });
+          const byPosition = new Map(questions.map((question) => [question.position, question.id]));
+          await tx.assessmentProblemAlternative.createMany({
+            data: pooled.flatMap((problem) =>
+              problem.alternatives.map((alternative) => ({
+                assessmentProblemId: byPosition.get(problem.position)!,
+                assessmentId: created.id,
+                problemVersionId: alternative.problemVersionId,
+              })),
+            ),
+          });
+        }
       }
       if (source.mcqs.length > 0) {
         await tx.assessmentMcq.createMany({

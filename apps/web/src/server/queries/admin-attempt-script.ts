@@ -235,6 +235,13 @@ export async function getAttemptScript(
         problemVersion: {
           select: { title: true, problem: { select: { displayCode: true, slug: true } } },
         },
+        // Question pools: the problem this candidate drew may be one of these.
+        alternatives: {
+          select: {
+            problemVersionId: true,
+            problemVersion: { select: { title: true, problem: { select: { displayCode: true, slug: true } } } },
+          },
+        },
       },
     }),
     db.assessmentMcq.findMany({
@@ -311,7 +318,14 @@ export async function getAttemptScript(
   for (const laid of layout.questions) {
     const question = questionById.get(laid.questionId);
     if (question === undefined) continue;
-    const submission = latest.get(question.problemVersionId) ?? null;
+    /**
+     * The problem THIS candidate was asked, from their frozen layout
+     * (question pools): for a pooled question it may be an alternative,
+     * and its title, code and submissions are that problem's.
+     */
+    const asked =
+      question.alternatives.find((alternative) => alternative.problemVersionId === laid.problemVersionId) ?? question;
+    const submission = latest.get(asked.problemVersionId) ?? null;
     const mark = markCoding({
       questionId: question.id,
       points: question.points,
@@ -333,9 +347,9 @@ export async function getAttemptScript(
       kind: "coding",
       position: answers.length + 1,
       sourcePosition: question.position,
-      title: question.problemVersion.title,
-      displayCode: question.problemVersion.problem.displayCode,
-      slug: question.problemVersion.problem.slug,
+      title: asked.problemVersion.title,
+      displayCode: asked.problemVersion.problem.displayCode,
+      slug: asked.problemVersion.problem.slug,
       outcome: mark.outcome,
       verdict: mark.verdict,
       points: mark.points,
@@ -356,7 +370,7 @@ export async function getAttemptScript(
       passedCases: submission?.passedCases ?? 0,
       totalCases: submission?.totalCases ?? 0,
       handedInAt: submission?.createdAt ?? null,
-      handedIn: handedIn.get(question.problemVersionId) ?? 0,
+      handedIn: handedIn.get(asked.problemVersionId) ?? 0,
       compileOutput: submission?.compileOutput ?? null,
       source: purged ? null : (stored?.source.slice(0, SOURCE_RENDER_LIMIT) ?? null),
       sourceBytes: submission?.sourceBytes ?? 0,

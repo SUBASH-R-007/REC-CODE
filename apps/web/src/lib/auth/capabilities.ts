@@ -551,6 +551,9 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-assessments#createAssessment",
       "admin-assessments#addAssessmentProblem",
       "admin-assessments#removeAssessmentProblem",
+      // Question pools: adding a problem at a taken number pools it
+      // (addAssessmentProblem); this takes one out of a pool again.
+      "admin-assessments#removeAssessmentProblemAlternative",
       // Phase 12r: the multiple-choice half of a paper, same authority.
       "admin-assessments#addAssessmentMcq",
       "admin-assessments#removeAssessmentMcq",
