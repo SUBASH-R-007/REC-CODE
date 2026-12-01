@@ -9,8 +9,8 @@
     { "route": "/judge", "entry": "/(public)/judge/page", "maxKb": 125, "shared": false },
     {
       "$comment": "Phase 11a. The two pages somebody reaches when they CANNOT sign in — a student whose roster account has never had a password, on the worst connection they own. Both are in serverRendered below, so each ships 0.2 KB of its own; the rest is Next's framework and the (public) layout chain, the same bill /verify pays and recorded in docs/OPEN-QUESTIONS.md as a candidate for the zero-JS treatment /login already has.",
-      "route": "/forgot-password",
-      "entry": "/(public)/forgot-password/page",
+      "route": "/change-password",
+      "entry": "/(public)/change-password/page",
       "maxKb": 125,
       "shared": false
     },
@@ -108,7 +108,7 @@
     "entries": [
       "/(public)/judge/page",
       "/(public)/verify/[code]/page",
-      "/(public)/forgot-password/page",
+      "/(public)/change-password/page",
       "/(public)/reset-password/page"
     ]
   }

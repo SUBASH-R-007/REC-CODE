@@ -134,8 +134,10 @@ const passwordSchema = z
  *     is friendlier and means a change made because somebody else has your
  *     password leaves them signed in on their machine.
  *
- * An account with no password at all is told to use the link on the sign-in
- * page rather than being asked for a password it does not have.
+ * An account with no password at all is told to ask its department for a
+ * temporary one rather than being asked for a password it does not have.
+ * The sign-in page's `/change-password` is this same change for somebody
+ * not signed in (`lib/auth/change-password.ts`).
  */
 export async function changeMyPassword(
   _previous: ActionResult<{ changed: true }> | null,
@@ -154,8 +156,10 @@ export async function changeMyPassword(
 
     const row = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { passwordHash: true } });
     if (row.passwordHash === null) {
+      // There is no emailed link any more (2026-12-01): the department sets
+      // a temporary password, which the holder replaces at sign-in.
       throw new ValidationError(
-        "This account has no password yet. Use “Forgot your password, or never set one?” on the sign-in page to choose one.",
+        "This account has no password yet. Ask your department coordinator to set a temporary one, then choose your own when you sign in with it.",
       );
     }
 

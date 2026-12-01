@@ -111,6 +111,15 @@ const nextConfig: NextConfig = {
     if (!dev && !isServer) config.plugins.push(new ClientChunkMapPlugin());
     return config;
   },
+  /**
+   * `/forgot-password` emailed a one-time link, and this deployment sends no
+   * mail (2026-12-01). Its replacement asks for the current password instead.
+   * The old address keeps working for bookmarks and printed notices. It is
+   * not permanent, so a browser does not cache it if mail ever returns.
+   */
+  async redirects() {
+    return [{ source: "/forgot-password", destination: "/change-password", permanent: false }];
+  },
   async headers() {
     return [
       {

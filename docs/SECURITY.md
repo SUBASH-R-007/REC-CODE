@@ -30,8 +30,10 @@ credential-free judge hosts (§6).
 
 * **No public sign-up.** Accounts come from the LMS roster (the identity
   source of record) or the development seed. A roster account arrives with
-  no password; the owner sets one through the one-time link below, so no
-  password is ever chosen for a student by somebody else.
+  no password and signs in through the LMS. A department may instead give
+  it an initial or temporary password (below), which the holder must
+  replace at the first sign-in with it. Either way, nobody else's choice of
+  password is good for more than one sign-in.
 * **Passwords: Argon2id, m=19456 KiB, t=2, p=1** (the OWASP minimum),
   via `@node-rs/argon2` (`apps/web/src/lib/auth/password.ts`). Minimum 10
   characters with at least one letter and one number.
@@ -101,10 +103,69 @@ theirs was known had to ask for a reset link to replace it.
   person signs in again. Keeping the current session alive would be
   friendlier and would leave whoever prompted the change still signed in on
   their own machine.
-* An account with no password is told to use the sign-in page's link rather
-  than asked for a password it does not have.
+* An account with no password is told to ask its department for a temporary
+  one rather than asked for a password it does not have.
 
-### Setting a password: the one-time link (Phase 11a)
+### Changing a password from the sign-in page (2026-12-01)
+
+`/change-password`, linked from `/login` as "Change your password", takes a
+roll number or email, the **current** password and the new one twice. It
+replaced the emailed reset link below, because this deployment sends no mail
+and that link could never arrive. `apps/web/src/lib/auth/change-password.ts`
+has the logic, `/api/auth/change-password` the route, and
+`apps/web/test/change-password-public.test.ts` the tests. The old address
+`/forgot-password` redirects here.
+
+It is a sign-in in all but its result, and is held to the same rules:
+
+* **It spends the sign-in budget.** It uses the same Redis keys as sign-in,
+  per account and per hashed address (5 and 20 per 15 minutes). Separate
+  buckets would double the guessing rate by alternating between the pages.
+* **No enumeration.** An unknown account, a password-less account and a
+  wrong current password are all `credentials`, after a real Argon2id
+  verification (against the decoy hash where there is no account), so
+  timing says nothing either. An inactive account is named only to somebody
+  who proved the password. A wrong current password on a real account is
+  audited as `auth.password_change_failed` (`SECURITY`, `via: sign-in page`).
+* **A second factor is not bypassed.** An account with a confirmed sign-in
+  code is refused (`second-factor`) and told to sign in and use Profile →
+  Settings. Otherwise a stolen password alone could lock the owner out.
+* **The new password is checked first** (match, policy, not equal to the
+  current one), so a typo costs no Argon2id work and none of the budget.
+* **Success ends every session** of the account, clears
+  `mustChangePassword` (so it also replaces an initial or temporary
+  password, which it must differ from), is audited as `auth.password_changed`
+  with `via: sign-in page`, and lands on `/login?reset=1`. Same-origin check,
+  16 KiB body cap and code-only error query, as for sign-in.
+
+### A forgotten password: the department sets a temporary one (2026-12-01)
+
+With no mail there is no self-service way back from a forgotten password, so
+it is the department's: `/admin/students/[id]` → "Set a temporary password"
+(`setStudentTemporaryPassword`, `apps/web/src/server/actions/admin-students.ts`).
+
+* **Scoped like everything else there.** An ADMIN reaches only students
+  their scope covers; a missing and an out-of-scope id are the same
+  not-found. Rate-limited per acting admin (60 an hour).
+* **Good for one sign-in.** It sets `mustChangePassword`, the Phase 11f
+  initial-password mechanism: every page and action refuses until the student
+  chooses their own at `/account/new-password`, and that must differ from
+  the temporary one.
+* **Every session of the student ends**, and the change is audited as
+  `student.password.temporary_set` (`SECURITY`) with the admin's reason,
+  never the password. The same policy applies as for any password.
+* **Staff accounts are not covered.** This reaches students only. A staff
+  member who forgets their password needs a super-admin, and there is no
+  page for that yet.
+
+### Setting a password: the one-time link (Phase 11a, dormant since 2026-12-01)
+
+**Dormant.** The route that issued links (`/api/auth/forgot-password`) was
+removed on 2026-12-01 because this deployment sends no mail, so no new link
+can exist. `/reset-password` and `lib/auth/password-reset.ts` are kept, and
+still refuse anything that is not a real, unspent, unexpired link, so mail
+can come back without rebuilding them. What follows describes the mechanism
+as built.
 
 A roster import creates every student with no password at all — the LMS is
 the identity source and no password crosses that boundary
@@ -449,6 +510,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `students.view` | staff | - | - | yes | - | yes | 5 pages |
 | `inactivity.review` | staff | - | - | yes | - | yes | 2 actions, 1 page |
 | `students.signOut` | staff | - | - | yes | - | yes | 1 action, 1 page |
+| `students.temporaryPassword` | staff | - | - | yes | - | yes | 1 action, 1 page |
 | `roster.import` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
 | `plans.manage` | staff | - | - | yes | - | yes | 11 actions, 6 pages |
 | `contests.manage` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
@@ -501,7 +563,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `account.leave` | self-service | yes | yes | yes | yes | yes | 3 actions |
 | `profile.export` | self-service | yes | yes | yes | yes | yes | 2 actions |
 
-Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/forgot-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`.
+Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/change-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`.
 <!-- capability-matrix:end -->
 
 ## 5. Browser hardening

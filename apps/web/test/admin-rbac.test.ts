@@ -73,7 +73,10 @@ const h = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({ db: h.db }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 vi.mock("@/lib/ip", () => ({ requestIpHash: async () => "iphash" }));
-vi.mock("@/lib/rate-limit", () => ({ hitRateLimit: async () => ({ allowed: true, remaining: 9, retryAfterMs: 0 }) }));
+vi.mock("@/lib/rate-limit", () => ({
+  hitRateLimit: async () => ({ allowed: true, remaining: 9, retryAfterMs: 0 }),
+  TEMPORARY_PASSWORD_RATE_LIMIT: { limit: 60, windowMs: 3_600_000 },
+}));
 vi.mock("@/lib/auth/session", () => ({ destroyAllSessions: h.destroyAllSessions }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: () => undefined, unstable_cache: (f: unknown) => f }));
 vi.mock("next/navigation", () => ({
@@ -231,6 +234,21 @@ const ADMIN_ACTION_MATRIX: Row[] = [
     run: () => students.forceSignOutStudent({ userId: "stu_1", reason: REASON }),
     setup: () => stub("user.findFirst", STUDENT_ROW),
     audit: { action: "student.sessions.revoked", sensitivity: "SENSITIVE" },
+  },
+  {
+    name: "setStudentTemporaryPassword",
+    run: () =>
+      students.setStudentTemporaryPassword({
+        userId: "stu_1",
+        password: "temporary-pass-1",
+        confirm: "temporary-pass-1",
+        reason: REASON,
+      }),
+    setup: () => {
+      stub("user.findFirst", STUDENT_ROW);
+      stub("user.update", { id: "stu_1" });
+    },
+    audit: { action: "student.password.temporary_set", sensitivity: "SECURITY" },
   },
   // ── Roster ──
   {
@@ -659,5 +677,46 @@ describe("scope inside the actions", () => {
     const result = await roster.commitRosterImport({ importId: "imp_1", diffSha256: "0".repeat(64) });
     expect(result.ok || result.error).toMatch(/changed since your preview/);
     expect(h.fn("user.createManyAndReturn")).not.toHaveBeenCalled();
+  });
+});
+
+describe("setStudentTemporaryPassword (2026-12-01)", () => {
+  const input = { userId: "stu_1", password: "temporary-pass-1", confirm: "temporary-pass-1", reason: REASON };
+
+  it("stores a hash the student must replace, ends their sessions, and never records the password", async () => {
+    h.actor.role = "ADMIN";
+    stub("adminScope.findMany", [{ departmentCode: null, batchYear: null }]);
+    stub("user.findFirst", STUDENT_ROW);
+    stub("user.update", { id: "stu_1" });
+    const result = await students.setStudentTemporaryPassword(input);
+    expect(result.ok, result.ok ? undefined : result.error).toBe(true);
+
+    const [{ data }] = h.fn("user.update").mock.calls[0] as [{ data: { passwordHash: string; mustChangePassword: boolean } }];
+    expect(data.mustChangePassword).toBe(true);
+    expect(data.passwordHash).toMatch(/^\$argon2id\$/);
+    expect(data.passwordHash).not.toContain(input.password);
+    expect(h.destroyAllSessions).toHaveBeenCalledWith("stu_1");
+    expect(JSON.stringify(h.audit.mock.calls)).not.toContain(input.password);
+  });
+
+  it("refuses two passwords that differ, and a weak one, before changing anything", async () => {
+    h.actor.role = "SUPER_ADMIN";
+    stub("user.findFirst", STUDENT_ROW);
+    expect(await students.setStudentTemporaryPassword({ ...input, confirm: "temporary-pass-2" })).toEqual({
+      ok: false,
+      error: "The two passwords do not match.",
+    });
+    const weak = await students.setStudentTemporaryPassword({ ...input, password: "short", confirm: "short" });
+    expect(weak.ok).toBe(false);
+    expect(h.fn("user.update")).not.toHaveBeenCalled();
+    expect(h.destroyAllSessions).not.toHaveBeenCalled();
+  });
+
+  it("does not reach a student outside the admin's scope", async () => {
+    h.actor.role = "ADMIN";
+    stub("adminScope.findMany", []);
+    stub("user.findFirst", null);
+    expect(await students.setStudentTemporaryPassword(input)).toEqual({ ok: false, error: "That student was not found." });
+    expect(h.fn("user.update")).not.toHaveBeenCalled();
   });
 });

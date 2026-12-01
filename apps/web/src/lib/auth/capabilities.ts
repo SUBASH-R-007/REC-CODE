@@ -455,6 +455,18 @@ export const STAFF_CAPABILITIES = deepFreeze([
   },
   {
     /**
+     * 2026-12-01: the way back in for a forgotten password, now that there
+     * is no emailed link. The student must replace it at their next sign-in
+     * (`mustChangePassword`), and every session of theirs ends.
+     */
+    key: "students.temporaryPassword",
+    label: "Set a temporary password for an in-scope student",
+    roles: STAFF,
+    actions: ["admin-students#setStudentTemporaryPassword"],
+    pages: ["app/admin/students/[id]/page.tsx"],
+  },
+  {
+    /**
      * The roster, in both sizes. Phase 11a added one student at a time
      * (`/admin/students/new`) for the late admission and the transfer, and
      * it is the SAME capability rather than a new one because it is the
@@ -1296,13 +1308,21 @@ export const PUBLIC_ACTIONS: readonly ActionRef[] = Object.freeze(["auth#logout"
 export const PUBLIC_ROUTES: readonly RouteRef[] = Object.freeze([
   "app/api/auth/login/route.ts#POST",
   /**
-   * Phase 11a: the two halves of "set a password". Unauthenticated by
-   * nature — the people who need them have never signed in, or cannot —
-   * and neither can be guarded without making it useless. Asking for a
-   * link answers identically whether or not the account exists, and
-   * spending one requires the link itself (lib/auth/password-reset.ts).
+   * 2026-12-01: change a password with the current one, from the sign-in
+   * page. Unauthenticated like sign-in itself, because the current password
+   * IS the credential. It spends sign-in's own rate-limit buckets and fails
+   * identically for unknown accounts (lib/auth/change-password.ts). It
+   * replaced "forgot password", whose emailed link this deployment cannot
+   * send.
    */
-  "app/api/auth/forgot-password/route.ts#POST",
+  "app/api/auth/change-password/route.ts#POST",
+  /**
+   * Phase 11a: spending a one-time link. No link can be issued any more
+   * (the route that emailed them was removed on 2026-12-01, since no mail
+   * is sent), so this is dormant. It is kept so that mail can come back
+   * without rebuilding it, and spending a link still requires the link
+   * itself (lib/auth/password-reset.ts).
+   */
   "app/api/auth/reset-password/route.ts#POST",
   "app/api/health/route.ts#GET",
   "app/api/metrics/route.ts#GET",
