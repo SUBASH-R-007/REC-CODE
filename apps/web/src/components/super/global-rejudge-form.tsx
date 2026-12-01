@@ -39,75 +39,77 @@ export function GlobalRejudgeForm({
   if (problems.length === 0) return <p className="text-sm text-text-secondary">No problem has judged submissions yet.</p>;
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setOpen(true);
-      }}
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Problem" htmlFor={`${id}-problem`}>
-          <Select
-            id={`${id}-problem`}
-            value={problemId}
-            onChange={(e) => {
-              setProblemId(e.target.value);
-              setVersionId("");
-            }}
-          >
-            {problems.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Revision" htmlFor={`${id}-version`} hint="Submissions are pinned to the revision they were judged on.">
-          <Select id={`${id}-version`} value={versionId} onChange={(e) => setVersionId(e.target.value)}>
-            <option value="">Every revision</option>
-            {problem?.versions.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </div>
-      <fieldset>
-        <legend className="mb-1.5 text-sm font-medium">Languages (none ticked = every language)</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          {languages.map((l) => (
-            <label key={l.key} className="inline-flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={chosenLanguages.includes(l.key)}
-                onChange={() => toggle(chosenLanguages, setChosenLanguages, l.key)}
-              />
-              {l.label}
-            </label>
-          ))}
+    <>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Problem" htmlFor={`${id}-problem`}>
+            <Select
+              id={`${id}-problem`}
+              value={problemId}
+              onChange={(e) => {
+                setProblemId(e.target.value);
+                setVersionId("");
+              }}
+            >
+              {problems.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Revision" htmlFor={`${id}-version`} hint="Submissions are pinned to the revision they were judged on.">
+            <Select id={`${id}-version`} value={versionId} onChange={(e) => setVersionId(e.target.value)}>
+              <option value="">Every revision</option>
+              {problem?.versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
-      </fieldset>
-      <fieldset>
-        <legend className="mb-1.5 text-sm font-medium">Verdicts (none ticked = every verdict)</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          {verdicts.map((v) => (
-            <label key={v} className="inline-flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={chosenVerdicts.includes(v)}
-                onChange={() => toggle(chosenVerdicts, setChosenVerdicts, v)}
-              />
-              {v}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <Button type="submit" variant="outline">
-        <RotateCcw className="h-4 w-4" aria-hidden />
-        Request global rejudge
-      </Button>
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Languages (none ticked = every language)</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {languages.map((l) => (
+              <label key={l.key} className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={chosenLanguages.includes(l.key)}
+                  onChange={() => toggle(chosenLanguages, setChosenLanguages, l.key)}
+                />
+                {l.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Verdicts (none ticked = every verdict)</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {verdicts.map((v) => (
+              <label key={v} className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={chosenVerdicts.includes(v)}
+                  onChange={() => toggle(chosenVerdicts, setChosenVerdicts, v)}
+                />
+                {v}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <Button type="submit" variant="outline">
+          <RotateCcw className="h-4 w-4" aria-hidden />
+          Request global rejudge
+        </Button>
+      </form>
       {open && (
         <ReasonDialog
           open
@@ -136,6 +138,6 @@ export function GlobalRejudgeForm({
           }}
         />
       )}
-    </form>
+    </>
   );
 }
