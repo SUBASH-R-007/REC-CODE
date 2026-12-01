@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildSebConfig, sebLaunchUrl } from "../src/seb-config";
+import { createHash } from "node:crypto";
+import {
+  buildSebConfig,
+  sebConfigKey,
+  sebConfigKeyInput,
+  sebConfigOptionsFor,
+  sebConfigSettings,
+  sebJson,
+  sebKeyOrder,
+  sebLaunchUrl,
+} from "../src/seb-config";
 
 /**
  * The .seb file (Phase 12y.8).
@@ -163,5 +173,98 @@ describe("the launch link", () => {
     expect(sebLaunchUrl("http://127.0.0.1:3000/api/exam/x/seb-config")).toBe(
       "seb://127.0.0.1:3000/api/exam/x/seb-config",
     );
+  });
+});
+
+describe("the Config Key, computed the way Safe Exam Browser computes it", () => {
+  /**
+   * Until now a KIOSK_SEB paper with no key saved by an administrator
+   * refused every candidate — including those sitting in SEB with this very
+   * file — because the server had nothing to compare. The server now
+   * derives the key from the file it generates. SEB for Windows hashes
+   * "SEB-JSON": only the keys in the file, originatorVersion left out, keys
+   * ordered alphabetically regardless of case (nested ones too), no
+   * whitespace, nothing escaped (DataProcessor/Json/KeyGenerator in
+   * seb-win-refactoring, read 2026-12-01).
+   *
+   * Written out by hand rather than computed, so a change to the ordering
+   * or the formatting cannot pass by agreeing with itself.
+   */
+  const EXPECTED_JSON =
+    "{" +
+    [
+      '"allowBrowsingBackForward":false',
+      '"allowDownloads":false',
+      '"allowDownUploads":false',
+      '"allowPreferencesWindow":false',
+      '"allowQuit":true',
+      '"allowSpellCheck":false',
+      '"allowUploads":false',
+      '"allowVirtualMachine":false',
+      '"browserViewMode":1',
+      '"browserWindowAllowReload":true',
+      '"enableBrowserWindowToolbar":false',
+      '"enableLogging":false',
+      '"examSessionClearCookiesOnStart":true',
+      '"newBrowserWindowByLinkBlockForeign":true',
+      '"newBrowserWindowByLinkPolicy":1',
+      '"newBrowserWindowByScriptPolicy":1',
+      '"quitURL":"https://rec.example/assessments"',
+      '"quitURLConfirm":true',
+      '"sendBrowserExamKey":true',
+      '"showMenuBar":false',
+      '"showReloadButton":true',
+      '"showTaskBar":true',
+      '"startURL":"https://rec.example/assessments/mid-sem/readiness"',
+      '"URLFilterEnable":true',
+      '"URLFilterEnableContentFilter":true',
+      '"URLFilterRules":[{"action":1,"active":true,"expression":"https://rec.example/*","regex":false}]',
+    ].join(",") +
+    "}";
+
+  const options = sebConfigOptionsFor("https://rec.example", "mid-sem");
+  const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+
+  it("hashes exactly SEB-JSON of the settings in the file", () => {
+    expect(sebConfigKeyInput(options)).toBe(EXPECTED_JSON);
+    expect(sebConfigKey(options, sha256)).toBe(sha256(EXPECTED_JSON));
+    expect(sebConfigKey(options, sha256)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("is built from the same settings as the file, so the two cannot drift", () => {
+    expect(buildSebConfig(options)).toBe(config());
+    for (const [key] of sebConfigSettings(options)) {
+      if (key === "originatorVersion") continue;
+      expect(EXPECTED_JSON).toContain(`"${key}":`);
+    }
+  });
+
+  it("leaves out originatorVersion, which is informational", () => {
+    expect(buildSebConfig(options)).toContain("<key>originatorVersion</key>");
+    expect(sebConfigKeyInput(options)).not.toContain("originatorVersion");
+  });
+
+  it("differs per origin and per paper, so one file cannot sit another", () => {
+    const key = sebConfigKey(options, sha256);
+    expect(sebConfigKey(sebConfigOptionsFor("http://127.0.0.1:3000", "mid-sem"), sha256)).not.toBe(key);
+    expect(sebConfigKey(sebConfigOptionsFor("https://rec.example", "end-sem"), sha256)).not.toBe(key);
+  });
+
+  it("orders keys as SEB does: case does not decide, and a prefix comes first", () => {
+    expect(["URLFilterRules", "allowQuit", "quitURLConfirm", "quitURL", "startURL"].sort(sebKeyOrder)).toEqual([
+      "allowQuit",
+      "quitURL",
+      "quitURLConfirm",
+      "startURL",
+      "URLFilterRules",
+    ]);
+  });
+
+  it("drops an empty dictionary and keeps SEB's comma rule when the last key is skipped", () => {
+    expect(sebJson({ b: 1, a: {} as never, c: [] })).toBe('{"b":1,"c":[]}');
+    // SEB writes a comma after every key that is not the LAST IN ORDER, so
+    // when that last key is skipped the output ends ",}". Reproduced, since
+    // the key is a hash of SEB's bytes rather than of tidy JSON.
+    expect(sebJson({ a: true, originatorVersion: "x" })).toBe('{"a":true,}');
   });
 });

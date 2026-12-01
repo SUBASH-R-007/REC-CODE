@@ -790,6 +790,11 @@ export const SELF_SERVICE_CAPABILITIES = deepFreeze([
       // own route, guarded by the same attempt guard as the snapshot, and
       // the run reads back through the owner-scoped /api/runs/[id].
       "app/api/exam/[attemptId]/run/route.ts#POST",
+      // "Submit code": the answer judged against every test as a check that
+      // does not hand the paper in. The same attempt guard as Run; the row
+      // names no attempt, so it never counts towards a mark, and the result
+      // reads back through the owner-scoped /api/submissions/[id].
+      "app/api/exam/[attemptId]/check/route.ts#POST",
       // Phase 12r. One multiple-choice answer: the candidate's own route,
       // the same attempt guard, and no judge in the path at all.
       "app/api/exam/[attemptId]/mcq/route.ts#POST",

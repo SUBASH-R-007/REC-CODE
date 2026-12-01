@@ -101,7 +101,7 @@ export default async function ReadinessPage({
     assessment.proctorMode === "LAB_SUPERVISED"
       ? "This assessment is sat in a supervised lab. Your invigilator will seat you before you start."
       : assessment.proctorMode === "KIOSK_SEB"
-        ? "This assessment runs in Safe Exam Browser. Start it from the kiosk build, not from an ordinary browser."
+        ? "This assessment runs in Safe Exam Browser. Open it with the Open in Safe Exam Browser button on this page, not from an ordinary browser."
         : assessment.proctorMode === "KIOSK_RECX"
           ? "This assessment runs in REC Exam Browser. Launch it from here, not from an ordinary browser."
           : null;

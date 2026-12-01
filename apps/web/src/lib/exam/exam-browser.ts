@@ -287,7 +287,12 @@ export async function examBrowserSittingClaimedBy(args: {
  */
 export async function verifyExamBrowserRequest(args: {
   readonly request: Request;
-  readonly absoluteUrl: string;
+  /**
+   * The URL the browser signed — or every spelling of it the request could
+   * have been made as (`requestUrlCandidates`), most likely first. One
+   * that verifies is enough; each is still checked against the key.
+   */
+  readonly absoluteUrl: string | readonly string[];
   readonly expectedSittingId: string | null;
   readonly versionFloor: string | null;
 }): Promise<ExamBrowserVerdict> {
@@ -305,18 +310,27 @@ export async function verifyExamBrowserRequest(args: {
   const matchesExpected =
     args.expectedSittingId !== null && claimed !== "" && constantTimeEquals(claimed, args.expectedSittingId);
 
-  const verdict = verifyExamBrowser({
-    method: args.request.method,
-    url: args.absoluteUrl,
-    presented,
-    // No key at all for a sitting that is not the one this attempt is being
-    // sat under, so the shared module reaches `unknown_sitting` — the same
-    // answer a revoked or finished sitting gets, which is what it is.
-    sittingKey: matchesExpected ? deriveSittingKey(claimed) : null,
-    versionFloor: args.versionFloor,
-    now: Date.now(),
-    hmac: hmacHex,
-  });
+  // No key at all for a sitting that is not the one this attempt is being
+  // sat under, so the shared module reaches `unknown_sitting` — the same
+  // answer a revoked or finished sitting gets, which is what it is.
+  const sittingKey = matchesExpected ? deriveSittingKey(claimed) : null;
+  const now = Date.now();
+  const urls = typeof args.absoluteUrl === "string" ? [args.absoluteUrl] : args.absoluteUrl;
+  let verdict: ExamBrowserVerdict = { ok: false, refusal: "mismatch", message: EXAM_BROWSER_REFUSAL_MESSAGES.mismatch };
+  for (const url of urls.length > 0 ? urls : [args.request.url]) {
+    verdict = verifyExamBrowser({
+      method: args.request.method,
+      url,
+      presented,
+      sittingKey,
+      versionFloor: args.versionFloor,
+      now,
+      hmac: hmacHex,
+    });
+    // Only a signature that does not match depends on the URL; every other
+    // refusal would be the same for all of them.
+    if (verdict.ok || verdict.refusal !== "mismatch") break;
+  }
   if (!verdict.ok) return verdict;
 
   /**

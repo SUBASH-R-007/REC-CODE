@@ -427,6 +427,35 @@ that a session was issued — never the key and never the session's value.**
 Same rule as SEB, same reason: an audit row is read by people who should
 not be able to use what they are reading.
 
+### Which URL the server checks a signature against (2026-12-01)
+
+The application signs `METHOD + the absolute URL it requested`. The server
+used to check that against `request.url`, and two differences between the
+two refused genuine sittings — reported as *"Run test case says this paper
+is sat in REC Exam Browser and does not allow me to submit"*:
+
+* **The host.** Next resolves `request.url` against its own idea of where
+  it listens, so a window that reached the server as `127.0.0.1:3000` was
+  checked as `localhost:3000` (and behind a proxy the same happens with any
+  second hostname). Start, the heartbeat and Run were all `mismatch`.
+  Verification now tries every spelling of the URL the request could have
+  been made as (`apps/web/src/lib/exam/request-url.ts`: the forwarded host,
+  the `Host` header, `request.url`'s origin, `APP_URL`) with the request's
+  own path and query. Each is still checked against the sitting's key; the
+  nonce is spent once, on the one that verifies.
+* **A page re-render.** A page has no `Request`, and the attempt page
+  rebuilt one from its bare path. The middleware now hands every render its
+  own path, query and method. What no server code can rebuild is the App
+  Router's re-fetch of a page, `…/attempt?_rsc=<hash>`: Next strips `_rsc`,
+  and the router headers it is a hash of, before middleware or the page can
+  read them. Every such re-render of a genuine sitting "mismatched" and the
+  paper was replaced by the refusal screen, taking Submit with it. So a page
+  render — never an API route — that comes back `mismatch` (headers sent, for
+  this attempt's own sitting, inside the clock window) is let through when it
+  comes from the session the sitting is locked to, which for this browser is
+  the session issued only to its window. An ordinary browser has to sign in
+  for itself, which is a different session, and is refused as before.
+
 ---
 
 ## 6. The honest framing, which is not optional

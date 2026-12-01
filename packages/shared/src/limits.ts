@@ -63,6 +63,17 @@ export const LIMITS = deepFreeze({
    * nobody working normally will meet it.
    */
   examRun: { inFlightPerAttempt: 1, perQuestion: 40 },
+  /**
+   * "Submit code" inside a sitting: the answer judged against EVERY test,
+   * hidden ones included, as a check that does not hand the paper in.
+   *
+   * Tighter than a run, for two reasons. It is heavier — every hidden test,
+   * on the ASSESSMENT lane the final hand-ins also use. And each one tells a
+   * candidate something about tests they cannot see, so an unlimited supply
+   * is a way to fish for what the hidden cases are. Twenty per question is
+   * plenty for honest iteration and makes fishing slow.
+   */
+  examCheck: { inFlightPerAttempt: 1, perQuestion: 20 },
   /** SubmissionTestDetail truncation (visible cases only). */
   detail: { perTestBytes: 4 * 1024, perSubmissionBytes: 32 * 1024, retentionDays: 30 },
   /** Samples get a truncated diff; hidden tests get no diff at all. */

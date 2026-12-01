@@ -61,6 +61,14 @@ export type StartRefusal =
    */
   | "outside_allowlist"
   | "seb_required"
+  /**
+   * Inside Safe Exam Browser, but not with this paper's file (an old or
+   * edited .seb), or with keys nobody has set. Told apart from
+   * `seb_required` because "open it in SEB, not a normal browser" is
+   * exactly the wrong sentence for a candidate who is already in SEB.
+   */
+  | "seb_mismatch"
+  | "seb_not_configured"
   | "recx_browser_required"
   /**
    * Phase 16e. The consent record SPEC §6 asks for. The readiness page
@@ -94,6 +102,10 @@ export const START_REFUSAL_MESSAGES: Readonly<Record<StartRefusal, string>> = Ob
     "This assessment can only be sat from the exam hall network. Tell your invigilator — if you are in the hall, the network has changed.",
   seb_required:
     "This assessment is sat in Safe Exam Browser. Open it from the configuration file your invigilator gave you, not in a normal browser.",
+  seb_mismatch:
+    "Safe Exam Browser is open, but not with this assessment's exam file. Quit Safe Exam Browser, then open it again with the Open in Safe Exam Browser button on this page — an older or edited .seb file will not work.",
+  seb_not_configured:
+    "This assessment uses Safe Exam Browser, but its exam keys are not set up. Tell your invigilator — this is a setup problem, not something you have done.",
   recx_browser_required:
     "This assessment is sat in REC Exam Browser. Launch it from the readiness check — the button there installs it if this machine does not have it yet.",
 });
@@ -383,7 +395,12 @@ export async function startOrResumeAttempt(args: {
     },
     audited: false,
   });
-  if (!containment.ok) return refuse(containment.refusal ?? "outside_allowlist");
+  if (!containment.ok) {
+    const refusal = containment.refusal ?? "outside_allowlist";
+    if (refusal === "seb_required" && containment.detail === "mismatch") return refuse("seb_mismatch");
+    if (refusal === "seb_required" && containment.detail === "not_configured") return refuse("seb_not_configured");
+    return refuse(refusal);
+  }
 
   if (resuming && existing) {
     const token = mintAttemptToken();

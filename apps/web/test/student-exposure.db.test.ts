@@ -1095,6 +1095,24 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
        */
       status: [200, 409],
     },
+    "api/exam/[attemptId]/check/route.ts#POST": {
+      call: call(
+        () =>
+          studentRequest(`/api/exam/${ids.attempt}/check`, {
+            method: "POST",
+            headers: { "x-attempt-token": ATTEMPT_TOKEN },
+            json: { questionId: ids.assessmentProblem, language: "cpp20", source: "int main(){}", atMs: 1000 },
+          }),
+        () => params({ attemptId: ids.attempt }),
+      ),
+      /**
+       * "Submit code". It answers with an id and nothing else -- the
+       * verdicts come back through /api/submissions/[id], whose stored
+       * results carry no hidden test's data -- or, if the fixture's
+       * question cannot be checked, a refusal that names no test.
+       */
+      status: [200, 409],
+    },
     "api/exam/[attemptId]/mcq/route.ts#POST": {
       call: call(
         () =>

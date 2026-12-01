@@ -1,6 +1,8 @@
-import { buildSebConfig } from "@recx/shared";
+import { buildSebConfig, sebConfigOptionsFor } from "@recx/shared";
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { env } from "@/lib/env";
+import { requestOrigin } from "@/lib/exam/request-url";
 import { SEB_CONFIG_TOKEN_PARAM, sebConfigTokenValid } from "@/lib/exam/seb-config-link";
 
 export const runtime = "nodejs";
@@ -66,17 +68,15 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   }
 
   /**
-   * Built from the host the browser asked for, not from `APP_URL`: SEB
-   * will hash the URL it requests, and a configuration that sends
-   * candidates to a different hostname than the one they reached us on is
-   * a configuration whose key can never match.
+   * Built from the host the browser asked for, not from `APP_URL` — and
+   * not from `request.url` either, whose host Next rewrites (a request to
+   * `127.0.0.1` arrives as `localhost`; lib/exam/request-url.ts). SEB
+   * hashes the URLs it requests, and the server derives this file's Config
+   * Key from the same origin (`sebKeySetsFor`), so the file must name the
+   * host the candidate actually reached.
    */
-  const origin = url.origin;
-  const config = buildSebConfig({
-    startUrl: `${origin}/assessments/${paper.slug}/readiness`,
-    quitUrl: `${origin}/assessments`,
-    allowedOrigin: origin,
-  });
+  const origin = requestOrigin(request, env().APP_URL);
+  const config = buildSebConfig(sebConfigOptionsFor(origin, paper.slug));
 
   return new Response(config, {
     headers: {

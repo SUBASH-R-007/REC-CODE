@@ -467,3 +467,33 @@ describe("ending a sitting", () => {
     expect(call.data).not.toHaveProperty("deleted");
   });
 });
+
+describe("the URL a signature is checked against", () => {
+  /**
+   * The reported Run refusal: the exam browser signs the URL it requested,
+   * and the server checked `request.url`, whose host Next rewrites. Given
+   * every spelling of the URL (`requestUrlCandidates`), one matching is
+   * enough — and the nonce is spent once, on the one that verified.
+   */
+  it("verifies when the signed URL is any of the candidates", async () => {
+    const verdict = await verifyExamBrowserRequest({
+      request: request(headersFor()),
+      absoluteUrl: ["https://other-name.example/api/exam/att_1/hb", URL_UNDER_TEST],
+      expectedSittingId: SITTING,
+      versionFloor: null,
+    });
+    expect(verdict.ok).toBe(true);
+    expect(h.redisSet).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses when none of them is the signed URL, and spends no nonce", async () => {
+    const verdict = await verifyExamBrowserRequest({
+      request: request(headersFor()),
+      absoluteUrl: ["https://other-name.example/api/exam/att_1/hb", "https://code.rec.edu.in/api/exam/att_2/hb"],
+      expectedSittingId: SITTING,
+      versionFloor: null,
+    });
+    expect(verdict).toMatchObject({ ok: false, refusal: "mismatch" });
+    expect(h.redisSet).not.toHaveBeenCalled();
+  });
+});

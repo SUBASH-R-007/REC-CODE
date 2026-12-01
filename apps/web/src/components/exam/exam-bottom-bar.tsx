@@ -27,6 +27,8 @@ export function ExamBottomBar({
   onSaveAndNext,
   onRun,
   running,
+  onCheck,
+  checking,
   onSubmit,
   answered,
   total,
@@ -43,6 +45,13 @@ export function ExamBottomBar({
   /** Run the samples (Phase 12q.5). Absent on a question with none. */
   readonly onRun?: () => void;
   readonly running?: boolean;
+  /**
+   * "Submit code": judge this answer against every test, hidden ones
+   * included, without handing the paper in. Absent on a multiple-choice
+   * or output-only question.
+   */
+  readonly onCheck?: () => void;
+  readonly checking?: boolean;
   readonly onSubmit?: () => void;
   readonly answered: number;
   readonly total: number;
@@ -129,6 +138,25 @@ export function ExamBottomBar({
           className="rounded-md border border-primary/40 bg-primary-subtle px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {running ? "Running…" : "Run samples"}
+        </button>
+      ) : null}
+
+      {/**
+        * "Submit code", beside Run samples and nowhere near Submit test:
+        * like Run it is pressed many times while working, and it hands
+        * nothing in. Its wording says it is about THIS code and the
+        * tooltip says the rest, because "submit" next to "Submit test" is
+        * the pair a candidate must never confuse.
+        */}
+      {onCheck ? (
+        <button
+          type="button"
+          onClick={onCheck}
+          disabled={checking}
+          title="Judge this answer against every test, including the hidden ones. It does not hand in your paper."
+          className="rounded-md border border-primary/40 bg-primary-subtle px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {checking ? "Judging…" : "Submit code"}
         </button>
       ) : null}
 
