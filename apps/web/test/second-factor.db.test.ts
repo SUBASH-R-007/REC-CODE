@@ -50,6 +50,33 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: () => undefined }));
 
+/**
+ * The rate limiter, in memory: Redis is transport and this suite has none it
+ * can rely on (the real limiter fails open without one, which would make the
+ * per-account code budget below untestable). Same contract: a hit counts
+ * when admitted, a peek records nothing, a reset clears the key.
+ */
+const buckets = new Map<string, number>();
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/rate-limit")>();
+  type Rule = { limit: number; windowMs: number };
+  return {
+    ...actual,
+    hitRateLimit: async (name: string, rule: Rule) => {
+      const used = buckets.get(name) ?? 0;
+      const allowed = used < rule.limit;
+      if (allowed) buckets.set(name, used + 1);
+      return { allowed, remaining: allowed ? rule.limit - used - 1 : 0, retryAfterMs: allowed ? 0 : rule.windowMs, key: name, member: String(used), failedOpen: false };
+    },
+    peekRateLimit: async (name: string, rule: Rule) => {
+      const used = buckets.get(name) ?? 0;
+      return { allowed: used < rule.limit, remaining: Math.max(0, rule.limit - used), retryAfterMs: used < rule.limit ? 0 : rule.windowMs };
+    },
+    releaseRateLimit: async () => undefined,
+    resetRateLimit: async (name: string) => void buckets.delete(name),
+  };
+});
+
 /** The acting user for the enrolment actions; the real guard needs a session. */
 let actorId = "";
 let actorRole: "ADMIN" | "SUPER_ADMIN" | "STUDENT" = "ADMIN";
@@ -376,6 +403,46 @@ describe.skipIf(!ENABLED)("a second factor against recx_test", () => {
       expect(row.sensitivity).toBe("SECURITY");
       expect(JSON.stringify(row.metadata)).not.toContain("000000");
     }
+  }, 60_000);
+
+  it("counts wrong codes across challenges: a fresh sign-in does not buy five more guesses", async () => {
+    // A correct password opens a new challenge with five tries. Without a
+    // per-account count that survives it, somebody holding the password
+    // could guess codes for ever, five per sign-in.
+    const userId = await account("budget");
+    const secret = await enrolled(userId);
+    const max = shared.SECOND_FACTOR_MAX_ATTEMPTS;
+    const { SECOND_FACTOR_RATE_LIMIT } = await import("@/lib/rate-limit");
+    const rounds = Math.ceil(SECOND_FACTOR_RATE_LIMIT.limit / max);
+    for (let round = 0; round < rounds; round += 1) {
+      cookieJar = new Map();
+      await secondFactor.openChallenge(userId);
+      for (let attempt = 0; attempt < max; attempt += 1) await secondFactor.completeSecondFactor({ code: "000000" });
+    }
+    expect(await secondFactor.secondFactorBudgetSpent(userId)).toBeGreaterThan(0);
+
+    // Even the right code is refused now, in a brand-new challenge, and the
+    // challenge is closed with it.
+    cookieJar = new Map();
+    await secondFactor.openChallenge(userId);
+    expect(await secondFactor.completeSecondFactor({ code: codeNow(secret) })).toMatchObject({
+      ok: false,
+      failure: "too-many",
+      attemptsLeft: 0,
+    });
+    expect(await db.session.count({ where: { userId } })).toBe(0);
+    expect(await db.secondFactorChallenge.count({ where: { userId } })).toBe(0);
+  }, 60_000);
+
+  it("an accepted code clears the account's code budget", async () => {
+    const userId = await account("budget-clears");
+    const secret = await enrolled(userId);
+    await secondFactor.openChallenge(userId);
+    for (let attempt = 0; attempt < 3; attempt += 1) await secondFactor.completeSecondFactor({ code: "000000" });
+    expect(buckets.get(`2fa:acct:${userId}`)).toBe(3);
+    expect(await secondFactor.completeSecondFactor({ code: codeNow(secret) })).toMatchObject({ ok: true });
+    expect(buckets.has(`2fa:acct:${userId}`)).toBe(false);
+    expect(await secondFactor.secondFactorBudgetSpent(userId)).toBeNull();
   }, 60_000);
 
   it("refuses an expired challenge and clears it", async () => {

@@ -4,6 +4,16 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { isExamPath } from "@/components/pwa/sw-routes";
 
+/**
+ * Safe Exam Browser (its user agent carries "SEB/<version>"). SEB adds its
+ * key headers only to requests the browser window makes, never to a service
+ * worker's own fetch, so a worker inside SEB strips the keys from every page
+ * it answers. Offline support is no use in a kiosk anyway.
+ */
+function inKioskBrowser(): boolean {
+  return /\bSEB\//.test(navigator.userAgent);
+}
+
 async function unregisterAll(): Promise<void> {
   try {
     const registrations = await navigator.serviceWorker.getRegistrations();
@@ -19,7 +29,8 @@ async function unregisterAll(): Promise<void> {
  * - Development: any worker left by a production run on the same port is
  *   removed, because dev chunks are not content-hashed and a cache-first
  *   worker would serve stale code.
- * - Exam routes (/assessments/<id>/attempt, /contests/<id>/arena): the
+ * - Safe Exam Browser: never registered, and any worker is removed.
+ * - Exam routes (/assessments/<id>/attempt and /readiness, /contests/<id>/arena): the
  *   worker is unregistered, on the first load and on client-side
  *   navigation alike — a cached shell must never serve an exam. The worker
  *   also refuses to intercept those paths and unregisters itself when one
@@ -31,7 +42,7 @@ export function ServiceWorkerRegistration() {
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
-    if (process.env.NODE_ENV !== "production" || isExamPath(pathname ?? "/")) {
+    if (process.env.NODE_ENV !== "production" || isExamPath(pathname ?? "/") || inKioskBrowser()) {
       registered.current = false;
       void unregisterAll();
       return;

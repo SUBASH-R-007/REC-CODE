@@ -21,6 +21,29 @@ import { engineVersionOf } from "./version";
  * on its own connection, authenticated as a role that owns nothing, can
  * create nothing, and is a member of nothing.
  *
+ * **Why two roles per case, made for that case and dropped with it
+ * (2026-12-02).** The judge runs several cases at once (one per slot, per
+ * queue). When every case's schema was granted to one shared student role,
+ * a statement on one case could read another live case's hidden dataset:
+ * the catalogue names every `job_…` schema, `query_to_xml` runs dynamic
+ * SQL inside one statement, and pg_stat_activity shows a session of the same
+ * role the text of every other student's query. And the author's setup ran
+ * on the owner connection, which in production was the cluster's bootstrap
+ * superuser: COPY … TO PROGRAM, ALTER SYSTEM and cluster-wide GRANTs for
+ * anybody who could write a test input. So each case now has:
+ *
+ *   - `job_<hex>`, which owns the case's schema and runs the author's setup
+ *     on its own connection. It can create in that schema and nothing else:
+ *     not a superuser, no CREATEROLE, no CREATEDB, a member of nothing.
+ *   - `job_<hex>_r`, which runs the student's statement. It is granted
+ *     USAGE on that one schema and SELECT on its tables, and nothing else.
+ *
+ * The owner connection (the judge's own role: CREATEROLE, not a superuser,
+ * PostgreSQL 16 or later so CREATEROLE manages only the roles it made) only
+ * makes and drops the two roles and the schema. Neither role can see
+ * another case's tables or another session's query text, so concurrency no
+ * longer matters (test/sandbox.db.test.ts runs two cases at once).
+ *
  * **Why a fresh student connection per case.** Session state is the
  * "pooled warm container" mistake in another shape: a `SET`, a prepared
  * statement, an advisory lock or a temp table would outlive the case that
@@ -112,8 +135,16 @@ export class SqlSandbox {
       );
       const dropped: string[] = [];
       for (const { nspname } of rows) {
-        await owner.query(`DROP SCHEMA IF EXISTS "${nspname}" CASCADE`);
+        await owner.query(`DROP SCHEMA IF EXISTS ${quoteIdent(nspname)} CASCADE`);
         dropped.push(nspname);
+      }
+      // And the per-case roles of a case that never reached its teardown.
+      const roles = await owner.query<{ rolname: string }>(
+        "SELECT rolname FROM pg_roles WHERE rolname ~ '^job_[0-9a-f]{18}(_r)?$' ORDER BY rolname DESC",
+      );
+      for (const { rolname } of roles.rows) {
+        await owner.query(`DROP OWNED BY ${quoteIdent(rolname)}`).catch(() => undefined);
+        await owner.query(`DROP ROLE IF EXISTS ${quoteIdent(rolname)}`).catch(() => undefined);
       }
       return dropped;
     } finally {
@@ -139,82 +170,108 @@ export class SqlSandbox {
    */
   async runCase(input: { setup: string; source: string; maxRows?: number }): Promise<QueryOutcome> {
     const maxRows = input.maxRows ?? SQL_LIMITS.rows;
+    if (input.setup.length > SQL_LIMITS.setupBytes) {
+      throw new InfraError(`setup script is ${input.setup.length} bytes (limit ${SQL_LIMITS.setupBytes})`, {
+        permanent: true,
+      });
+    }
     const schema = `job_${randomBytes(9).toString("hex")}`;
+    const seeder: JobRole = { name: schema, password: randomBytes(24).toString("base64url") };
+    const reader: JobRole = { name: `${schema}_r`, password: randomBytes(24).toString("base64url") };
     const owner = this.client(this.options.ownerUrl);
     await owner.connect().catch((error: unknown) => {
       throw new InfraError(`sandbox owner connection failed: ${message(error)}`, { cause: error });
     });
 
     try {
-      await this.seed(owner, schema, input.setup);
-      return await this.runStudent(schema, input.source, maxRows);
+      await this.provision(owner, schema, seeder, reader);
+      await this.seed(schema, seeder, reader, input.setup);
+      return await this.runStudent(schema, reader, input.source, maxRows);
     } finally {
-      // The schema goes even if the student's statement left a lock behind:
-      // a leaked schema is a leaked dataset, and the next job must not see
-      // it. `IF EXISTS` so a failed create is not a second error, and a
-      // lock_timeout so a drop can never be what blocks a judge.
+      // The schema and both roles go even if the student's statement left a
+      // lock behind: a leaked schema is a leaked dataset, and the next job
+      // must not see it. `IF EXISTS` so a failed create is not a second
+      // error, and a lock_timeout so a drop can never be what blocks a judge.
       await owner.query("SET lock_timeout TO 5000").catch(() => undefined);
       await owner.query("SET statement_timeout TO 10000").catch(() => undefined);
-      await owner.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+      await dropJob(owner, schema);
       await endQuietly(owner);
     }
   }
 
-  /** Create the schema and run the author's script inside it, as the owner. */
-  private async seed(owner: Client, schema: string, setup: string): Promise<void> {
-    if (setup.length > SQL_LIMITS.setupBytes) {
-      throw new InfraError(`setup script is ${setup.length} bytes (limit ${SQL_LIMITS.setupBytes})`, {
-        permanent: true,
-      });
-    }
+  /**
+   * The case's two roles and its schema, made by the owner connection.
+   *
+   * `createrole_self_grant` makes the owner a member of each role it creates
+   * (SET and INHERIT), which is what lets it create the schema on the
+   * seeder's behalf and drop all of it afterwards. Each role may log in only
+   * until well after the case could still be running, with at most two
+   * connections.
+   */
+  private async provision(owner: Client, schema: string, seeder: JobRole, reader: JobRole): Promise<void> {
     try {
-      await owner.query(`CREATE SCHEMA "${schema}"`);
-      // The author's script is trusted content (it is authored, reviewed and
-      // frozen with the problem version) and may be several statements, so it
-      // runs on the simple protocol with the search_path pinned to the new
-      // schema — an unqualified CREATE TABLE lands in the right place.
-      await owner.query(`SET search_path TO "${schema}"`);
-      await owner.query("SET statement_timeout TO 30000");
-      await owner.query(setup);
-      // The student may read what the setup made, and nothing else.
-      await owner.query(`GRANT USAGE ON SCHEMA "${schema}" TO ${await this.studentRole(owner)}`);
-      await owner.query(
-        `GRANT SELECT ON ALL TABLES IN SCHEMA "${schema}" TO ${await this.studentRole(owner)}`,
-      );
-      await owner.query(`RESET search_path`);
+      const { rows } = await owner.query<{ db: string }>("SELECT current_database() AS db");
+      const database = quoteIdent(rows[0]?.db ?? "");
+      const until = new Date(Date.now() + 15 * 60_000).toISOString();
+      await owner.query("SET createrole_self_grant TO 'set, inherit'");
+      for (const role of [seeder, reader]) {
+        await owner.query(
+          `CREATE ROLE ${quoteIdent(role.name)} WITH LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2 PASSWORD ${quoteLiteral(role.password)} VALID UNTIL ${quoteLiteral(until)}`,
+        );
+        await owner.query(`GRANT CONNECT ON DATABASE ${database} TO ${quoteIdent(role.name)}`);
+      }
+      await owner.query(`CREATE SCHEMA ${quoteIdent(schema)} AUTHORIZATION ${quoteIdent(seeder.name)}`);
     } catch (error) {
-      // A setup script that does not run is the author's problem, not the
-      // student's: no attempt can fix it, so the job is released permanently.
-      throw new InfraError(`setup script failed: ${message(error)}`, { permanent: true, cause: error });
+      // The cluster, not the case: retryable.
+      throw new InfraError(`could not provision the case: ${message(error)}`, { cause: error });
     }
   }
 
-  private studentRoleName: string | null = null;
-
-  /** The student connection's role name, read once from the cluster. */
-  private async studentRole(owner: Client): Promise<string> {
-    if (this.studentRoleName) return this.studentRoleName;
-    const student = this.client(this.options.studentUrl);
-    await student.connect();
+  /**
+   * Run the author's script inside the case's schema, as the case's own
+   * seeder role, then let the reader see what it made and nothing else.
+   */
+  private async seed(schema: string, seeder: JobRole, reader: JobRole, setup: string): Promise<void> {
+    const connection = this.client(this.urlFor(seeder));
     try {
-      const { rows } = await student.query<{ role: string }>("SELECT current_user AS role");
-      const role = rows[0]?.role;
-      if (!role) throw new InfraError("the student connection did not report a role");
-      // Quoted, so a role name with a capital or a dash is still one identifier.
-      this.studentRoleName = `"${role.replace(/"/g, '""')}"`;
-      void owner;
-      return this.studentRoleName;
+      await connection.connect().catch((error: unknown) => {
+        throw new InfraError(`sandbox seeder connection failed: ${message(error)}`, { cause: error });
+      });
+      try {
+        // The author's script may be several statements, so it runs on the
+        // simple protocol with the search_path pinned to the new schema —
+        // an unqualified CREATE TABLE lands in the right place. It runs as a
+        // role that can create in this schema and do nothing else.
+        await connection.query(`SET search_path TO ${quoteIdent(schema)}`);
+        await connection.query("SET statement_timeout TO 30000");
+        await connection.query(setup);
+        // The student may read what the setup made, and nothing else.
+        await connection.query(`GRANT USAGE ON SCHEMA ${quoteIdent(schema)} TO ${quoteIdent(reader.name)}`);
+        await connection.query(`GRANT SELECT ON ALL TABLES IN SCHEMA ${quoteIdent(schema)} TO ${quoteIdent(reader.name)}`);
+      } catch (error) {
+        // A setup script that does not run is the author's problem, not the
+        // student's: no attempt can fix it, so the job is released permanently.
+        throw new InfraError(`setup script failed: ${message(error)}`, { permanent: true, cause: error });
+      }
     } finally {
-      await endQuietly(student);
+      await endQuietly(connection);
     }
+  }
+
+  /** The student URL's host, port, database and TLS settings, signed in as one of the case's roles. */
+  private urlFor(role: JobRole): string {
+    const url = new URL(this.options.studentUrl);
+    url.username = encodeURIComponent(role.name);
+    url.password = encodeURIComponent(role.password);
+    return url.toString();
   }
 
   /**
    * The student's statement, on its own connection, in a read-only
    * transaction, with the database holding the clock.
    */
-  private async runStudent(schema: string, source: string, maxRows: number): Promise<QueryOutcome> {
-    const student = this.client(this.options.studentUrl);
+  private async runStudent(schema: string, reader: JobRole, source: string, maxRows: number): Promise<QueryOutcome> {
+    const student = this.client(this.urlFor(reader));
     await student.connect().catch((error: unknown) => {
       throw new InfraError(`sandbox student connection failed: ${message(error)}`, { cause: error });
     });
@@ -229,7 +286,7 @@ export class SqlSandbox {
       await student.query("SET default_transaction_read_only TO on");
       // The case's schema, and NOT public: an unqualified name is the
       // dataset's, and nothing else is on the path.
-      await student.query(`SET search_path TO "${schema}"`);
+      await student.query(`SET search_path TO ${quoteIdent(schema)}`);
       await student.query("BEGIN READ ONLY");
 
       const queryStarted = Date.now();
@@ -298,6 +355,34 @@ async function endQuietly(client: Client, deadlineMs = 3_000): Promise<void> {
   }
 }
 
+interface JobRole {
+  readonly name: string;
+  readonly password: string;
+}
+
+/** A quoted identifier. The names here are generated, but quoting is the rule, not an exception. */
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+/** A quoted string literal (CREATE ROLE takes no parameters). */
+function quoteLiteral(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+/**
+ * Drop a case: its schema, then what its roles still hold (the database
+ * CONNECT grant), then the roles. Each step on its own, so one failure does
+ * not leave the rest behind; the boot sweep catches what this cannot.
+ */
+async function dropJob(owner: Client, schema: string): Promise<void> {
+  await owner.query(`DROP SCHEMA IF EXISTS ${quoteIdent(schema)} CASCADE`).catch(() => undefined);
+  for (const role of [`${schema}_r`, schema]) {
+    await owner.query(`DROP OWNED BY ${quoteIdent(role)}`).catch(() => undefined);
+    await owner.query(`DROP ROLE IF EXISTS ${quoteIdent(role)}`).catch(() => undefined);
+  }
+}
+
 function errorCode(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" ? code : "";
@@ -317,7 +402,9 @@ function message(error: unknown): string {
  */
 export function sanitise(text: string, schema: string): string {
   return text
+    .replaceAll(`${schema}_r`, "the sandbox")
     .replaceAll(schema, "the dataset")
+    .replace(/\bjob_[0-9a-f]{18}(?:_r)?\b/g, "another dataset")
     .replace(/\brecx_sql_[a-z0-9_]+\b/gi, "the sandbox")
     .replace(/\s+/g, " ")
     .trim()

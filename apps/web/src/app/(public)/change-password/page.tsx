@@ -44,8 +44,7 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
       <div className="rounded-2xl border border-border bg-surface p-6 shadow-card sm:p-8">
         <h1 className="font-display text-2xl font-bold tracking-tight">Change your password</h1>
         <p className="mt-1 text-sm text-text-secondary">
-          Enter your current password, then the new one twice. You will be signed out everywhere and can sign in with
-          the new password straight away.
+          You will be signed out everywhere and can sign in with the new password straight away.
         </p>
 
         <form method="post" action="/api/auth/change-password" className="mt-6 space-y-4">
@@ -128,7 +127,7 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
           </p>
           <p>
             <strong className="font-medium text-text">Forgotten your current password?</strong> Ask your department
-            coordinator to set a temporary one. You will choose your own the next time you sign in.
+            coordinator to set a temporary one.
           </p>
         </div>
       </div>

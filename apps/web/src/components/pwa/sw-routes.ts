@@ -29,7 +29,19 @@ export interface SwRequestLike {
 /** Path prefixes the worker must never intercept (matched on a segment boundary). */
 export const SW_BYPASS_PREFIXES = ["/api", "/admin", "/super"] as const;
 
-const EXAM_PATTERNS: readonly RegExp[] = [/^\/assessments\/[^/]+\/attempt(?:\/|$)/, /^\/contests\/[^/]+\/arena(?:\/|$)/];
+/**
+ * The sitting, the contest arena, and the readiness page in front of a
+ * sitting. Readiness is here because Safe Exam Browser adds its key headers
+ * only to requests the browser window makes, never to a service worker's own
+ * fetch: a worker answering the readiness navigation stripped them, and a
+ * candidate inside SEB was told to open SEB (production only, since dev
+ * registers no worker).
+ */
+const EXAM_PATTERNS: readonly RegExp[] = [
+  /^\/assessments\/[^/]+\/attempt(?:\/|$)/,
+  /^\/assessments\/[^/]+\/readiness(?:\/|$)/,
+  /^\/contests\/[^/]+\/arena(?:\/|$)/,
+];
 
 /** Decode percent-escapes (so /%61dmin is /admin) and lower-case; never throws. */
 export function normalizePath(pathname: string): string {

@@ -40,9 +40,15 @@ credential-free judge hosts (§6).
 * **No user enumeration by timing.** A sign-in for an unknown account is
   verified against a real Argon2id hash of a random string, so both paths
   cost the same.
-* **Sign-in rate limits:** 5 attempts per account and 20 per hashed client
-  IP per 15 minutes, as a Redis sliding window shared by every web instance
-  (`apps/web/src/lib/rate-limit.ts`). If Redis is unreachable the limiter
+* **Sign-in rate limits:** per 15 minutes, 5 failed attempts per account
+  from one hashed client address, 30 per account from all addresses and 100
+  per hashed address (`apps/web/src/lib/auth/sign-in-budget.ts`). Keying the
+  strict limit on account and address means a guesser fills their own
+  bucket, not their victim's, and a hall behind one NAT address is not
+  locked out by its own typos. Wrong second-factor codes are capped
+  separately at 10 per account per 15 minutes across challenges, and a
+  correct password does not reset that count. Each limit is a Redis sliding
+  window shared by every web instance (`apps/web/src/lib/rate-limit.ts`). If Redis is unreachable the limiter
   fails open with a logged warning — refusing every sign-in during a Redis
   outage would turn a cache failure into a full outage — and the Argon2id
   cost still bounds guessing speed.
@@ -64,9 +70,12 @@ logic in `apps/web/src/lib/auth/sign-in.ts`; tested in
   anything else is answered as a missing field without touching the
   database. Zod then bounds the identifier (254) and password (1,024).
 * **Every answer is a `303 See Other`** with a relative `Location`. Success
-  goes to `homeForRole(role)` — a fixed path per role, never a URL taken
-  from the request, so there is no open redirect. Failure goes to
-  `/login?error=<code>`; the page maps the code to its message
+  goes to `homeForRole(role)` — a fixed path per role — with one narrow
+  exception: a `next` that is exactly an assessment's readiness page
+  (`/assessments/<slug>/readiness`, matched by
+  `apps/web/src/lib/auth/return-path.ts`), where Safe Exam Browser opens a
+  paper with no cookies. Any other `next` is ignored, so there is no open
+  redirect. Failure goes to `/login?error=<code>` (keeping a valid `next`); the page maps the code to its message
   (`apps/web/src/lib/auth/sign-in-errors.ts`), so nothing a third party puts
   in a link is echoed: an unknown code shows the plain form, `retry` must be
   a whole number of minutes and `ref` must have the support-reference shape.
@@ -96,8 +105,8 @@ theirs was known had to ask for a reset link to replace it.
 * **The current password is required** and verified with Argon2id. A change
   that only needed a live session would turn any unlocked laptop in a lab
   into a permanent account takeover.
-* That makes the form a guessing oracle, so it is **rate-limited per
-  account** (5 per 15 minutes) and a wrong current password is audited as
+* That makes the form a guessing oracle, so it is **rate-limited** with
+  the sign-in budget (5 per account per address per 15 minutes) and a wrong current password is audited as
   `auth.password_change_failed` (`SECURITY`).
 * **Every session ends, including the one making the change**, and the
   person signs in again. Keeping the current session alive would be
@@ -119,7 +128,8 @@ has the logic, `/api/auth/change-password` the route, and
 It is a sign-in in all but its result, and is held to the same rules:
 
 * **It spends the sign-in budget.** It uses the same Redis keys as sign-in,
-  per account and per hashed address (5 and 20 per 15 minutes). Separate
+  per account and address, per account and per hashed address (5, 30 and 100
+  per 15 minutes). Separate
   buckets would double the guessing rate by alternating between the pages.
 * **No enumeration.** An unknown account, a password-less account and a
   wrong current password are all `credentials`, after a real Argon2id
@@ -491,7 +501,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | Capability | Tier | STUDENT | TA_MENTOR | ADMIN | PLACEMENT_OFFICER | SUPER_ADMIN | Bound to |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | --- |
 | `roles.manage` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
-| `settings.write` | super-admin | - | - | - | - | yes | 15 actions, 5 pages |
+| `settings.write` | super-admin | - | - | - | - | yes | 16 actions, 6 pages |
 | `accounts.status` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
 | `problems.lifecycle` | super-admin | - | - | - | - | yes | 5 actions |
 | `ratings.manage` | super-admin | - | - | - | - | yes | 1 action |

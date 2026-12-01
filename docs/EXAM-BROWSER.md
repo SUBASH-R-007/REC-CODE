@@ -427,9 +427,23 @@ lives in memory on a machine the candidate owns, and a determined candidate
 with a debugger can read it and sign their own requests from somewhere
 else. That is a property of all client attestation without college-managed
 hardware — `PROCTORING.md` §2 says genuine device attestation exists only
-on managed hardware, and that has not changed. What this design does is
-raise the cost from "copy a file once" to "attack each sitting with a
-debugger, while the server watches one key".
+on managed hardware, and that has not changed.
+
+**It does not even need a debugger (2026-12-02).** The readiness page
+fetches the launch URL in the candidate's ordinary browser, so the launch
+token is in that browser's network panel. The exchange takes nothing but the
+token, so the candidate can spend it with any HTTP client before the
+application does and get the sitting key, the sitting id and a session. A
+small signing proxy in front of an ordinary browser then passes every
+guarded route. No server-side check can tell the real application from a
+script that speaks its protocol; only managed hardware can. So the honest
+statement of the bar is: each sitting must be attacked on its own, by
+someone who knows the protocol, while the server watches one key. What the
+server does detect is a token spent from a different network address than
+the one that minted it (a token copied to another machine): the minting
+address rides in the token, and such an exchange is audited as
+`exam.browser.launch_moved`. A token spent from the same machine by
+something other than the application cannot be detected.
 
 **Audit records whether attestation held, which version presented it, and
 that a session was issued — never the key and never the session's value.**

@@ -24,7 +24,8 @@ import { functionSignatureSchema, supportsFunctionMode, validateFunctionInput, t
 import { requireActionUser } from "@/lib/auth/guards";
 import { findLiveContestEntry } from "@/lib/contests/entry";
 import { db } from "@/lib/db";
-import { NotFoundError, RateLimitError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
+import { ForbiddenError, NotFoundError, RateLimitError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
+import { IN_SITTING_MESSAGE, problemInLiveSitting } from "@/lib/exam/live-sitting";
 import {
   evaluateRunCaps,
   evaluateSubmitCaps,
@@ -261,6 +262,9 @@ export async function submitSolution(input: SubmitSolutionInput): Promise<Action
      * because it decides which VERSION is answered.
      */
     const problemId = await problemIdOf(parsed.slug);
+    // A problem on a paper this student is sitting is not practice: a judged
+    // submit here would be an oracle on the exam's own hidden tests.
+    if (await problemInLiveSitting(user.id, problemId)) throw new ForbiddenError(IN_SITTING_MESSAGE);
     const entry = await findLiveContestEntry(db, { userId: user.id, problemId, now: new Date() });
     const target = await loadTarget(parsed.slug, parsed.language, entry?.problemVersionId);
     if (target.totalCases === 0) throw new ValidationError("This problem has no tests yet.");
@@ -311,6 +315,8 @@ export async function runCode(input: RunCodeInput): Promise<ActionResult<{ id: s
     const user = await requireActionUser();
     const parsed = runCodeSchema.parse(input);
     const target = await loadTarget(parsed.slug, parsed.language);
+    // As for Submit: no practice runs on a problem from a paper being sat.
+    if (await problemInLiveSitting(user.id, target.problemId)) throw new ForbiddenError(IN_SITTING_MESSAGE);
     if (target.ioMode === "SQL") {
       refuseBadSql(parsed.source);
       // A SQL question's input IS its dataset, and the author's datasets

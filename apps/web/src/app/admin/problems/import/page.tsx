@@ -39,9 +39,8 @@ export default async function ImportProblemsPage() {
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">Import problems</h1>
         <p className="mt-1 text-sm text-text-secondary">
-          One directory per problem: meta.json, statement.md, testcases/NNN.in and NNN.out, solutions/, and optionally
-          checker.cpp, starters/, hints/ and editorial.md (docs/AUTHORING.md). Every problem must be originally authored.
-          Imported problems arrive as drafts; nothing is validated or published automatically.
+          A .zip with one directory per problem (meta.json, statement.md, testcases/, solutions/; optionally
+          checker.cpp, starters/, hints/, editorial.md). Problems arrive as drafts.
         </p>
       </div>
       <Card>

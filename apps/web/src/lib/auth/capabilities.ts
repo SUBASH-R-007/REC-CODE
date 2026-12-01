@@ -166,6 +166,9 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       // is a constant, and tests/repo/ai-helper-posture.test.ts holds it to
       // that.
       "super-ai#testAiModel",
+      // Which sections (tabs) students can see. SENSITIVE-audited with the
+      // hidden list before and after.
+      "super-student-tabs#setStudentTabs",
     ],
     pages: [
       "app/super/settings/policy/page.tsx",
@@ -173,6 +176,7 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       "app/super/settings/branding/page.tsx",
       "app/super/settings/inactivity/page.tsx",
       "app/super/settings/ai/page.tsx",
+      "app/super/settings/tabs/page.tsx",
     ],
   },
   {

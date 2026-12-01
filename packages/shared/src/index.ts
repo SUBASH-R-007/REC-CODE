@@ -48,6 +48,7 @@ export * from "./device";
 export * from "./triage";
 export * from "./roster";
 export * from "./governance";
+export * from "./student-tabs";
 export {
   functionSignatureSchema,
   FUNCTION_COMPARATORS,

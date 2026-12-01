@@ -339,6 +339,15 @@ export const reasonSchema = z
 export const publishSchema = z.object({
   versionId: idSchema,
   expectedProblemVersion: z.number({ required_error: "Reload the page: the form is missing the problem version." }).int().min(0),
+  /** "Publish without validation": waives the validation blockers only (lib/judge/validation.ts). */
+  skipValidation: z.boolean().optional(),
+});
+
+export const approveSchema = z.object({
+  versionId: idSchema,
+  comment: commentSchema.optional(),
+  /** "Approve without validation": waives the validation blockers only (lib/authoring/review.ts). */
+  skipValidation: z.boolean().optional(),
 });
 
 export const previewSchema = z.object({ markdown: statementSchema });

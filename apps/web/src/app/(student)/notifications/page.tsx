@@ -4,6 +4,8 @@ import { Award, Bell, CalendarCheck, Flame, Megaphone, Trophy, type LucideIcon }
 import { ButtonLink, Card, EmptyState, cn, pluralize } from "@recx/design";
 import { requireUser } from "@/lib/auth/guards";
 import { db } from "@/lib/db";
+import { hiddenPrefixesFor } from "@/lib/student-tabs";
+import { isHiddenHref } from "@/components/shell/nav";
 import { absoluteTime, relativeTime } from "@/components/problems/relative-time";
 import { NOTIFICATION_PAGE_SIZE, parseCursor, safeNotificationHref } from "./model";
 import { MarkAllReadButton, MarkReadButton } from "@/components/notifications/read-buttons";
@@ -30,7 +32,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
     ? await db.notification.findFirst({ where: { id: before, userId: user.id }, select: { id: true } })
     : null;
 
-  const [rows, unread] = await Promise.all([
+  const [rows, unread, hidden] = await Promise.all([
     db.notification.findMany({
       where: { userId: user.id },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -39,6 +41,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       select: { id: true, kind: true, title: true, body: true, link: true, readAt: true, createdAt: true },
     }),
     db.notification.count({ where: { userId: user.id, readAt: null } }),
+    hiddenPrefixesFor(user),
   ]);
   const hasOlder = rows.length > NOTIFICATION_PAGE_SIZE;
   const page = rows.slice(0, NOTIFICATION_PAGE_SIZE);
@@ -62,7 +65,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <EmptyState
           icon={<Bell className="h-6 w-6" />}
           title={cursor ? "No older notifications" : "No notifications yet"}
-          description="Badges, streak milestones and announcements will show up here."
+          description="Badges, streaks and announcements will show up here."
           action={
             cursor ? (
               <ButtonLink href="/notifications" variant="outline">
@@ -75,7 +78,9 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <Card className="mt-6 overflow-hidden">
           <ul>
             {page.map((n) => {
-              const href = safeNotificationHref(n.link);
+              // A link into a section switched off for the viewer is shown as plain text.
+              const safe = safeNotificationHref(n.link);
+              const href = safe && !isHiddenHref(safe, hidden) ? safe : null;
               const Icon = KIND_ICON[n.kind] ?? Bell;
               const isUnread = n.readAt === null;
               return (

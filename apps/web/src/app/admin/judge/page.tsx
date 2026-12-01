@@ -104,7 +104,7 @@ export default async function JudgeHealthPage() {
             <EmptyState
               icon={<Server className="h-6 w-6" />}
               title="No judge nodes registered"
-              description="A node appears here after it is registered and sends its first heartbeat. See the runbook: Judge node lifecycle."
+              description="A node appears here after it is registered and sends its first heartbeat."
             />
           </Card>
         ) : (

@@ -59,11 +59,11 @@ export default async function SuperJudgeSettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Judge settings"
-        description="Languages, node keys and global rejudges. Language changes show on the public /judge page at once."
+        description="Languages, judge nodes and global rejudges."
       />
 
       <Card>
-        <CardHeader title="Languages" subtitle="One row per pinned toolchain. Old rows stay so old submissions rejudge on their own toolchain." />
+        <CardHeader title="Languages" subtitle="Old versions stay so old submissions rejudge on their own toolchain." />
         <CardBody>
           <div role="region" tabIndex={0} aria-label="Languages" className="overflow-x-auto rounded-xl border border-border">
             <table className="w-full min-w-[40rem] text-left text-sm">
@@ -119,7 +119,7 @@ export default async function SuperJudgeSettingsPage() {
       <Card>
         <CardHeader
           title="Judge nodes"
-          subtitle="Rotating a token cuts the node off until its worker gets the new one. Nodes are added with scripts/judge-node.ts."
+          subtitle="Rotating a token cuts the node off until its worker gets the new one."
         />
         <CardBody>
           {nodes.length === 0 ? (

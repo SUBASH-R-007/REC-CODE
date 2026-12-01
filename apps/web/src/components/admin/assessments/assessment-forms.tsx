@@ -29,7 +29,7 @@ const MODE_LABEL: Record<string, string> = {
   REMOTE_MONITORED: "Remote monitored — a registered device, sat anywhere",
   KIOSK_SEB: "Kiosk (Safe Exam Browser) — the kiosk build, verified per request",
   KIOSK_RECX:
-    "Kiosk (REC Exam Browser) — our own, verified per request against a key minted for one sitting rather than a file shared with everybody",
+    "Kiosk (REC Exam Browser) — our own app, with a key per sitting",
   LAB_SUPERVISED: "Lab supervised — a college hall, on the hall's network",
 };
 
@@ -131,8 +131,7 @@ export function CreateAssessmentForm() {
       <fieldset className="rounded-xl border border-border bg-elevated p-4">
         <legend className="px-1 text-sm font-semibold text-text">How closely it is watched</legend>
         <p className="mb-3 text-xs text-text-secondary">
-          An assessment is always proctored — a contest or a practice problem is the place for a sitting nobody
-          watches. Only a lab-supervised result may ever feed placement eligibility.
+          Only a lab-supervised result can count towards placement eligibility.
         </p>
         <div className="space-y-2">
           {ASSESSMENT_PROCTOR_MODES.map((value) => (
@@ -303,9 +302,8 @@ export function AddQuestionForm({ assessmentId, nextPosition }: { assessmentId: 
       {/* Question pools: said where the author types the number, because
           reusing a number is the whole gesture. */}
       <p className="w-full text-xs text-text-secondary">
-        To give candidates different problems for the same question, add another problem at that question&rsquo;s
-        number. Each candidate gets one of them at random, and two candidates who start one after the other never get
-        the same one.
+        To give candidates different problems for one question, add another problem at the same number. Each candidate
+        gets one at random.
       </p>
       {error ? <p role="alert" className="w-full text-sm text-danger">{error}</p> : null}
     </form>
@@ -536,7 +534,7 @@ export function ScheduleHallForm({ assessmentId, needsAllowlist }: { assessmentI
         htmlFor="allowedCidrs"
         hint={
           needsAllowlist
-            ? "CIDR blocks, one per line or comma-separated. For a lab sitting this allowlist IS the enforcement: a machine that leaves the hall network is refused on its next heartbeat."
+            ? "CIDR blocks, one per line or comma-separated. Machines outside these networks are refused."
             : "CIDR blocks, one per line. Leave blank to accept any network."
         }
       >

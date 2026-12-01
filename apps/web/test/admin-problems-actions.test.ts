@@ -248,6 +248,23 @@ describe("allowed paths", () => {
       ipHash: "iphash",
     });
 
+    // "Publish without validation" is explicit: it reaches the library only when asked for, and never as a default.
+    vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: true, problemId: "p1", versionId: "v1", revision: 3, validationSkipped: true });
+    expect(await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7, skipValidation: true })).toMatchObject({ ok: true });
+    expect(validation.publishVersion).toHaveBeenLastCalledWith("v1", {
+      actorId: "admin-2",
+      via: "admin",
+      expectedProblemVersion: 7,
+      requireApproval: true,
+      skipValidation: true,
+      ipHash: "iphash",
+    });
+    const notBoolean = (await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7, skipValidation: "yes" } as never)) as {
+      ok: boolean;
+    };
+    expect(notBoolean.ok).toBe(false);
+    expect(validation.publishVersion).toHaveBeenCalledTimes(2);
+
     vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: false, reason: "CONFLICT", message: validation.PUBLISH_CONFLICT_MESSAGE });
     expect(await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7 })).toEqual({
       ok: false,

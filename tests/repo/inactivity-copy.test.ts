@@ -38,6 +38,8 @@ const SRC = "apps/web/src";
 const STUDENT_SURFACES = [
   `${SRC}/app/(student)/account/reactivate/page.tsx`,
   `${SRC}/app/(student)/account/leave/page.tsx`,
+  // The section guard (a super-admin can hide Excused days from students).
+  `${SRC}/app/(student)/account/leave/layout.tsx`,
   `${SRC}/components/account/reactivate-button.tsx`,
   `${SRC}/components/account/leave-form.tsx`,
   `${SRC}/components/account/dormancy-chip.tsx`,

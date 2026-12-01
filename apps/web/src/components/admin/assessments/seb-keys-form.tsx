@@ -163,8 +163,7 @@ export function SebKeysForm({
       </div>
 
       <p className="text-xs text-muted">
-        Both boxes empty saves nothing; use Clear to remove what is stored. Saving is recorded against your name at
-        SECURITY level — the record says whether a key was set, never which.
+        Use Clear to remove stored keys. Saving is audited; the key itself is never logged.
       </p>
     </form>
   );

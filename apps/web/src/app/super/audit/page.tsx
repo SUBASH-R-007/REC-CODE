@@ -69,11 +69,10 @@ export default async function SuperAuditPage({ searchParams }: { searchParams: P
     <div className="space-y-6">
       <PageHeader
         title="Audit log"
-        description="Every sensitive action, newest first. Each UTC day is a hash chain whose terminal hash is exported off-box."
+        description="Every sensitive action, newest first."
       />
       <Notice tone="info" title="Tamper-evident, not tamper-resistant">
-        An edited row breaks every later link of its day, so verification shows it. A database superuser could still
-        rewrite a whole day before its terminal hash leaves the machine.
+        Verification detects an edited row. A database superuser could still rewrite a day before it is exported.
       </Notice>
 
       <Card>

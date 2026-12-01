@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Card, EmptyState, ButtonLink } from "@recx/design";
 import { requireUser } from "@/lib/auth/guards";
+import { hiddenSectionsFor } from "@/lib/student-tabs";
 import { listCatalog, listCatalogCompanies } from "@/server/queries/problems";
 import { companyTagLabel } from "@/server/queries/interviews";
 import {
@@ -31,7 +32,10 @@ export default async function ProblemsPage({ searchParams }: Props) {
   // An unknown or uncurated company slug is ignored, not an error.
   const filters: CatalogFilters = { ...parsed, company: company?.slug ?? null };
 
-  const result = await listCatalog(user.id, { ...filters, companyId: company?.id ?? null });
+  const [result, hidden] = await Promise.all([
+    listCatalog(user.id, { ...filters, companyId: company?.id ?? null }),
+    hiddenSectionsFor(user),
+  ]);
   /**
    * SPEC §11 requires placement-cell curation to be "explicitly labelled
    * as curated". A curated company track is somebody's best guess at what
@@ -57,7 +61,7 @@ export default async function ProblemsPage({ searchParams }: Props) {
     <div>
       <h1 className="font-display text-2xl font-bold tracking-tight">Problems</h1>
       <p className="mt-1 text-sm text-text-secondary">
-        Originally authored practice problems. Solve them in the browser and get judged instantly.
+        Solve practice problems in the browser and get judged instantly.
       </p>
 
       <CatalogFilterForm filters={filters} companies={companies} />
@@ -99,6 +103,7 @@ export default async function ProblemsPage({ searchParams }: Props) {
         ) : (
           <CatalogTable
             rows={result.rows}
+            bookmarks={!hidden.includes("bookmarks")}
             caption={`${hasActiveFilters(filters) ? `Published ${describeFilters(filters, labels)}` : "Published problems"}, page ${result.page} of ${result.pageCount}`}
           />
         )}

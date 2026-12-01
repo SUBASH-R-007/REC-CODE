@@ -11,24 +11,31 @@ import { useActionRunner } from "./use-action";
  *   IN_REVIEW  Approve, Return to author (with a comment), Withdraw to draft
  *   APPROVED   Revoke approval (with a reason), Withdraw to draft
  * The server enforces every rule again (approver ≠ creator, last editor and
- * submitter; validation publishable; no content errors).
+ * submitter; validation publishable; no content errors). While validation is
+ * incomplete the approver may tick "Approve without validation": explicit,
+ * never the default, and recorded in the review history and the audit log.
  */
 export function ReviewPanel({
   versionId,
   stage,
   editSeq,
   selfReview,
+  validationComplete = true,
 }: {
   versionId: string;
   stage: "DRAFT" | "IN_REVIEW" | "APPROVED";
   editSeq: number;
   /** The viewer created, last edited or submitted this revision (cannot approve it). */
   selfReview: boolean;
+  /** Validation of the current content is publishable; when not, "Approve without validation" is offered. */
+  validationComplete?: boolean;
 }) {
   const id = useId();
   const { run, pending, error } = useActionRunner();
   const [attest, setAttest] = useState(false);
   const [comment, setComment] = useState("");
+  const [skip, setSkip] = useState(false);
+  const skipping = stage === "IN_REVIEW" && !validationComplete && skip;
 
   if (stage === "DRAFT") {
     return (
@@ -78,6 +85,18 @@ export function ReviewPanel({
       >
         <Textarea id={`${id}-comment`} rows={2} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
       </Field>
+      {stage === "IN_REVIEW" && !validationComplete && !selfReview && (
+        <label htmlFor={`${id}-skip`} className="flex items-start gap-2 text-sm text-text">
+          <input
+            id={`${id}-skip`}
+            type="checkbox"
+            checked={skip}
+            onChange={(e) => setSkip(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-primary"
+          />
+          <span>Approve without validation (validation is not complete).</span>
+        </label>
+      )}
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
@@ -88,11 +107,16 @@ export function ReviewPanel({
           <>
             <Button
               type="button"
+              variant={skipping ? "danger" : "primary"}
               loading={pending}
               disabled={selfReview}
-              onClick={() => run(() => approveVersion({ versionId, comment }), { success: (d) => `Revision ${d.revision} approved.` })}
+              onClick={() =>
+                run(() => approveVersion({ versionId, comment, ...(skipping ? { skipValidation: true } : {}) }), {
+                  success: (d) => `Revision ${d.revision} approved${skipping ? " without validation" : ""}.`,
+                })
+              }
             >
-              Approve
+              {skipping ? "Approve without validation" : "Approve"}
             </Button>
             <Button
               type="button"

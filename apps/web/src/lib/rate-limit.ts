@@ -21,11 +21,31 @@ export interface RateLimitRule {
 
 const FIFTEEN_MINUTES = 15 * 60_000;
 
-/** Sign-in budgets: attempts per account and per hashed client IP. */
+/**
+ * Sign-in budgets (lib/auth/sign-in-budget.ts charges them). Only failures
+ * stay counted; a correct password gives its attempts back.
+ *
+ * The strict limit is per SOURCE: one account from one hashed client
+ * address. The per-account and per-address buckets are wide on purpose.
+ * They bound guessing spread across many addresses or many accounts, and
+ * are set so that somebody else cannot fill them by accident or cheaply on
+ * purpose: five wrong guesses at a classmate's roll number from one laptop
+ * lock out that laptop, not the classmate, and a 200-seat exam hall behind
+ * one NAT address does not reach the per-address limit with typos.
+ */
 export const LOGIN_RATE_LIMITS = {
-  account: { limit: 5, windowMs: FIFTEEN_MINUTES },
-  ip: { limit: 20, windowMs: FIFTEEN_MINUTES },
+  source: { limit: 5, windowMs: FIFTEEN_MINUTES },
+  account: { limit: 30, windowMs: FIFTEEN_MINUTES },
+  ip: { limit: 100, windowMs: FIFTEEN_MINUTES },
 } as const satisfies Record<string, RateLimitRule>;
+
+/**
+ * Wrong second-factor codes per account, across challenges. A correct
+ * password opens a new five-try challenge and gives the sign-in budget
+ * back, so without this bucket a known password would buy unlimited code
+ * guesses five at a time. Only an accepted code clears it.
+ */
+export const SECOND_FACTOR_RATE_LIMIT = { limit: 10, windowMs: FIFTEEN_MINUTES } as const satisfies RateLimitRule;
 
 /**
  * Asking for a password-reset link: per account (the hashed identifier,
@@ -115,6 +135,23 @@ if oldest[2] then retry = math.max(0, tonumber(oldest[2]) + window - now) end
 return {0, 0, retry}
 `;
 
+/** SLIDING_WINDOW_SCRIPT without the ZADD: the same answer, nothing recorded. */
+export const PEEK_SCRIPT = `
+local key = KEYS[1]
+local window = tonumber(ARGV[1])
+local limit = tonumber(ARGV[2])
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+local count = redis.call('ZCOUNT', key, now - window + 1, '+inf')
+if count < limit then
+  return {1, limit - count, 0}
+end
+local oldest = redis.call('ZRANGEBYSCORE', key, now - window + 1, '+inf', 'WITHSCORES', 'LIMIT', 0, 1)
+local retry = window
+if oldest[2] then retry = math.max(0, tonumber(oldest[2]) + window - now) end
+return {0, 0, retry}
+`;
+
 /** Validate the script's reply. Throws on anything unexpected (the caller fails open). */
 export function parseDecision(reply: unknown): RateLimitDecision {
   if (!Array.isArray(reply) || reply.length !== 3 || !reply.every((n) => typeof n === "number")) {
@@ -173,6 +210,25 @@ export async function hitRateLimit(name: string, rule: RateLimitRule, client?: R
       error instanceof Error ? error.message : error,
     );
     return { allowed: true, remaining: rule.limit, retryAfterMs: 0, key, member, failedOpen: true };
+  }
+}
+
+/**
+ * Is there room for one more attempt against `name`? Reads only: nothing is
+ * recorded. Fails open, like hitRateLimit.
+ */
+export async function peekRateLimit(name: string, rule: RateLimitRule, client?: Redis): Promise<RateLimitDecision> {
+  const key = KEY_PREFIX + name;
+  try {
+    const conn = client ?? redis();
+    await whenReady(conn, 500);
+    return parseDecision(await conn.eval(PEEK_SCRIPT, 1, key, String(rule.windowMs), String(rule.limit)));
+  } catch (error) {
+    console.warn(
+      `[rate-limit] Redis unavailable — failing open for ${name.split(":").slice(0, 2).join(":")}:`,
+      error instanceof Error ? error.message : error,
+    );
+    return { allowed: true, remaining: rule.limit, retryAfterMs: 0 };
   }
 }
 

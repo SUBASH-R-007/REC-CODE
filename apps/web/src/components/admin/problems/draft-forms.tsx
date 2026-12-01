@@ -268,7 +268,7 @@ export function JudgingForm({
         <Field
           label="Edit budget (debugging problems)"
           htmlFor={`${id}-debug`}
-          hint={`Blank for an ordinary problem. A number from ${DEBUG_BUDGET.min} to ${DEBUG_BUDGET.max} makes this a debugging problem: the starter code is the broken program, and a student may change at most that many lines of it.`}
+          hint={`Blank for an ordinary problem. ${DEBUG_BUDGET.min}–${DEBUG_BUDGET.max} makes it a debugging problem: students may change at most that many lines of the starter code.`}
         >
           <Input
             id={`${id}-debug`}

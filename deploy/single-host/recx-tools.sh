@@ -7,7 +7,7 @@
 #   sudo deploy/single-host/recx-tools.sh reference-data
 #   sudo deploy/single-host/recx-tools.sh judge-node add <id>
 #   sudo deploy/single-host/recx-tools.sh judge-node rotate <id>
-#   sudo deploy/single-host/recx-tools.sh publish <slug> [--approve]
+#   sudo deploy/single-host/recx-tools.sh publish <slug> [--approve] [--skip-validation]
 #   sudo deploy/single-host/recx-tools.sh shell
 #
 # Why a second image: the application image is Next's traced standalone
@@ -78,8 +78,9 @@ case "$cmd" in
     run 'cd apps/web && /src/node_modules/.bin/tsx --conditions=react-server scripts/seed.ts --production' </dev/null
     ;;
   publish)
-    [ $# -ge 1 ] || { echo "usage: $0 publish <slug> [--approve] [--timeout-min=N]" >&2; exit 2; }
-    # Needs the judge VM ONLINE: validation runs every model solution there.
+    [ $# -ge 1 ] || { echo "usage: $0 publish <slug> [--approve] [--skip-validation] [--timeout-min=N]" >&2; exit 2; }
+    # Needs the judge VM ONLINE: validation runs every model solution there
+    # (not with --skip-validation, which publishes on fallback limits).
     run 'cd apps/web && /src/node_modules/.bin/tsx --conditions=react-server scripts/validate-and-publish.ts "$@"' "$@" </dev/null
     ;;
   judge-node)
@@ -95,7 +96,7 @@ case "$cmd" in
 sh; $EPILOGUE"
     ;;
   *)
-    sed -n '2,8p' "$0" >&2
+    sed -n '2,11p' "$0" >&2
     exit 2
     ;;
 esac

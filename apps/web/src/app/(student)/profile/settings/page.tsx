@@ -56,7 +56,7 @@ export default async function ProfileSettingsPage() {
         had to ask for a reset link to replace it.
       */}
       <Card className="mt-6">
-        <CardHeader title="Password" subtitle="Change the password you sign in with" />
+        <CardHeader title="Password" />
         <CardBody>
           <ChangePasswordForm minLength={PASSWORD_MIN_LENGTH} />
         </CardBody>

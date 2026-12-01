@@ -881,7 +881,7 @@ export const DROPPED_GUARDS: ReadonlyArray<{
 ];
 
 /** The last migration whose CHECK constraints this list is complete for (later migrations add theirs here). */
-export const CHECK_CATALOG_THROUGH = "20261110210000_phase16o_sql_assessments";
+export const CHECK_CATALOG_THROUGH = "20261201130000_publish_without_validation";
 
 /** Every hand-written CHECK constraint (Prisma generates none), by the migration that creates it. */
 export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; migration: string }> = [
@@ -1559,6 +1559,16 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["SecondFactorChallenge_attempts_check", "SecondFactorChallenge"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261110180000_phase16j_second_factor" })),
+  ...(
+    [
+      // Publishing without validation. The waiver is recorded where it was
+      // made: only an APPROVED review row may say it skipped validation,
+      // and only a frozen (published) revision may say it was published
+      // without it — set in the same UPDATE that freezes the row.
+      ["ProblemReview_validation_skipped_approval_only", "ProblemReview"],
+      ["ProblemVersion_validation_skipped_when_frozen", "ProblemVersion"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261201130000_publish_without_validation" })),
 ];
 
 /**

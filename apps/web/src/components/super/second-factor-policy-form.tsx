@@ -27,14 +27,13 @@ export function SecondFactorPolicyForm({ required, configured }: { required: boo
     <div className="space-y-3">
       <p className="text-sm text-text-secondary">
         {required
-          ? "Every ADMIN and SUPER_ADMIN must have an authenticator app. Until one is set up, every admin page and every staff action refuses and points at /account/two-factor; the pages any signed-in account has — their dashboard and profile — still open."
-          : "Admins may set up an authenticator app and are not made to. Anybody who has one is still asked for a code at every sign-in."}
+          ? "Every admin and super-admin must set up an authenticator app. Until then every admin page and every staff action refuses; their dashboard and profile still open."
+          : "Optional. Anybody who has set one up is still asked for a code at every sign-in."}
       </p>
       {!configured && (
         <p className="rounded-xl border border-warning/30 bg-warning-subtle px-3.5 py-2.5 text-sm text-text">
-          This deployment has no <code className="font-mono">TOTP_ENCRYPTION_KEY</code>, so an admin could not set an
-          app up at all. Requiring it would send every admin to a page that cannot mint a secret, including whoever
-          turned it on — so it is refused until the key is there. See docs/RUNBOOK.md §2.22.
+          This server has no <code className="font-mono">TOTP_ENCRYPTION_KEY</code>, so nobody can set up an app yet and
+          requiring one is refused until it is configured.
         </p>
       )}
       {error && (

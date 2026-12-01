@@ -959,26 +959,32 @@ model ProblemVersion {
   // Authoring (Phase 4). Every column below is version content: once
   // frozenAt is set the ProblemVersion_frozen_guard trigger refuses any
   // UPDATE of the row, so these freeze with the version.
-  origin               ContentOrigin   @default(FACULTY)
+  origin                     ContentOrigin   @default(FACULTY)
   /// Optimistic concurrency for draft edits; every content edit increments it.
-  editSeq              Int             @default(0)
+  editSeq                    Int             @default(0)
   /// Incremented by edits that change judging (tests, subtasks, reference
   /// solutions, limits, io/compare/scoring, signature, checker).
   /// ValidationRun.judgeSeq records it; runs of an older seq no longer count.
-  judgeSeq             Int             @default(0)
-  lastEditedById       String?
-  updatedAt            DateTime        @default(now()) @updatedAt
-  submittedForReviewAt DateTime?
-  submittedById        String?
+  judgeSeq                   Int             @default(0)
+  lastEditedById             String?
+  updatedAt                  DateTime        @default(now()) @updatedAt
+  submittedForReviewAt       DateTime?
+  submittedById              String?
   /// APPROVED = status IN_REVIEW with approvedAt set (CHECK
   /// ProblemVersion_approval_state: approvedAt only with IN_REVIEW or
   /// PUBLISHED). Frozen with the version on publish.
-  approvedAt           DateTime?
-  approvedById         String?
+  approvedAt                 DateTime?
+  approvedById               String?
   /// sha256 of the canonical import package this revision was created from (import idempotency).
-  importSha256         String?
+  importSha256               String?
+  /// Set only by the publish transition, when the publisher explicitly chose
+  /// "Publish without validation" and validation was not complete: its
+  /// language limits are the declared base limit and each language's
+  /// fallback multiplier, not measured ones. Frozen with the version
+  /// (ProblemVersion_validation_skipped_when_frozen: only a frozen row has it).
+  publishedWithoutValidation Boolean         @default(false)
   /// Review history (not version content, never frozen).
-  reviews              ProblemReview[]
+  reviews                    ProblemReview[]
 
   liveFor            Problem?                       @relation("LiveVersion")
   testCases          TestCase[]
@@ -2585,15 +2591,18 @@ model Announcement {
 /// frozen child (FROZEN_EXEMPT_MODELS in packages/db/src/frozen.ts): it is
 /// cascade-deleted with a deleted draft and append-only by convention.
 model ProblemReview {
-  id               String              @id @default(cuid())
-  problemVersionId String
-  problemVersion   ProblemVersion      @relation(fields: [problemVersionId], references: [id], onDelete: Cascade)
-  action           ProblemReviewAction
-  actorId          String?
-  comment          String?             @db.Text
+  id                String              @id @default(cuid())
+  problemVersionId  String
+  problemVersion    ProblemVersion      @relation(fields: [problemVersionId], references: [id], onDelete: Cascade)
+  action            ProblemReviewAction
+  actorId           String?
+  comment           String?             @db.Text
   /// SUBMITTED only: the submitter attested the content is originally authored.
-  attestedOriginal Boolean             @default(false)
-  createdAt        DateTime            @default(now())
+  attestedOriginal  Boolean             @default(false)
+  /// APPROVED only: the approver explicitly approved without complete
+  /// validation (ProblemReview_validation_skipped_approval_only).
+  validationSkipped Boolean             @default(false)
+  createdAt         DateTime            @default(now())
 
   @@index([problemVersionId, createdAt])
 }

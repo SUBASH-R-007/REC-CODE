@@ -46,7 +46,7 @@ export default async function SuperInactivityPage() {
         title="Inactivity policy"
         description={
           <>
-            What happens when a student stops practising — and, just as deliberately, what does not.
+            What happens when a student stops practising.
           </>
         }
       />
@@ -57,24 +57,8 @@ export default async function SuperInactivityPage() {
         <CardHeader title="What this is for" />
         <CardBody className="space-y-3 text-sm">
           <p>
-            A student who stops submitting has usually not stopped caring. They are ill, or sitting university exams, or
-            at home for a bereavement, or stuck on a problem and too embarrassed to say so. A system that reads silence
-            as misconduct and closes the account has not identified a problem; it has created one, and it has taught
-            everybody watching that the platform is something to be afraid of.
-          </p>
-          <p>
-            So this is a policy engine and not a kill switch. Its purpose is to make non-progress{" "}
-            <strong>visible to a named human who can intervene</strong> — not to punish it. The maximum automatic
-            consequence is a pause that one solved problem undoes, with nobody&apos;s permission, and every automatic
-            decision carries the evidence it was made on so that a student who disputes it can be answered months
-            later.
-          </p>
-          <p>
-            The college asked for &ldquo;five days of inactivity, then the account is disabled&rdquo;. That is not what
-            ships, and the gap is deliberate: on the defaults, day five is a <strong>warning</strong> to the student and
-            their mentor, a pause arrives at day ten, and closing an account automatically is switched off entirely.
-            Every one of those numbers is editable on this page, which is the spec&apos;s own answer — tighten the
-            policy without a deploy, and own the decision in an audit row.
+            Inactivity is made <strong>visible to a person who can help</strong>, not punished. The most the job does
+            on its own is a pause that one solved problem undoes; automatic closing is off unless you turn it on.
           </p>
         </CardBody>
       </Card>
@@ -88,7 +72,7 @@ export default async function SuperInactivityPage() {
           {live === null ? (
             <EmptyState
               title="No policy is live"
-              description="The sweep does nothing at all while no policy is active — which is the right answer, not a gap. Draft one below and make it live."
+              description="The nightly job does nothing until a policy is live. Draft one below."
             />
           ) : (
             <div className="overflow-x-auto">
@@ -97,9 +81,8 @@ export default async function SuperInactivityPage() {
                   would read the table as a list of things happening tonight. */}
               {live.enforceEnabled ? null : (
                 <p className="mb-4 rounded-lg border border-info/40 bg-info-subtle p-3 text-sm">
-                  <strong>Report-only.</strong> The nightly job works all of this out for every student and writes none
-                  of it down — nobody is nudged, paused or told anything. What it would have done is in the report on
-                  the scheduled jobs page. Enforcement has its own switch below.
+                  <strong>Report-only.</strong> Nobody is nudged, paused or told anything yet. See the report on the
+                  scheduled jobs page.
                 </p>
               )}
               <table className="w-full min-w-[34rem] border-collapse text-sm">
@@ -163,7 +146,7 @@ export default async function SuperInactivityPage() {
       <Card>
         <CardHeader
           title="Draft a new version"
-          subtitle="A version is never edited — a change writes a new one, because the decisions taken under it cite it by number."
+          subtitle="Saving writes a new version; existing versions never change."
         />
         <CardBody>
           <InactivityPolicyForm seed={live ?? undefined} />
@@ -173,13 +156,12 @@ export default async function SuperInactivityPage() {
       <Card>
         <CardHeader
           title="Does the job act, or only report?"
-          subtitle="Report-only is where a policy starts, and there is no hurry to leave it."
+          subtitle="Every policy starts report-only."
         />
         <CardBody>
           {live === null ? (
             <p className="text-sm text-text-secondary">
-              There is no live policy, so there is nothing for the job to act on or report. Draft one first — and note
-              that anything drafted is report-only until this switch says otherwise.
+              No policy is live. Draft one first; it starts report-only.
             </p>
           ) : (
             <EnforceSwitch
@@ -197,8 +179,7 @@ export default async function SuperInactivityPage() {
         <CardBody>
           {live === null ? (
             <p className="text-sm text-text-secondary">
-              There is no live policy to switch. Draft one first — and note that anything drafted here has automatic
-              disabling off.
+              No policy is live. Draft one first; automatic disabling starts off.
             </p>
           ) : (
             <AutoDisableSwitch
@@ -213,13 +194,13 @@ export default async function SuperInactivityPage() {
       <Card>
         <CardHeader
           title="Every version"
-          subtitle="The history is the audit of the thresholds. Nothing here is ever deleted."
+          subtitle="Nothing here is ever deleted."
         />
         <CardBody>
           {versions.length === 0 ? (
             <EmptyState
               title="No versions yet"
-              description={`Nothing has been drafted. The defaults the code ships are nudge ${DEFAULT_INACTIVITY_POLICY.nudgeAfterDays}, warn ${DEFAULT_INACTIVITY_POLICY.warnAfterDays}, pause ${DEFAULT_INACTIVITY_POLICY.softRestrictAfterDays}, with automatic disabling off.`}
+              description={`Nothing drafted yet. Defaults: nudge ${DEFAULT_INACTIVITY_POLICY.nudgeAfterDays}, warn ${DEFAULT_INACTIVITY_POLICY.warnAfterDays}, pause ${DEFAULT_INACTIVITY_POLICY.softRestrictAfterDays}, with automatic disabling off.`}
             />
           ) : (
             <div className="overflow-x-auto">

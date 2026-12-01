@@ -16,7 +16,9 @@ import { loadVersionContentInput } from "./content-input";
  * publishVersion checks it: validation, content (including the declared
  * comparator), approval, the problem not being retired. The validation
  * page renders `blockers` in its status region; the Publish button is
- * enabled only when `publishable`.
+ * enabled only when `publishable`, and "Publish without validation" only
+ * when `publishableWithoutValidation` (every blocker left is a validation
+ * one, which the publisher may waive explicitly).
  */
 export interface PublishReadiness {
   versionId: string;
@@ -31,6 +33,12 @@ export interface PublishReadiness {
   problemVersion: number;
   publishable: boolean;
   blockers: string[];
+  /** Not publishable, but would be with validation waived: only validation blockers remain. */
+  publishableWithoutValidation: boolean;
+  /** The current approval was given without validation (its APPROVED review row says so). */
+  approvedWithoutValidation: boolean;
+  /** A frozen revision that was published without validation. */
+  publishedWithoutValidation: boolean;
 }
 
 export async function getPublishReadiness(versionId: string): Promise<PublishReadiness> {
@@ -43,6 +51,7 @@ export async function getPublishReadiness(versionId: string): Promise<PublishRea
       status: true,
       approvedAt: true,
       frozenAt: true,
+      publishedWithoutValidation: true,
       problem: { select: { status: true, liveVersionId: true, version: true } },
     },
   });
@@ -51,13 +60,21 @@ export async function getPublishReadiness(versionId: string): Promise<PublishRea
   const contentIssues = content ? versionContentIssues(content) : [];
   const approved = v.status === "IN_REVIEW" && v.approvedAt !== null;
   const blockers: string[] = [];
+  const others: string[] = [];
   if (v.frozenAt) blockers.push(ALREADY_PUBLISHED_MESSAGE);
   else {
-    blockers.push(...validation.blockers);
-    blockers.push(...contentIssues.filter((i) => i.severity === "error").map((i) => i.message));
-    if (!approved) blockers.push(NOT_APPROVED_BLOCKER);
-    if (v.problem.status === "RETIRED") blockers.push(RETIRED_BLOCKER);
+    others.push(...contentIssues.filter((i) => i.severity === "error").map((i) => i.message));
+    if (!approved) others.push(NOT_APPROVED_BLOCKER);
+    if (v.problem.status === "RETIRED") others.push(RETIRED_BLOCKER);
+    blockers.push(...validation.blockers, ...others);
   }
+  const approval = approved
+    ? await db.problemReview.findFirst({
+        where: { problemVersionId: v.id, action: "APPROVED" },
+        orderBy: { createdAt: "desc" },
+        select: { validationSkipped: true },
+      })
+    : null;
   return {
     versionId: v.id,
     problemId: v.problemId,
@@ -70,5 +87,8 @@ export async function getPublishReadiness(versionId: string): Promise<PublishRea
     problemVersion: v.problem.version,
     publishable: blockers.length === 0,
     blockers,
+    publishableWithoutValidation: !v.frozenAt && !validation.publishable && others.length === 0,
+    approvedWithoutValidation: approval?.validationSkipped ?? false,
+    publishedWithoutValidation: v.publishedWithoutValidation,
   };
 }

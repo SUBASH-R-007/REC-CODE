@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Badge } from "@recx/design";
 import { formatCampusTime } from "@recx/shared";
 import { requireUser } from "@/lib/auth/guards";
+import { hiddenSectionsFor } from "@/lib/student-tabs";
 import { myStanding, myStatusHistory } from "@/server/queries/account";
 import { ReactivateButton } from "@/components/account/reactivate-button";
 
@@ -28,7 +29,7 @@ export const metadata: Metadata = { title: "Your account" };
  */
 export default async function ReactivatePage() {
   const user = await requireUser();
-  const [standing, history] = await Promise.all([myStanding(user.id), myStatusHistory(user.id)]);
+  const [standing, history, hidden] = await Promise.all([myStanding(user.id), myStatusHistory(user.id), hiddenSectionsFor(user)]);
   const paused = standing.stage !== "NONE";
 
   return (
@@ -46,13 +47,12 @@ export default async function ReactivatePage() {
                 : "Your account is paused because the platform has not seen you practise for a while."}
             </p>
             <p className="max-w-2xl text-sm text-text-secondary">
-              This is not a mark against you and it is not on any record a recruiter sees. It exists so that somebody
-              notices when a student goes quiet — because usually something is wrong, and usually it is fixable.
+              This is not a mark against you, and recruiters never see it.
             </p>
           </>
         ) : (
           <p className="max-w-2xl text-sm text-text-secondary">
-            Nothing is paused and nothing is restricted. You are on the leaderboard and you can enter contests.
+            Nothing is paused or restricted.
           </p>
         )}
       </header>
@@ -62,7 +62,7 @@ export default async function ReactivatePage() {
           <section className="space-y-3 rounded-xl border border-border p-5">
             <h2 className="font-display text-lg font-semibold">Put it back now</h2>
             <p className="text-sm text-text-secondary">
-              One click, no approval, and nobody is told. You can also just solve one problem — that lifts it too.
+              One click, no approval needed. Solving a problem lifts it too.
             </p>
             <ReactivateButton disabledReason={standing.selfClear.allowed ? null : standing.selfClear.reason} />
           </section>
@@ -96,24 +96,25 @@ export default async function ReactivatePage() {
                 ))}
               </ul>
               <p className="text-xs text-muted">
-                Your XP is still being recorded while this is paused. Nothing is lost and nothing has to be earned
-                again.
+                Your XP is still recorded while paused. Nothing is lost.
               </p>
             </section>
           </div>
 
-          <section className="space-y-2 rounded-xl border border-border p-5 text-sm">
-            <h2 className="font-display text-base font-semibold">If you were ill or away</h2>
-            <p className="max-w-2xl text-text-secondary">
-              Those days should not have counted at all. Tell us about them and the placement cell will excuse them —
-              holidays, exam weeks and placement weeks are already excluded automatically.
-            </p>
-            <p>
-              <Link href="/account/leave" className="text-primary underline">
-                Ask for days to be excused
-              </Link>
-            </p>
-          </section>
+          {hidden.includes("leave") ? null : (
+            <section className="space-y-2 rounded-xl border border-border p-5 text-sm">
+              <h2 className="font-display text-base font-semibold">If you were ill or away</h2>
+              <p className="max-w-2xl text-text-secondary">
+                Tell the placement cell and they can excuse those days. Holidays, exam weeks and placement weeks are
+                already excluded.
+              </p>
+              <p>
+                <Link href="/account/leave" className="text-primary underline">
+                  Ask for days to be excused
+                </Link>
+              </p>
+            </section>
+          )}
         </>
       ) : null}
 
@@ -134,8 +135,7 @@ export default async function ReactivatePage() {
           </ul>
         )}
         <p className="max-w-2xl text-xs text-muted">
-          Every line here was recorded with the reasoning behind it. If you think any of it is wrong, the placement
-          cell can see exactly what was counted and why — ask them.
+          If any of this looks wrong, ask the placement cell.
         </p>
       </section>
     </div>

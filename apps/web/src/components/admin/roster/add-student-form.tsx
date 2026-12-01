@@ -96,7 +96,7 @@ export function AddStudentForm({
         <Field
           label="Initial password (optional)"
           htmlFor="initialPassword"
-          hint={`At least ${minLength} characters, with a letter and a number. The student replaces it the first time they sign in. Left blank, they sign in through REC Learning, or you set a temporary password from their page later.`}
+          hint={`At least ${minLength} characters, with a letter and a number. The student must change it at first sign-in. Leave blank to use REC Learning sign-in.`}
         >
           <Input
             id="initialPassword"

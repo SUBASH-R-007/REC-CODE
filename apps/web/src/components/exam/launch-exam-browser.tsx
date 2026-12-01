@@ -61,8 +61,8 @@ export function LaunchExamBrowser({ slug }: { readonly slug: string }) {
       </button>
       {state === "handed-over" ? (
         <p className="text-sm text-text" role="status">
-          REC Exam Browser should be opening. If nothing happened, it is not installed on this machine — install it
-          below, then press Launch again. Nothing has started and your attempts are untouched.
+          REC Exam Browser should be opening. If nothing happens, install it below and press Launch again. Nothing
+          has started yet.
         </p>
       ) : null}
     </div>

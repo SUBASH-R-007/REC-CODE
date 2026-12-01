@@ -106,7 +106,7 @@ export default async function SuperOverviewPage() {
     <div className="space-y-6">
       <PageHeader
         title="Super-admin"
-        description="Two-person approvals, platform health and the controls only a super-admin holds. Every action here is recorded in the audit log."
+        description="Approvals, platform health and super-admin controls. Every action here is audited."
       />
 
       <div className="space-y-2">

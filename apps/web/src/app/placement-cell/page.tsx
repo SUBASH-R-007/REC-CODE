@@ -59,7 +59,7 @@ export default async function PlacementCellPage({
       {overview.computedOn === null ? (
         <EmptyState
           title="No readiness run has finished yet"
-          description="Readiness is computed overnight. Once a run completes, the figures and what was measurable in them appear here."
+          description="Readiness is computed overnight. Figures appear here after the first run."
         />
       ) : (
         <>
@@ -101,15 +101,12 @@ export default async function PlacementCellPage({
                   How the cohort is spread, per tier
                 </h2>
                 <p className="max-w-3xl text-sm text-text-secondary">
-                  Each band is a percentage of what was MEASURABLE for that student, not a percentage of 100 — so a
-                  student whose rating does not count yet is not pushed down a band for it. The buckets are fixed, so
-                  two terms are comparable.
+                  Each band is a percentage of what was measurable for that student, not of 100.
                 </p>
                 {cohort[1].rankable ? null : (
                   <p className="max-w-3xl rounded-lg border border-border bg-primary-subtle/40 p-3 text-sm">
-                    This cohort has {cohort[1].size} students, fewer than the {cohort[1].minCohort} needed to compare
-                    anybody without effectively naming them — so no percentile was taken for them, and the aptitude,
-                    verbal and rating components are missing rather than low.
+                    This cohort has {cohort[1].size} students, fewer than the {cohort[1].minCohort} needed for
+                    percentiles, so aptitude, verbal and rating are missing rather than low.
                   </p>
                 )}
                 <div className="grid gap-4 lg:grid-cols-3">
@@ -124,8 +121,7 @@ export default async function PlacementCellPage({
           <section className="space-y-3">
             <h2 className="font-display text-lg font-semibold">What was measurable</h2>
             <p className="max-w-3xl text-sm text-text-secondary">
-              Read every score on this platform against these numbers, not against 100. The mock-interview component
-              has no source at all yet, so no tier that includes it can reach 100 for anybody.
+              Read every score against these numbers, not against 100.
             </p>
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">
@@ -167,9 +163,8 @@ export default async function PlacementCellPage({
               </tbody>
             </table>
             <p className="max-w-3xl text-xs text-text-secondary">
-              Where the measurable weight differs per student, the range is shown rather than the commonest value: a
-              single &ldquo;out of&rdquo; would be wrong for a named fraction of the college. A student with nothing
-              measurable has no score, not a zero.
+              Where it differs per student, the range is shown. A student with nothing measurable has no score, not a
+              zero.
             </p>
           </section>
 

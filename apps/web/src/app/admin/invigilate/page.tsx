@@ -25,7 +25,7 @@ export default async function InvigilateIndexPage() {
     <div>
       <AdminPageHeader
         title="Invigilate"
-        description="Halls sitting now, or within the next day. Open one to see presence, clocks and what has been recorded — and to message a candidate, grant time, or end a sitting with a colleague's confirmation."
+        description="Halls sitting now or within the next day."
       />
 
       {halls.length === 0 ? (

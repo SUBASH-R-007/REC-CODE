@@ -6,6 +6,8 @@ import { Search } from "lucide-react";
 const loadPalette = () => import("@/components/shell/command-palette");
 const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })));
 
+const NONE: readonly string[] = [];
+
 function isTypingTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -21,8 +23,11 @@ function isTypingTarget(target: EventTarget | null): boolean {
  *
  * A code editor that claims Ctrl+K for itself (Monaco's chord prefix)
  * prevents the default first; the palette then stays shut, as it should.
+ *
+ * `hidden`: route prefixes of sections switched off for this viewer; the
+ * palette leaves them out.
  */
-export function PaletteLauncher() {
+export function PaletteLauncher({ hidden = NONE }: { hidden?: readonly string[] }) {
   const [requested, setRequested] = useState(false);
   const [open, setOpen] = useState(false);
   const [mac, setMac] = useState(false);
@@ -82,7 +87,7 @@ export function PaletteLauncher() {
       </button>
       {requested && (
         <Suspense fallback={null}>
-          <CommandPalette open={open} onOpenChange={setOpen} />
+          <CommandPalette open={open} onOpenChange={setOpen} hidden={hidden} />
         </Suspense>
       )}
     </>

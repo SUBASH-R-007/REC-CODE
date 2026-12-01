@@ -8,13 +8,7 @@ import { destroyAllSessions } from "@/lib/auth/session";
 import { secondFactorDemanded } from "@/lib/auth/second-factor";
 import { findAccount, SIGN_IN_STATUSES } from "@/lib/auth/sign-in";
 import type { ChangePasswordFailure } from "@/lib/auth/change-password-errors";
-import {
-  hitRateLimit,
-  LOGIN_RATE_LIMITS,
-  releaseRateLimit,
-  resetRateLimit,
-  type RateLimitHit,
-} from "@/lib/rate-limit";
+import { chargeSignInBudget } from "@/lib/auth/sign-in-budget";
 
 /**
  * Change a password from the sign-in page: roll number or email, the
@@ -81,13 +75,8 @@ export async function changePasswordWithCurrent(input: ChangePasswordInput): Pro
 
   const [account, ipHash] = await Promise.all([findAccount(identifier), requestIpHash()]);
 
-  const accountKey = `login:acct:${account?.id ?? sha256(identifier.toLowerCase())}`;
-  const hits: RateLimitHit[] = [await hitRateLimit(accountKey, LOGIN_RATE_LIMITS.account)];
-  if (ipHash) hits.push(await hitRateLimit(`login:ip:${ipHash}`, LOGIN_RATE_LIMITS.ip));
-  if (hits.some((h) => !h.allowed)) {
-    await Promise.all(hits.filter((h) => h.allowed).map((h) => releaseRateLimit(h)));
-    return { ok: false, failure: "rate-limited" };
-  }
+  const budget = await chargeSignInBudget(account?.id ?? sha256(identifier.toLowerCase()), ipHash);
+  if (budget.refusedForMinutes !== null) return { ok: false, failure: "rate-limited" };
 
   const valid = await verifyPassword(input.current, account?.passwordHash ?? (await dummyPasswordHash()));
   if (!account || !account.passwordHash || !valid) {
@@ -108,7 +97,7 @@ export async function changePasswordWithCurrent(input: ChangePasswordInput): Pro
 
   // From here the caller holds the current password, so the account's
   // state may be named. The budget is given back, as a correct sign-in's is.
-  await Promise.all([...hits.map((h) => releaseRateLimit(h)), resetRateLimit(accountKey)]);
+  await budget.succeeded();
   if (!SIGN_IN_STATUSES.has(account.status)) return { ok: false, failure: "inactive" };
   if (await secondFactorDemanded(account.id)) return { ok: false, failure: "second-factor" };
 

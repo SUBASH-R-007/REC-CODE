@@ -37,15 +37,15 @@ export function StartMockButton({ slug, liveAttemptId }: { slug: string; liveAtt
       {liveAttemptId ? (
         <>
           <p className="text-sm">
-            You have a sitting of this mock in progress. Its clock has been running since you started it.
+            You have a sitting of this mock in progress, and its clock is running.
           </p>
           <Button onClick={() => router.push(`/aptitude/mock/attempt/${liveAttemptId}`)}>Go back to it</Button>
         </>
       ) : (
         <>
           <p className="text-sm">
-            Pressing this starts the first section&apos;s clock. Everything above is how it is scored — read it first,
-            because a section you leave does not come back.
+            This starts the first section&apos;s clock. Read the scoring above first — a section you leave does not
+            come back.
           </p>
           <Button onClick={go} loading={pending}>
             Start the mock

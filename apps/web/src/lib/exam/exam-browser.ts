@@ -105,13 +105,43 @@ export async function mintLaunchToken(args: {
   readonly assessmentId: string;
 }): Promise<{ readonly token: string; readonly expiresAt: Date }> {
   // 48 bytes of base64url is 64 characters, inside the shared pattern's
-  // 32..128 and well past guessing.
-  const token = randomBytes(48).toString("base64url");
+  // 32..128 and well past guessing: 40 random bytes, then the minting
+  // address's tag (launchSourceTag).
+  const token = Buffer.concat([randomBytes(40), launchSourceTag(await requestIpHash())]).toString("base64url");
   const expiresAt = new Date(Date.now() + LAUNCH_TOKEN_TTL_MS);
   await db.examBrowserSitting.create({
     data: { userId: args.userId, assessmentId: args.assessmentId, launchTokenHash: sha256(token), expiresAt },
   });
   return { token, expiresAt };
+}
+
+/**
+ * The address a launch was minted from, carried in the token itself.
+ *
+ * The launch token reaches the candidate's ordinary browser (the readiness
+ * page fetches it), so the candidate can spend it themselves, with any HTTP
+ * client, before the application does. Nothing a server can check tells the
+ * real application from a script that speaks its protocol (see
+ * docs/EXAM-BROWSER.md §5). What the server CAN tell is a token spent from a
+ * different network address than it was minted from: a token copied to
+ * another machine. Eight bytes of the peppered address hash ride at the end
+ * of the token; the row stores sha256 of the whole token, so the tag cannot
+ * be edited without the token ceasing to exist. All zeros means the minting
+ * request had no address.
+ */
+const SOURCE_TAG_BYTES = 8;
+
+function launchSourceTag(ipHash: string | null): Buffer {
+  return ipHash && /^[0-9a-f]{16}/.test(ipHash) ? Buffer.from(ipHash.slice(0, SOURCE_TAG_BYTES * 2), "hex") : Buffer.alloc(SOURCE_TAG_BYTES);
+}
+
+/** Was this token minted from a different address than `ipHash`? null when either address is unknown. */
+export function launchedFromElsewhere(token: string, ipHash: string | null): boolean | null {
+  const bytes = Buffer.from(token, "base64url");
+  if (bytes.length !== 48 || !ipHash) return null;
+  const minted = bytes.subarray(bytes.length - SOURCE_TAG_BYTES);
+  if (minted.every((b) => b === 0)) return null;
+  return !minted.equals(launchSourceTag(ipHash));
 }
 
 export type ExchangeResult =
@@ -128,6 +158,8 @@ export type ExchangeResult =
        */
       readonly sessionToken: string;
       readonly sessionExpiresAt: Date;
+      /** Spent from a different address than it was minted from (null: unknown). */
+      readonly launchedElsewhere: boolean | null;
     }
   | { readonly ok: false; readonly reason: "unknown" | "expired" | "already_used"; readonly message: string };
 
@@ -229,6 +261,7 @@ export async function exchangeLaunchToken(token: string): Promise<ExchangeResult
     assessmentSlug: row.assessment.slug,
     sessionToken,
     sessionExpiresAt,
+    launchedElsewhere: launchedFromElsewhere(token, ipHash),
   };
 }
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Badge } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { ArenaClock } from "@/components/contests/arena-clock";
 import { ArenaNarrowBlock } from "@/components/contests/narrow-block";
 import { contestHref } from "@/components/contests/model";
@@ -32,7 +32,7 @@ export default async function ArenaPage({
 }) {
   const { slug } = await params;
   const { p } = await searchParams;
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("contests");
   const contest = await getContest(slug, user);
   if (!contest) notFound();
   if (contest.registeredAs === null) redirect(contestHref(slug));
@@ -111,9 +111,7 @@ export default async function ArenaPage({
                 </Link>
               </p>
               <p className="mt-3 text-xs text-text-secondary">
-                The workspace is the same editor you practise in. While this contest is running, your submissions on
-                its problems count towards it wherever you open them from, and are judged against the revision the
-                contest pinned.
+                While the contest is running, your submissions on its problems count towards it.
               </p>
             </section>
           ) : (

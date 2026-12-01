@@ -82,8 +82,7 @@ export function ExamMcq({
         </ul>
 
         <p className="mt-6 text-xs text-text-secondary">
-          Your answer is saved as you pick it. There are no marks taken off for a wrong answer, so a considered guess
-          costs nothing.
+          Your answer is saved as you pick it. Wrong answers lose no marks.
         </p>
       </fieldset>
     </section>

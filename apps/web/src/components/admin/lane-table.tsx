@@ -109,8 +109,7 @@ export function LaneTable({
         </table>
       </div>
       <p className="text-xs text-muted">
-        Wait = time from queued to a worker taking the job; a job still waiting counts with its age so far. Judged =
-        finished jobs among those queued in the last hour.
+        Wait = time until a worker takes the job. Judged = jobs finished from the last hour&apos;s queue.
       </p>
     </div>
   );

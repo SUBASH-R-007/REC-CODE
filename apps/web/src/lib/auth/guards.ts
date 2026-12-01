@@ -1,9 +1,12 @@
 import "server-only";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role, User } from "@recx/db";
 import { SECOND_FACTOR_PATHS } from "@recx/shared";
 import { getCurrentUser, type ImpersonationContext } from "@/lib/auth/session";
 import { mustEnrolSecondFactor } from "@/lib/auth/second-factor";
+import { loginPathFor } from "@/lib/auth/return-path";
+import { forwardedPath } from "@/lib/exam/request-url";
 import {
   ForbiddenError,
   ImpersonationReadOnlyError,
@@ -47,10 +50,25 @@ export function homeForRole(role: Role): string {
  */
 export const INITIAL_PASSWORD_PATH = "/account/new-password";
 
+/**
+ * The sign-in page for a signed-out request. It carries the page asked for
+ * only when that is an assessment's readiness page (lib/auth/return-path.ts),
+ * which is where Safe Exam Browser opens a kiosk paper with no cookies. The
+ * path comes from the middleware's header (always overwritten there, never
+ * the client's), so every guard in the tree, layout or page, agrees on it.
+ */
+async function signInPath(): Promise<string> {
+  try {
+    return loginPathFor(forwardedPath(await headers()));
+  } catch {
+    return "/login";
+  }
+}
+
 /** Page guard: redirects to /login when unauthenticated. */
 export async function requireUser(): Promise<User> {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect(await signInPath());
   /**
    * An initial password is good for one sign-in and nothing else. A
    * department may hand the same one to a whole batch, so every page in the

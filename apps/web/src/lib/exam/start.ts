@@ -84,7 +84,7 @@ export type StartRefusal =
 export const START_REFUSAL_MESSAGES: Readonly<Record<StartRefusal, string>> = Object.freeze({
   not_found: "That assessment does not exist.",
   needs_consent:
-    "Read what is recorded during this assessment and agree to it before starting. The points are on this page, above the checks.",
+    "Read what is recorded during this assessment and tick the box to agree before starting.",
   not_open: "This assessment is not open right now. Check the window with your department.",
   not_your_audience: "This assessment is not set for your batch, department or section.",
   no_attempts_left: "You have used all your attempts at this assessment.",

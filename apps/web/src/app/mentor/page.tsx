@@ -32,15 +32,14 @@ export default async function MentorPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">My mentees</h1>
         <p className="max-w-2xl text-sm text-text-secondary">
-          Students the placement cell asked you to speak to. Nothing here is a judgement of them and nothing here is
-          on any record a recruiter sees — it is a list of people who would benefit from a conversation.
+          Students the placement cell asked you to speak to. Recruiters never see this list.
         </p>
       </header>
 
       {mentees.length === 0 ? (
         <EmptyState
           title="Nobody is assigned to you"
-          description="When the placement cell asks you to follow up with a student, they appear here with the reason they were assigned."
+          description="Students the placement cell assigns to you appear here."
         />
       ) : (
         <>

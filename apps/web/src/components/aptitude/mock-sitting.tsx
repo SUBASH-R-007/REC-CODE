@@ -143,7 +143,7 @@ export function MockSitting({ view }: { view: SittingView }) {
   if (!question) {
     return (
       <p className="rounded-md border border-border p-4 text-sm">
-        This section has no questions on your paper. Nothing you did caused this — tell the placement cell.
+        This section has no questions on your paper. Please tell the placement cell.
       </p>
     );
   }
@@ -181,8 +181,7 @@ export function MockSitting({ view }: { view: SittingView }) {
         </p>
         {!view.allowBackNavigation ? (
           <p className="text-sm text-warning">
-            This section does not let you return to an earlier question, so there is no Previous control. That was
-            stated on the cover page before you started.
+            You cannot go back to an earlier question in this section.
           </p>
         ) : null}
         <PatternNotice notice={view.notice} />
@@ -319,7 +318,7 @@ export function MockSitting({ view }: { view: SittingView }) {
         {view.isLastSection ? (
           <>
             <p className="text-sm text-text-secondary">
-              Finishing scores every section and shows you each question with its working. You cannot come back to it.
+              Finishing scores the mock and shows the working. You cannot come back to it.
             </p>
             <Button type="button" loading={pending} onClick={finish}>
               Finish and see the working
@@ -328,8 +327,7 @@ export function MockSitting({ view }: { view: SittingView }) {
         ) : (
           <>
             <p className="text-sm text-text-secondary">
-              Moving on closes this section for good and starts the next one&apos;s clock. Anything unanswered here
-              stays unanswered — and costs you nothing extra.
+              Moving on closes this section for good and starts the next one&apos;s clock.
             </p>
             <Button type="button" variant="secondary" loading={pending} onClick={advance}>
               Close this section and go on

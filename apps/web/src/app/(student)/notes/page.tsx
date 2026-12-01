@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus, StickyNote } from "lucide-react";
 import { ButtonLink, EmptyState } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { NOTES_PAGE_SIZE } from "@/components/notes/limits";
 import { noteExcerpt, noteIdSchema } from "@/components/notes/note-schema";
@@ -19,7 +19,7 @@ type SearchParams = Promise<{ problem?: string | string[]; before?: string | str
  * Excerpts are plain text; a note is rendered in full on its own page.
  */
 export default async function NotesPage({ searchParams }: { searchParams: SearchParams }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("notes");
   const params = await searchParams;
   const problem = await publishedProblemBySlug(firstParam(params.problem));
   const beforeId = noteIdSchema.safeParse(firstParam(params.before));
@@ -86,7 +86,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Search
         <EmptyState
           icon={<StickyNote className="h-6 w-6" />}
           title={cursor ? "No older notes" : problem ? "No notes for this problem yet" : "No notes yet"}
-          description="Write down patterns, mistakes and ideas while they are fresh. Notes support Markdown and stay private to you."
+          description="Notes are private to you and support Markdown."
           action={
             <ButtonLink href={cursor ? pageHref() : newHref} variant="outline">
               {cursor ? "Back to the newest" : "Write a note"}

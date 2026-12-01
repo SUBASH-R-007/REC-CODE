@@ -89,6 +89,12 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
           {sel && (
             <p className="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
               Revision {sel.revision} <StageBadge stage={sel.stage} />
+              {sel.publishedWithoutValidation && (
+                <span className="inline-flex items-center gap-1 font-medium text-warning">
+                  <AlertTriangle className="h-4 w-4" aria-hidden />
+                  Published without validation
+                </span>
+              )}
             </p>
           )}
         </div>
@@ -144,7 +150,10 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
                       <StageBadge stage={r.stage} />
                     </td>
                     <td className="py-2 pr-4 text-text-secondary">{DATE.format(r.createdAt)}</td>
-                    <td className="py-2 pr-4 text-text-secondary">{r.publishedAt ? DATE.format(r.publishedAt) : "—"}</td>
+                    <td className="py-2 pr-4 text-text-secondary">
+                      {r.publishedAt ? DATE.format(r.publishedAt) : "—"}
+                      {r.publishedWithoutValidation && <span className="ml-1 font-medium text-warning">· without validation</span>}
+                    </td>
                     <td className="py-2 pr-4 text-text-secondary">{r.approvedBy ?? "—"}</td>
                   </tr>
                 ))}
@@ -206,14 +215,20 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
                 title="Review"
                 subtitle={
                   sel.stage === "DRAFT"
-                    ? "Submit when the content is complete. A second admin reviews and approves it; validation must pass first."
+                    ? "Submit when the content is complete. A second admin reviews and approves it."
                     : sel.stage === "IN_REVIEW"
                       ? `Submitted ${sel.submittedForReviewAt ? DATE.format(sel.submittedForReviewAt) : ""}${sel.people.submittedBy ? ` by ${sel.people.submittedBy}` : ""}.`
-                      : `Approved by ${sel.people.approvedBy ?? "—"}. Publish it from the validation page.`
+                      : `Approved by ${sel.people.approvedBy ?? "—"}${sel.reviews.findLast((r) => r.action === "APPROVED")?.validationSkipped ? " without validation" : ""}. Publish it from the validation page.`
                 }
               />
               <CardBody>
-                <ReviewPanel versionId={sel.id} stage={sel.stage} editSeq={sel.editSeq} selfReview={sel.viewerIsAuthor} />
+                <ReviewPanel
+                  versionId={sel.id}
+                  stage={sel.stage}
+                  editSeq={sel.editSeq}
+                  selfReview={sel.viewerIsAuthor}
+                  validationComplete={sel.validationComplete}
+                />
               </CardBody>
             </Card>
           )}
@@ -305,6 +320,7 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
                     <li key={n} className="rounded-xl border border-border p-3">
                       <p className="font-medium text-text">
                         {REVIEW_ACTION_LABEL[r.action] ?? r.action}
+                        {r.validationSkipped ? " without validation" : ""}
                         {r.actor ? ` — ${r.actor}` : ""}
                         <span className="ml-2 font-normal text-text-secondary">{DATE.format(r.createdAt)}</span>
                       </p>

@@ -86,21 +86,19 @@ export default async function AttemptScriptPage({
           </Link>
         </p>
         <p className="rounded-lg border border-border p-3 text-xs text-text-secondary">
-          Your name and the time are recorded in the audit log every time this page is opened. The questions are
-          numbered as this candidate saw them, which is not the order they were written in — their own number is
-          beside each one.
+          Opening this page is recorded in the audit log. Questions are in the order this candidate saw them.
         </p>
       </header>
 
       {!script.finished ? (
         <EmptyState
           title="This paper is still being sat"
-          description="A script appears here once the sitting is over. While the clock is running, the live view is the invigilation page for the hall — reading a candidate's answers mid-paper is invigilation, and it belongs where an invigilator is already watching."
+          description="The script appears here once the sitting is over. Use the hall's invigilation page meanwhile."
         />
       ) : script.layoutUnreadable ? (
         <EmptyState
           title="The stored paper will not parse"
-          description="This sitting's frozen paper is a broken record, so nothing can be laid out from it and nothing here is guessed at. The marks for this candidate are incomplete for the same reason — the results page says so on their row."
+          description="This sitting's stored paper is damaged, so it cannot be shown and this candidate's marks are incomplete."
         />
       ) : script.answers.length === 0 ? (
         <EmptyState
@@ -177,8 +175,8 @@ export default async function AttemptScriptPage({
                       </ul>
                       {answer.outcome === "corrupt" ? (
                         <p className="mt-3 rounded-lg border border-warning/40 bg-warning-subtle p-2 text-sm">
-                          What was stored for this question is not one of the options this candidate was shown. That
-                          is not a wrong answer and it is not scored as one — it needs a person.
+                          The stored answer is not one of the options shown. It is not scored as wrong; it needs a
+                          person.
                         </p>
                       ) : null}
                       {answer.explanation ? (
@@ -256,7 +254,7 @@ export default async function AttemptScriptPage({
                       {answer.source === null ? (
                         <p className="mt-3 text-sm text-muted">
                           {answer.purged
-                            ? "Their program is no longer stored: sources are purged at the retention boundary, and the verdict above is what remains of it."
+                            ? "The program was deleted under the retention policy; the verdict above remains."
                             : "Nothing was handed in for this question."}
                         </p>
                       ) : (

@@ -131,7 +131,7 @@ export function TimeToSolveTable({ rows }: { rows: readonly TimeToSolveRow[] }) 
   if (rows.length === 0) {
     return (
       <p className="text-sm text-text-secondary">
-        Solve a problem in the workspace and your time to solve appears here, next to the class median.
+        Your solve times will appear here, next to the class median.
       </p>
     );
   }

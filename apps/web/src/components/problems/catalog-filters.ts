@@ -293,12 +293,12 @@ export function emptyStateCopy(f: CatalogFilters, labels: EmptyLabels = {}): Emp
       case "not-attempted":
         return {
           title: "You have attempted every problem",
-          description: "Nothing is left untouched. Revisit the problems you attempted to finish them.",
+          description: "Revisit the ones you attempted to finish them.",
         };
       case "all":
         return {
           title: "No problems published yet",
-          description: "Problems appear here as soon as the content team publishes them. Check back soon.",
+          description: "Check back soon.",
         };
     }
   }

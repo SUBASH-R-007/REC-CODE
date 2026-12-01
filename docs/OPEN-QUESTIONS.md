@@ -151,11 +151,12 @@ LeetCode, GeeksforGeeks, InterviewBit or anywhere else.
 
 ### Web app
 - Sign-in `login(prev, formData)` works with and without JavaScript. Only
-  failed attempts count toward the limits (5 per account and 20 per IP hash
-  per 15 minutes; fail-open if Redis is down). *Open:* 20 per IP may be
-  reached by a whole lab behind one NAT address — revisit or allow-list campus
-  egress before exams. Any per-account limit lets someone lock a student out
-  for 15 minutes by guessing; accepted for now.
+  failed attempts count toward the limits (fail-open if Redis is down).
+  *Resolved 2026-12-02:* the strict limit is now 5 per account per hashed
+  address, with 30 per account and 100 per address, per 15 minutes. A
+  guesser fills their own bucket rather than locking the student out, and a
+  lab behind one NAT address shares only the 100. Still open: someone using
+  30 or more addresses can lock one account for 15 minutes.
 - Submission/run read APIs return 404 (not 403) to non-owners, so ids cannot
   be enumerated. In-flight caps are enforced under a per-user advisory lock.
 - Statement markdown: raw HTML is rendered as inert text; h1/h2 are demoted;
@@ -5029,3 +5030,39 @@ The database keeps a pool honest with four triggers in
 question already holds, and it joins that question's pool. That used to be
 refused as "the position is taken". Removing a pooled question's first problem
 promotes the next one rather than taking the whole pool with it.
+
+## Publishing without validation, student tabs and the security pass (2026-12-02)
+
+**Skipping validation is a choice made each time, not a setting.** The
+department asked to be able to publish without validation. It is an unticked
+option on approve and on publish, and approver and publisher each choose it.
+A revision published this way runs on its declared limits times each
+language's fallback multiplier, not on measured timings, so a tight limit can
+be unfair in a slow language. *Open:* whether to revalidate such revisions
+later, when the judge has capacity, and swap in measured limits.
+
+**Hiding a section mid-contest.** Hiding Contests stops a student opening the
+contest pages. A student already registered in a running contest who submits
+from the ordinary problem page is still counted in that contest: the contest
+entry is found by problem, not by page. That was left as it is so an
+in-progress event does not break. *Open:* confirm with the department.
+
+**What the exam browser cannot prove.** A candidate can still spend their own
+launch token from the same machine with a script. No server-side check can
+tell the real app from a script that speaks its protocol without managed
+hardware. A token used from another address is audited, not refused, because
+a campus proxy can give the browser and the app different addresses. A
+KIOSK_SEB paper with no Browser Exam Key still accepts the derived Config
+Key, which anyone who knows the paper's address can compute. It is flagged on
+the admin page. *Open:* whether to require a Browser Exam Key for KIOSK_SEB.
+
+**Clock-ordering tests on Docker Desktop.** Some packages/db tests compare a
+timestamp the database fills (`CURRENT_TIMESTAMP`) with one the Windows host
+fills (`new Date()`). Docker Desktop's clock drifts against Windows by tenths
+of a second, so those CHECKs fail intermittently on this laptop. *Open:* make
+those tests take both timestamps from the database.
+
+**The mobile target-size defect.** On a 375px screen the per-question
+language checkboxes on the paper admin page are 14px and wrap 4px apart,
+which axe reports as a serious `target-size` violation. It predates this
+work. *Open:* enlarge the hit area.
