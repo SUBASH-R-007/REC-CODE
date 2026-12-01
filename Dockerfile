@@ -28,6 +28,12 @@ ARG NODE_IMAGE=node:22.17.1-bookworm-slim
 
 # ── The toolchain the build needs ───────────────────────────────────────
 FROM ${NODE_IMAGE} AS base
+# openssl so Prisma detects the OpenSSL 3 engine rather than guessing 1.1
+# (a warning on every command run from the `build` stage, which is also the
+# operator tools image — deploy/single-host/recx-tools.sh).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl \
+ && rm -rf /var/lib/apt/lists/*
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
@@ -85,9 +91,16 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends openssl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+# HOSTNAME is not optional. Next's standalone server binds to
+# process.env.HOSTNAME, and Docker sets that to the container's ID, so
+# without this the server listens only on the container's network address
+# and never on 127.0.0.1 — where every compose healthcheck asks — and the web
+# service is "unhealthy" for ever, which holds Caddy back with it. Found the
+# first time this image was started (docs/RUNBOOK.md §3).
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
-    PORT=3000
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
 WORKDIR /app
 
 # The standalone tree is the root of everything: `node apps/web/server.js`

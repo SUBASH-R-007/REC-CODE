@@ -32,6 +32,10 @@ describe("the deployment files exist and say they have not been run", () => {
       // database. Its cluster is in this file too, because a sandbox on
       // the database host would be a sandbox one network hop from every
       // submission the platform has ever stored.
+      // The first real deployment is ONE server (docs/DEPLOYMENT.md): its
+      // application side in one project, with the judge in a KVM VM beside
+      // it rather than in any compose file.
+      "deploy/compose.single-host.yml",
       "deploy/compose.sql-judge.yml",
     ]);
     expect(readRepoFile("deploy/Caddyfile").length).toBeGreaterThan(500);
@@ -119,6 +123,26 @@ describe("only the edge publishes a port to the world", () => {
     );
     expect(published.sort()).toEqual(["443:443", "443:443/udp", "80:80"]);
   });
+
+  it("on a single host, publishes only the edge to the world and everything else to one address", () => {
+    /**
+     * One server holds the database AND the edge, so the difference between
+     * "published" and "published on an address" is the whole of the
+     * database host's rule above. Postgres is bound to the host's loopback
+     * (backups, migrations), Redis to the judge VM's bridge address — never
+     * to every interface, which is what a bare "5432:5432" means.
+     */
+    const published = [
+      ...readRepoFile("deploy/compose.single-host.yml").matchAll(/^\s*-\s*"([^"]*\d+:\d+[^"]*)"/gm),
+    ].map((m) => m[1]!);
+    const toTheWorld = published.filter((p) => /^\d+:\d+(\/udp)?$/.test(p));
+    expect(toTheWorld.sort()).toEqual(["443:443", "443:443/udp", "80:80"]);
+    const bound = published.filter((p) => !toTheWorld.includes(p));
+    expect(bound.sort()).toEqual([
+      "${RECX_JUDGE_BRIDGE_IP:?the host's address on the judge VM bridge, normally 192.168.122.1}:6379:6379",
+      "127.0.0.1:5432:5432",
+    ]);
+  });
 });
 
 describe("no secret is in the repository", () => {
@@ -166,6 +190,30 @@ describe("no secret is in the repository", () => {
     // The passphrase is an environment variable, never a line in this file.
     expect(conf).not.toMatch(/^repo\d-cipher-pass=/m);
     expect(conf).toContain("PGBACKREST_REPO1_CIPHER_PASS");
+  });
+});
+
+describe("the judge host's cloud-init survives its own rendering", () => {
+  it("still lets the bootstrap fill in nftables.conf after every placeholder in the file is substituted", () => {
+    /**
+     * cloud-init.yaml's header tells the operator to substitute every
+     * placeholder in the file, "for example with sed". Its embedded
+     * bootstrap renders infra/judge/nftables.conf with the SAME tokens, so
+     * a whole-file substitution rewrote the bootstrap's own sed into a
+     * no-op, the firewall kept its placeholders and `nft -c` stopped the
+     * bootstrap — the first time a judge VM was built from it. Render the
+     * file the documented way and check the bootstrap can still name every
+     * token nftables.conf has.
+     */
+    const rendered = readRepoFile("infra/judge/cloud-init.yaml").replace(/@[A-Z_]+@/g, "RENDERED");
+    const tokens = [...new Set(readRepoFile("infra/judge/nftables.conf").match(/@[A-Z_]+@/g) ?? [])];
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const token of tokens) {
+      const name = token.slice(1, -1);
+      expect(rendered, `the rendered bootstrap can no longer substitute ${token} in nftables.conf`).toContain(
+        `\${at}${name}\${at}`,
+      );
+    }
   });
 });
 
@@ -322,6 +370,18 @@ describe("the compose files and the processes agree on variable names", () => {
       schema: () => schemaKeys("apps/scheduler/src/config.ts", "const shape = {"),
     },
     {
+      what: "the single-host web app",
+      file: "deploy/compose.single-host.yml",
+      service: "web",
+      schema: () => schemaKeys("apps/web/src/lib/env.ts", "const shape = {"),
+    },
+    {
+      what: "the single-host scheduler",
+      file: "deploy/compose.single-host.yml",
+      service: "scheduler",
+      schema: () => schemaKeys("apps/scheduler/src/config.ts", "const shape = {"),
+    },
+    {
       what: "the judge worker",
       file: "deploy/compose.judge.yml",
       service: "judge-worker",
@@ -352,8 +412,10 @@ describe("the compose files and the processes agree on variable names", () => {
      * LOCKED, so outside development its config REFUSES a missing
      * DATABASE_URL_DIRECT rather than falling back to the pooled URL.
      */
-    const scheduler = serviceEnv("deploy/compose.app.yml", "scheduler");
-    expect(scheduler.some((key) => key.replace(/_FILE$/, "") === "DATABASE_URL_DIRECT")).toBe(true);
+    for (const file of ["deploy/compose.app.yml", "deploy/compose.single-host.yml"]) {
+      const scheduler = serviceEnv(file, "scheduler");
+      expect(scheduler.some((key) => key.replace(/_FILE$/, "") === "DATABASE_URL_DIRECT"), file).toBe(true);
+    }
     expect(readRepoFile("apps/scheduler/src/config.ts")).toContain(
       "is required outside development (the scheduler needs the direct, non-pooled URL)",
     );
@@ -367,8 +429,10 @@ describe("the compose files and the processes agree on variable names", () => {
      * variable must be on, or every per-address rate limit is inert and
      * every audit row loses its ipHash while looking perfectly healthy.
      */
-    expect(serviceEnv("deploy/compose.app.yml", "web")).toContain("TRUST_PROXY");
-    expect(readRepoFile("deploy/compose.app.yml")).toMatch(/TRUST_PROXY:\s*"true"/);
+    for (const file of ["deploy/compose.app.yml", "deploy/compose.single-host.yml"]) {
+      expect(serviceEnv(file, "web"), file).toContain("TRUST_PROXY");
+      expect(readRepoFile(file), file).toMatch(/TRUST_PROXY:\s*"true"/);
+    }
   });
 
   it("passes every secret a process reads as a file, not as a value", () => {

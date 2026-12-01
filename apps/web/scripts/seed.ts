@@ -3,6 +3,14 @@
  *
  *   cd apps/web
  *   npx tsx --conditions=react-server scripts/seed.ts
+ *   npx tsx --conditions=react-server scripts/seed.ts --production
+ *
+ * `--production` writes only the reference data a real deployment needs
+ * (languages, theme, the authored problems, tags, badges, study plans, mock
+ * patterns, calendar, inactivity policy, daily challenge), recorded as the
+ * platform's first super-admin, and NONE of the demo accounts, the demo
+ * admin scope, the dev judge nodes or the demo readiness run. It needs no
+ * SEED_* password. See main() and docs/DEPLOYMENT.md §6.
  *
  * Why --conditions=react-server: the seed reuses the app's own modules —
  * hashPassword, env, audit, the test-data store — instead of copies, and
@@ -975,20 +983,44 @@ async function main() {
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   requireReactServerCondition();
 
+  /**
+   * `--production`: the reference data a real deployment needs and nothing
+   * else (docs/DEPLOYMENT.md §6). A migrated database has no LanguageConfig
+   * row — so no language anyone can submit in — no theme, no badges, no
+   * calendar and no mock patterns: migrations create schema, and this file
+   * was the only thing that wrote any of them. What it SKIPS is everything a
+   * deployment must never have: the demo accounts and their known passwords,
+   * the demo admin scope, the dev judge nodes and a readiness run over demo
+   * students. The actor is the platform's own first super-admin
+   * (scripts/bootstrap-super-admin.ts), and without one it refuses.
+   */
+  const production = process.argv.includes("--production");
   const app = await loadApp();
-  const adminPassword = seedPassword(app, "SEED_ADMIN_PASSWORD");
-  const studentPassword = seedPassword(app, "SEED_STUDENT_PASSWORD");
 
   try {
-    const adminId = await upsertUser(app, ADMIN, adminPassword);
-    await upsertUser(app, SECOND_SUPER_ADMIN, adminPassword);
-    const scopedAdminId = await upsertUser(app, SCOPED_ADMIN, adminPassword);
-    await seedAdminScope(app, scopedAdminId, adminId);
-    for (const student of STUDENTS) await upsertUser(app, student, studentPassword);
-    log(
-      `users: 2 super admins (${ADMIN.collegeId}, ${SECOND_SUPER_ADMIN.collegeId}), 1 admin (${SCOPED_ADMIN.collegeId}), ` +
-        `${STUDENTS.length} students`,
-    );
+    let adminId: string;
+    if (production) {
+      const actor = await app.db.user.findFirst({
+        where: { role: "SUPER_ADMIN", status: "ACTIVE" },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, collegeId: true },
+      });
+      if (!actor) fail("--production needs a super-admin to record as the actor: run scripts/bootstrap-super-admin.ts first.");
+      adminId = actor.id;
+      log(`production reference data, recorded as ${actor.collegeId}; no demo account, scope or judge node is written`);
+    } else {
+      const adminPassword = seedPassword(app, "SEED_ADMIN_PASSWORD");
+      const studentPassword = seedPassword(app, "SEED_STUDENT_PASSWORD");
+      adminId = await upsertUser(app, ADMIN, adminPassword);
+      await upsertUser(app, SECOND_SUPER_ADMIN, adminPassword);
+      const scopedAdminId = await upsertUser(app, SCOPED_ADMIN, adminPassword);
+      await seedAdminScope(app, scopedAdminId, adminId);
+      for (const student of STUDENTS) await upsertUser(app, student, studentPassword);
+      log(
+        `users: 2 super admins (${ADMIN.collegeId}, ${SECOND_SUPER_ADMIN.collegeId}), 1 admin (${SCOPED_ADMIN.collegeId}), ` +
+          `${STUDENTS.length} students`,
+      );
+    }
     await seedLanguages(app.db);
     await seedTheme(app);
     await seedTwoSum(app, adminId);
@@ -1027,8 +1059,9 @@ async function main() {
     // Phase 9: one readiness run, through the real 02:30 pipeline. Without
     // it /placement shows only its "not worked out yet" state, which also
     // means the accessibility scan would be scanning an empty page and
-    // reporting it as a pass.
-    {
+    // reporting it as a pass. Not in production: the scheduler runs it
+    // nightly over real students.
+    if (!production) {
       const r = await syncSeededReadiness(app.db);
       log(
         `readiness: ${r.snapshots} snapshot(s) for ${r.students} student(s) on ${r.computedOn}` +
@@ -1039,7 +1072,9 @@ async function main() {
       }
     }
     await seedDailyChallenge(app.db, adminId);
-    await seedJudgeNode(app);
+    // Dev judge nodes only: production nodes are registered one by one with
+    // scripts/judge-node.ts, each with its own token.
+    if (!production) await seedJudgeNode(app);
     await logSummary(app.db);
     const drafts = await app.db.problem.findMany({
       where: { versions: { some: { frozenAt: null } } },
