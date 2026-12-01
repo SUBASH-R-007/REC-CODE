@@ -42,39 +42,45 @@ const ResultPanel = dynamic(
  * exam surface is a second thing to keep right (Phase 12k's lesson about
  * an instrument written for one engine).
  *
- * Samples only, so every case it shows is one already printed on the
- * question. There is nothing here a candidate could not work out by hand,
- * only sooner.
+ * A run is samples only, so every case it shows is one already printed on
+ * the question. A "Submit code" check (`/api/exam/[attemptId]/check`) is
+ * every test, and reads back through the owner-scoped
+ * `/api/submissions/[id]` as a practice Submit does: verdicts and how many
+ * passed, never a hidden test's input, expected output or message — the
+ * judge's result is stored without them.
  */
 export function ExamConsole({
-  runId,
+  job,
   sending,
-  sampleCount,
+  sampleIndexes,
   open,
   onToggle,
   error,
 }: {
-  readonly runId: string | null;
-  /** A run has been asked for but has no id yet. */
-  readonly sending: boolean;
-  readonly sampleCount: number;
+  /** What the console shows: a sample run, or a check against every test. */
+  readonly job: { readonly kind: "run" | "submission"; readonly id: string } | null;
+  /** Something has been asked for and has no id yet. */
+  readonly sending: "run" | "submission" | null;
+  /**
+   * The indexes of this question's sample tests. A run reports only
+   * samples; a check reports every test, and these say which are which.
+   */
+  readonly sampleIndexes: readonly number[];
   readonly open: boolean;
   readonly onToggle: () => void;
   /**
-   * Why the last run was refused, in the route's own words. It refuses for
-   * reasons a candidate can act on — a run already going, a question with
-   * no samples, the wrong language — and those belong on screen, not in a
-   * console nobody opened.
+   * Why the last run or check was refused, in the route's own words. It
+   * refuses for reasons a candidate can act on — one already going, a
+   * question with no samples, the wrong language — and those belong on
+   * screen, not in a console nobody opened.
    */
   readonly error?: string | null;
 }) {
-  const stream = useVerdictStream(runId ? { kind: "run", id: runId } : null);
-  // Every case a run reports is a sample; there are no hidden ones here.
-  const sampleIndexes = Array.from({ length: sampleCount }, (_, i) => i);
+  const stream = useVerdictStream(job);
 
   return (
     <section
-      aria-label="Run results"
+      aria-label={job?.kind === "submission" ? "Submission results" : "Run results"}
       className="shrink-0 border-t border-border bg-elevated/60"
       data-exam-console={open ? "open" : "closed"}
     >
@@ -86,7 +92,7 @@ export function ExamConsole({
           className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm font-medium text-text hover:bg-primary-subtle"
         >
           {open ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
-          Run results
+          {job?.kind === "submission" ? "Submission results (all tests)" : "Run results"}
           {/* The verdict in the header, so a collapsed console still says
               how it went. */}
           {stream.view?.verdict ? (
@@ -119,8 +125,8 @@ export function ExamConsole({
           className="scroll-thin max-h-64 overflow-y-auto px-4 pb-4"
         >
           <ResultPanel
-            target={runId ? { kind: "run", id: runId } : null}
-            sending={sending ? "run" : null}
+            target={job}
+            sending={sending}
             stream={stream}
             sampleIndexes={sampleIndexes}
             examPaper

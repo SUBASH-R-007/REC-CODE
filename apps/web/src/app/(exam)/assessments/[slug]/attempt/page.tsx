@@ -90,6 +90,15 @@ export default async function AttemptPage({ params }: { params: Promise<{ slug: 
        * could never see a question.
        */
       examBrowserSittingId: live.examBrowserSittingId,
+      /**
+       * The session that started the sitting. A re-render the router makes
+       * (`?_rsc=…`) carries a URL no page can rebuild, so the exam
+       * browser's signature cannot be checked against it; from this
+       * session, and only this one, such a render is let through
+       * (`pageRenderVouched` in containment.ts). Before, every re-render of
+       * a genuine sitting replaced the paper with a refusal.
+       */
+      lockSessionId: live.lockSessionId,
     },
   });
   if (!containment.ok) {

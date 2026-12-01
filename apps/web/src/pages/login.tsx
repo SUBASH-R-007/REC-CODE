@@ -259,10 +259,19 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
                 (unstable_runtimeJS: false) and a router that cannot run is
                 not worth the markup.
               */}
+              {/*
+                2026-12-01. This was "Forgot your password?", an emailed
+                one-time link. This deployment sends no mail, so it is now a
+                change made with the current password; a forgotten one is
+                reset by the department (a temporary password).
+              */}
               <p className="mt-6 text-center text-sm">
-                <a href="/forgot-password" className="font-medium text-primary underline-offset-2 hover:underline">
-                  Forgot your password, or never set one?
+                <a href="/change-password" className="font-medium text-primary underline-offset-2 hover:underline">
+                  Change your password
                 </a>
+              </p>
+              <p className="mt-2 text-center text-xs text-muted">
+                Forgotten it? Ask your department coordinator to set a temporary password.
               </p>
               {/*
                 Phase 11f. A department may create accounts with a password it

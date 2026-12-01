@@ -178,6 +178,18 @@ Recommended for any assessment whose result matters:
    minted for that one sitting. Both are offered; a paper is set to one of
    them. Server-side verification is the part most deployments skip and the
    part that matters, and §2 still applies to both.
+
+   **Where the SEB key comes from (2026-12-01).** A key an administrator
+   saves for the hall (or platform-wide) is used when there is one. With
+   none saved, the server derives the Config Key of the `.seb` file it
+   generates for the paper (`packages/shared/src/seb-config.ts`), by SEB for
+   Windows' own rules, for the origin the request came on. Before this, a
+   KIOSK_SEB paper nobody had keyed refused every candidate — including those
+   already in SEB with the very file the readiness page gave them — with the
+   sentence meant for an ordinary browser. The request hash is checked over
+   the URL as SEB hashed it, query string included. A candidate refused at
+   Start is now told which of three things happened: no SEB at all, SEB with
+   another (old or edited) file, or keys not set up.
 4. **Seat mapping:** each candidate's machine is recorded against a seat, so
    a reviewer can see who sat where.
 5. **A physical invigilator in the room.** The only control that addresses

@@ -978,17 +978,17 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       status: [403],
     },
     /**
-     * Phase 11a. Both are unauthenticated and deliberately answer the same
-     * thing whatever is true of the account, so the canary sweep is the
-     * check that matters: neither may echo an identifier back, and the
-     * reset page must not become an oracle for which tokens exist.
+     * Unauthenticated, and deliberately answer the same thing whatever is
+     * true of the account, so the canary sweep is the check that matters:
+     * change-password (2026-12-01) must not echo an identifier back, and the
+     * Phase 11a reset page must not become an oracle for which tokens exist.
      */
-    "api/auth/forgot-password/route.ts#POST": {
+    "api/auth/change-password/route.ts#POST": {
       call: call(() =>
-        studentRequest("/api/auth/forgot-password", {
+        studentRequest("/api/auth/change-password", {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: `identifier=${encodeURIComponent(tag.toUpperCase())}`,
+          body: `identifier=${encodeURIComponent(tag.toUpperCase())}&current=wrong-password-1&next=a-new-password-1&confirm=a-new-password-1`,
         }),
       ),
     },
@@ -1092,6 +1092,24 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
        * canary wants anyway: what matters here is that nothing in the body
        * carries a hidden test, and a refusal that names no test is the
        * strongest form of that.
+       */
+      status: [200, 409],
+    },
+    "api/exam/[attemptId]/check/route.ts#POST": {
+      call: call(
+        () =>
+          studentRequest(`/api/exam/${ids.attempt}/check`, {
+            method: "POST",
+            headers: { "x-attempt-token": ATTEMPT_TOKEN },
+            json: { questionId: ids.assessmentProblem, language: "cpp20", source: "int main(){}", atMs: 1000 },
+          }),
+        () => params({ attemptId: ids.attempt }),
+      ),
+      /**
+       * "Submit code". It answers with an id and nothing else -- the
+       * verdicts come back through /api/submissions/[id], whose stored
+       * results carry no hidden test's data -- or, if the fixture's
+       * question cannot be checked, a refusal that names no test.
        */
       status: [200, 409],
     },
@@ -1765,7 +1783,7 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
      * about an account may appear at all. The token here matches nothing,
      * which is also the render an attacker gets.
      */
-    "(public)/forgot-password/page.tsx": () => ({ searchParams: {} }),
+    "(public)/change-password/page.tsx": () => ({ searchParams: {} }),
     "(public)/reset-password/page.tsx": () => ({ searchParams: { token: "a".repeat(43) } }),
     "(student)/accessibility/page.tsx": () => ({}),
     "(student)/bookmarks/page.tsx": () => ({}),

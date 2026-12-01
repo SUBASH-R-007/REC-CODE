@@ -28,18 +28,22 @@ const h = vi.hoisted(() => ({
   audit: vi.fn(),
   findSession: vi.fn(),
   findSettings: vi.fn(),
+  paperSlug: null as string | null,
+  findAssessment: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
   db: {
     examSession: { findUnique: h.findSession },
     platformSetting: { findMany: h.findSettings },
+    assessment: { findUnique: h.findAssessment },
   },
 }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 vi.mock("@/lib/ip", () => ({ requestIp: async () => h.ip, requestIpHash: async () => "hash" }));
 
 const { checkContainment, sebKeysFor, verifySebRequest } = await import("@/lib/exam/containment");
+const { sebConfigKey, sebConfigOptionsFor } = await import("@recx/shared");
 
 const EXAM_URL = "https://code.rec.edu.in/api/exam/att_1/hb";
 
@@ -61,6 +65,8 @@ beforeEach(() => {
   h.settings = [];
   h.findSession.mockImplementation(async () => h.examSession);
   h.findSettings.mockImplementation(async () => h.settings);
+  h.paperSlug = null;
+  h.findAssessment.mockImplementation(async () => (h.paperSlug ? { slug: h.paperSlug } : null));
 });
 
 describe("the network allowlist", () => {
@@ -260,5 +266,125 @@ describe("sebKeysFor", () => {
     expect(h.findSettings).toHaveBeenCalledWith(
       expect.objectContaining({ where: { key: { in: ["seb:sess_9", "seb"] } } }),
     );
+  });
+});
+
+describe("Safe Exam Browser with the key this deployment computes (no key saved)", () => {
+  /**
+   * The reported bug: a paper whose keys nobody had saved refused every
+   * candidate, including those already in SEB with the generated file, with
+   * the sentence for an ordinary browser. The server now derives the
+   * Config Key of the file it serves, for the origin the request came on.
+   */
+  const kiosk = () => attempt({ proctorMode: "KIOSK_SEB", examSessionId: null, assessmentId: "a1" });
+  const keyFor = (origin: string) => sebConfigKey(sebConfigOptionsFor(origin, "mid-sem"), sha256);
+
+  beforeEach(() => {
+    h.settings = [];
+    h.paperSlug = "mid-sem";
+  });
+
+  it("admits SEB holding this paper's generated file, query string and all", async () => {
+    const url = "https://code.rec.edu.in/assessments/mid-sem/attempt?_rsc=abc";
+    const result = await checkContainment({
+      request: new Request(url, {
+        headers: { "x-safeexambrowser-configkeyhash": sha256(url + keyFor("https://code.rec.edu.in")) },
+      }),
+      attempt: kiosk(),
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("uses the host the browser asked for, not the one Next rewrote request.url to", async () => {
+    // SEB opened http://127.0.0.1:3000/..., Next hands the route
+    // http://localhost:3000/... — the key is for the file served on 127.0.0.1.
+    const seen = "http://127.0.0.1:3000/api/exam/att_1/hb";
+    const result = await checkContainment({
+      request: new Request("http://localhost:3000/api/exam/att_1/hb", {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:3000",
+          "x-safeexambrowser-configkeyhash": sha256(seen + keyFor("http://127.0.0.1:3000")),
+        },
+      }),
+      attempt: kiosk(),
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses another paper's file, and says SEB is open with the wrong one", async () => {
+    const other = sebConfigKey(sebConfigOptionsFor("https://code.rec.edu.in", "end-sem"), sha256);
+    const result = await checkContainment({
+      request: request({ "x-safeexambrowser-configkeyhash": sha256(EXAM_URL + other) }),
+      attempt: kiosk(),
+    });
+    expect(result).toMatchObject({ ok: false, refusal: "seb_required", detail: "mismatch" });
+  });
+
+  it("still refuses an ordinary browser as absent", async () => {
+    const result = await checkContainment({ request: request(), attempt: kiosk() });
+    expect(result).toMatchObject({ ok: false, refusal: "seb_required", detail: "absent" });
+  });
+
+  it("lets a saved key win over the computed one", async () => {
+    h.settings = [{ key: "seb", value: { configKey: "hand-made-key-0123456789", browserExamKey: null } }];
+    const computed = await checkContainment({
+      request: request({ "x-safeexambrowser-configkeyhash": sha256(EXAM_URL + keyFor("https://code.rec.edu.in")) }),
+      attempt: kiosk(),
+    });
+    expect(computed.ok).toBe(false);
+    const saved = await checkContainment({
+      request: request({ "x-safeexambrowser-configkeyhash": sha256(EXAM_URL + "hand-made-key-0123456789") }),
+      attempt: kiosk(),
+    });
+    expect(saved.ok).toBe(true);
+  });
+});
+
+describe("a page re-render whose URL cannot be rebuilt", () => {
+  /**
+   * The App Router re-fetches a page as `?_rsc=<hash>` and Next strips that
+   * parameter before a page can read it, so a page cannot rebuild the URL
+   * the browser hashed and a genuine sitting "mismatched". A page render is
+   * let through a `mismatch` only from the session the sitting is locked to.
+   */
+  const kiosk = () => attempt({ proctorMode: "KIOSK_SEB", examSessionId: null, assessmentId: "a1" });
+  const unrebuildable = () => request({ "x-safeexambrowser-configkeyhash": sha256("a URL with an _rsc we cannot see") });
+
+  beforeEach(() => {
+    h.settings = [];
+    h.paperSlug = "mid-sem";
+  });
+
+  it("renders for the sitting's own session", async () => {
+    const result = await checkContainment({
+      request: unrebuildable(),
+      attempt: kiosk(),
+      pageRender: { sessionId: "sess_A", lockSessionId: "sess_A" },
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses any other session — an ordinary browser has to sign in for itself", async () => {
+    const result = await checkContainment({
+      request: unrebuildable(),
+      attempt: kiosk(),
+      pageRender: { sessionId: "sess_B", lockSessionId: "sess_A" },
+    });
+    expect(result).toMatchObject({ ok: false, refusal: "seb_required" });
+  });
+
+  it("never applies to an API route, which has the real URL", async () => {
+    const result = await checkContainment({ request: unrebuildable(), attempt: kiosk() });
+    expect(result.ok).toBe(false);
+  });
+
+  it("never excuses a browser that sent no headers at all", async () => {
+    const result = await checkContainment({
+      request: request(),
+      attempt: kiosk(),
+      pageRender: { sessionId: "sess_A", lockSessionId: "sess_A" },
+    });
+    expect(result).toMatchObject({ ok: false, detail: "absent" });
   });
 });

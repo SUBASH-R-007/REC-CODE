@@ -59,6 +59,14 @@ export const PASSWORD_CHANGE_RATE_LIMIT = { limit: 5, windowMs: 15 * 60_000 } as
 export const PASSWORD_RESET_ATTEMPT_LIMIT = { limit: 20, windowMs: 60 * 60_000 } as const satisfies RateLimitRule;
 
 /**
+ * A department setting temporary passwords (2026-12-01): per acting admin.
+ * A forgetful class at the start of term is a few dozen; a stolen admin
+ * session resetting a whole department to a password it knows is the case
+ * this bounds.
+ */
+export const TEMPORARY_PASSWORD_RATE_LIMIT = { limit: 60, windowMs: 60 * 60_000 } as const satisfies RateLimitRule;
+
+/**
  * Field vitals (Phase 10d): per hashed client address.
  *
  * 120 a minute is a generous page-load rate for one browser — a student

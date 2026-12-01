@@ -17,6 +17,7 @@ import { CollegeLogo } from "@/components/brand/college-logo";
 import { LaunchExamBrowser } from "@/components/exam/launch-exam-browser";
 import { db } from "@/lib/db";
 import { pageRequest } from "@/lib/exam/containment";
+import { SEB_CONFIG_TOKEN_PARAM, sebConfigToken } from "@/lib/exam/seb-config-link";
 import { acceptedLanguagesFor } from "@/lib/exam/language";
 import { START_REFUSAL_MESSAGES, type StartRefusal } from "@/lib/exam/start";
 import { consentContact, hasConsented } from "@/lib/exam/consent";
@@ -100,7 +101,7 @@ export default async function ReadinessPage({
     assessment.proctorMode === "LAB_SUPERVISED"
       ? "This assessment is sat in a supervised lab. Your invigilator will seat you before you start."
       : assessment.proctorMode === "KIOSK_SEB"
-        ? "This assessment runs in Safe Exam Browser. Start it from the kiosk build, not from an ordinary browser."
+        ? "This assessment runs in Safe Exam Browser. Open it with the Open in Safe Exam Browser button on this page, not from an ordinary browser."
         : assessment.proctorMode === "KIOSK_RECX"
           ? "This assessment runs in REC Exam Browser. Launch it from here, not from an ordinary browser."
           : null;
@@ -285,7 +286,12 @@ export default async function ReadinessPage({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <a
-              href={sebLaunchUrl(`${origin}/api/exam/seb-config/${slug}`)}
+              /* Safe Exam Browser fetches this itself, without this page's
+                 cookies, so the link carries a signed token instead of
+                 relying on the session (lib/exam/seb-config-link.ts). */
+              href={sebLaunchUrl(
+                `${origin}/api/exam/seb-config/${slug}?${SEB_CONFIG_TOKEN_PARAM}=${encodeURIComponent(sebConfigToken(slug))}`,
+              )}
               className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Open in Safe Exam Browser

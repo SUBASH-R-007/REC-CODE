@@ -88,10 +88,11 @@ function workspaceStates(viewport: Viewport): readonly State[] {
 
 const TARGETS: readonly Target[] = [
   { path: "/login", as: null, gating: true },
-  // Phase 11a: the two pages a student reaches when they cannot sign in —
-  // which is exactly when an accessibility failure is unrecoverable, since
-  // there is no other way in.
-  { path: "/forgot-password", as: null, gating: true },
+  // The pages a student reaches when they cannot sign in — which is exactly
+  // when an accessibility failure is unrecoverable, since there is no other
+  // way in. /change-password replaced the emailed /forgot-password link
+  // (2026-12-01); /reset-password is the dormant Phase 11a link page.
+  { path: "/change-password", as: null, gating: true },
   { path: "/reset-password?token=not-a-real-token", as: null, gating: true },
   { path: "/dashboard", as: "student", gating: true },
   /**
@@ -255,7 +256,7 @@ const TARGETS: readonly Target[] = [
    * Worth gating rather than reporting for a reason specific to it: it is a
    * form a person is SENT to and cannot leave until they finish, so a
    * failure here is unrecoverable in the same way `/login` and
-   * `/forgot-password` are — and the page it bounces them from is every
+   * `/change-password` are — and the page it bounces them from is every
    * other admin page. The secret is rendered in a `<code>` block and the
    * recovery codes in a list, which is where a contrast or a
    * reading-order mistake would land.

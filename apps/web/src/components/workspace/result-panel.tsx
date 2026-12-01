@@ -126,8 +126,10 @@ export function ResultPanel({
       return (
         <p className="text-sm text-text-secondary">
           <strong className="font-semibold text-text">Run samples</strong> checks this answer against the sample
-          tests shown with the question. <strong className="font-semibold text-text">Submit</strong> hands in the
-          whole paper and ends the sitting. Results appear here.
+          tests shown with the question. <strong className="font-semibold text-text">Submit code</strong> judges it
+          against every test, hidden ones included, without handing anything in.{" "}
+          <strong className="font-semibold text-text">Submit test</strong> hands in the whole paper and ends the
+          sitting. Results appear here.
         </p>
       );
     }
