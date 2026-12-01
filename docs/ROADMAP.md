@@ -213,6 +213,23 @@ rules read exporters a laptop does not have, and a live Prometheus is a
 fetch this phase deliberately did not make. What changed is that none of
 what remains is repository work.
 
+**A first deployment shape now exists, and parts of it have run
+(2026-11-30).** The college's first deployment is one 64 GB server, so
+`deploy/compose.single-host.yml` and `deploy/single-host/` put the
+application side in one Compose project and the judge in a KVM VM built
+from `infra/judge/cloud-init.yaml`; `docs/DEPLOYMENT.md` is the guide.
+Starting it found what reading never had: the application image could not
+become healthy (HOSTNAME), nothing could create the first account that can
+sign in, a migrated database had no language to submit in,
+`cloud-init.yaml` rewrote its own firewall placeholders when rendered as its
+header says, Ubuntu's apport undid two hardening settings after the host
+check, and — the one that would have stopped every judge — the worker could
+not read a root-only kernel setting on Ubuntu 24.04 and so refused every job.
+All fixed; a judge VM built from these files registered ONLINE and hardened
+against a production-mode app and judged through it. `docs/RUNBOOK.md` §3
+has each row. Still open: a real server, a real certificate, and the
+multi-host files above.
+
 ### 1.5 The exam browser's installers are unsigned
 
 `apps/exam-browser/electron-builder.yml` is written for signed Windows and

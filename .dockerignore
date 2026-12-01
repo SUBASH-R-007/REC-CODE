@@ -17,7 +17,15 @@ node_modules
 **/node_modules
 **/.next
 **/.next-dev
+# Any other Next build directory (RECX_DIST_DIR, e.g. the .next-prod that
+# scripts/dev/start-prod.mjs serves beside a dev server), as .gitignore has it.
+**/.next-*
 **/dist
+# The exam browser's installers and unpacked app (electron-builder output):
+# hundreds of MB the application image has no use for.
+apps/exam-browser/release
+# The deployment bundle (docs/DEPLOYMENT.md §13) holds saved images: gigabytes.
+deploy-bundle
 **/*.tsbuildinfo
 **/playwright-report
 **/test-results
