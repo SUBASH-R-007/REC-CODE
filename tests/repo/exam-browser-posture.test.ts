@@ -553,6 +553,10 @@ describe("the window a candidate cannot wander out of (Phase 14j)", () => {
   it("holds the front of the screen, on every desktop", () => {
     expect(main()).toMatch(/setAlwaysOnTop\(true, "screen-saver"\)/);
     expect(main()).toMatch(/setVisibleOnAllWorkspaces\(true, \{ visibleOnFullScreen: true \}\)/);
+    // That call is macOS and Linux only. On Windows a window is pinned to
+    // one virtual desktop only when it has a taskbar button, so Win+Tab ->
+    // New desktop left the paper behind until the window lost its button.
+    expect(main()).toMatch(/skipTaskbar: true/);
   });
 
   it("puts itself back in front, and goes back to fullscreen, when something takes over", () => {

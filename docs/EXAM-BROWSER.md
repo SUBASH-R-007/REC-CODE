@@ -154,7 +154,16 @@ because the rest of that list is unchanged.
   on show, on leaving fullscreen, on any resize, and when the screen
   itself changes — a monitor unplugged mid-paper leaves a window sized for
   a screen that is gone. The option it replaced was buying nothing: a
-  frameless fullscreen window has no edge to drag. The shortcuts that open a second window, print, save, open a file or
+  frameless fullscreen window has no edge to drag.
+
+  **On every virtual desktop, on Windows too** (2026-12-01). Electron's
+  `setVisibleOnAllWorkspaces` is macOS and Linux only, so on Windows a
+  candidate could press Win+Tab, make a new desktop and leave the paper
+  behind on the first one. Windows pins a window to one desktop only when
+  it has a taskbar button, so the window is built with `skipTaskbar: true`
+  and appears on whichever desktop is showing — measured by switching to a
+  new desktop and capturing the screen. Task View itself still opens:
+  catching Win+Tab would need the global keyboard hook §7 forbids. The shortcuts that open a second window, print, save, open a file or
   view source are swallowed before the page sees them — through
   `before-input-event`, which fires only for keys Chromium is delivering
   to our own focused window, because a hook that read the keyboard while
