@@ -34,6 +34,7 @@ import {
   loadSubmitUsage,
 } from "@/lib/judge/caps";
 import { enqueueJudge } from "@/lib/judge/queue";
+import { assertStudentSection } from "@/lib/student-tabs";
 import {
   runCodeSchema,
   submitSolutionSchema,
@@ -253,6 +254,8 @@ function userLockKey(kind: UserJobKind, userId: string) {
 export async function submitSolution(input: SubmitSolutionInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    // Problems hidden from students hides Contests too, so nothing here is reachable for them.
+    await assertStudentSection(user, "problems");
     const parsed = submitSolutionSchema.parse(input);
     /**
      * Which contest, if any, this submission belongs to (Phase 12q.3). It
@@ -313,6 +316,7 @@ export async function submitSolution(input: SubmitSolutionInput): Promise<Action
 export async function runCode(input: RunCodeInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const parsed = runCodeSchema.parse(input);
     const target = await loadTarget(parsed.slug, parsed.language);
     // As for Submit: no practice runs on a problem from a paper being sat.

@@ -82,6 +82,15 @@ describe("shell navigation with hidden sections", () => {
     expect(nav.all.map((i) => i.href)).toContain(DASHBOARD_ITEM.href);
   });
 
+  it("hiding Problems drops Problems and every section that needs it; Assessments stays", async () => {
+    h.stored = { hidden: ["problems"] };
+    const nav = navFor(await tabs.hiddenPrefixesFor({ role: "STUDENT" }));
+    const all = nav.all.map((i) => i.href);
+    for (const href of ["/problems", "/contests", "/sheets", "/learn", "/revision", "/bookmarks"]) expect(all, href).not.toContain(href);
+    for (const href of ["/dashboard", "/assessments", "/aptitude", "/leaderboard", "/profile"]) expect(all, href).toContain(href);
+    expect(nav.mobile.map((i) => i.href)).not.toContain("/problems");
+  });
+
   it("drops a group that has nothing left", () => {
     const nav = navFor(hiddenRoutePrefixes(["contests", "leaderboard"]));
     expect(nav.groups.map((g) => g.id)).toEqual(["practice", "assess", "me"]);
@@ -94,7 +103,7 @@ describe("shell navigation with hidden sections", () => {
     }
     // ...and the always-on ones by none.
     const all = STUDENT_SECTIONS.flatMap((s) => [...s.routes]);
-    for (const href of ["/dashboard", "/problems", "/assessments", "/profile", "/notifications", "/help", "/judge", "/accessibility"]) {
+    for (const href of ["/dashboard", "/assessments", "/profile", "/notifications", "/help", "/judge", "/accessibility"]) {
       expect(isHiddenHref(href, all), href).toBe(false);
     }
   });
@@ -149,6 +158,20 @@ describe("requireStudentSectionPage", () => {
     await expect(tabs.requireStudentSectionPage("contests")).resolves.toMatchObject({ id: "s1" });
   });
 
+  it("hiding Problems answers 404 for Problems, Contests, Sheets, Learn, Revision and Bookmarks, not for the others", async () => {
+    h.user = { id: "s1", role: "STUDENT" };
+    h.stored = { hidden: ["problems"] };
+    for (const key of ["problems", "contests", "sheets", "learn", "revision", "bookmarks"] as const) {
+      await expect(tabs.requireStudentSectionPage(key), key).rejects.toBeInstanceOf(NotFoundSentinel);
+    }
+    for (const key of ["aptitude", "leaderboard", "notes", "placement"] as const) {
+      await expect(tabs.requireStudentSectionPage(key), key).resolves.toMatchObject({ id: "s1" });
+    }
+    // Staff still see all of it.
+    h.user = { id: "a1", role: "ADMIN" };
+    await expect(tabs.requireStudentSectionPage("contests")).resolves.toMatchObject({ id: "a1" });
+  });
+
   it.each(["ADMIN", "SUPER_ADMIN", "TA_MENTOR", "PLACEMENT_OFFICER"])("leaves %s alone", async (role) => {
     h.user = { id: "u1", role };
     h.stored = { hidden: ["aptitude"] };
@@ -185,6 +208,10 @@ describe("assertStudentSection and link helpers", () => {
     expect(await tabs.hiddenPrefixesFor({ role: "TA_MENTOR" })).toEqual([]);
     expect(await tabs.isHrefVisibleTo({ role: "STUDENT" }, "/leaderboard?period=week")).toBe(false);
     expect(await tabs.isHrefVisibleTo({ role: "STUDENT" }, "/problems/two-sum")).toBe(true);
+    h.stored = { hidden: ["problems"] };
+    expect(await tabs.isHrefVisibleTo({ role: "STUDENT" }, "/problems/two-sum")).toBe(false);
+    expect(await tabs.isHrefVisibleTo({ role: "STUDENT" }, "/contests/weekly-1")).toBe(false);
+    expect(await tabs.isHrefVisibleTo({ role: "STUDENT" }, "/assessments")).toBe(true);
   });
 });
 
@@ -211,6 +238,22 @@ describe("student actions in a toggleable section check it", () => {
     "notes.ts": { key: "notes", exports: ["createNote", "updateNote", "deleteNote", "previewNote"] },
     "bookmarks.ts": { key: "bookmarks", exports: ["toggleBookmark"] },
     "profile-export.ts": { key: "placement", exports: ["createProfileExport"] },
+    // Practice: Submit, Run, hints, the editorial, the AI helper and the discussion (Problems hides Contests too).
+    "judge.ts": { key: "problems", exports: ["submitSolution", "runCode"] },
+    "help.ts": { key: "problems", exports: ["revealHint", "viewEditorial"] },
+    "ai-helper.ts": { key: "problems", exports: ["askAiHelper"] },
+    "discussion.ts": {
+      key: "problems",
+      exports: [
+        "createDiscussionPost",
+        "replyToDiscussionPost",
+        "editDiscussionPost",
+        "askDoubt",
+        "replyToDoubt",
+        "acceptDoubtAnswer",
+        "reportContent",
+      ],
+    },
   };
 
   function body(source: string, name: string): string {
@@ -262,7 +305,7 @@ describe("setStudentTabs", () => {
   it("requires a reason and only known sections", async () => {
     h.user = { id: "super_1", role: "SUPER_ADMIN" };
     expect((await setStudentTabs({ hidden: ["aptitude"], reason: "short" })).ok).toBe(false);
-    expect((await setStudentTabs({ hidden: ["problems"], reason: REASON })).ok).toBe(false);
+    expect((await setStudentTabs({ hidden: ["dashboard"], reason: REASON })).ok).toBe(false);
     expect((await setStudentTabs({ hidden: ["assessments"], reason: REASON })).ok).toBe(false);
     expect(h.upserts).toEqual([]);
     expect(h.audit).not.toHaveBeenCalled();

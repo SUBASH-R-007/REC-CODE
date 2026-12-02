@@ -376,10 +376,11 @@ does not switch archiving on.
   PLACEMENT_OFFICER to existing accounts; an ADMIN sees students only through
   an AdminScope grant.
 * **Student sections:** every section is visible until a super-admin
-  switches some off at `/super/settings/tabs` (Aptitude, Contests,
-  Leaderboard, …); no setting needs writing at deploy time. Dashboard,
-  Problems, Assessments and Profile cannot be switched off. Staff always
-  see everything.
+  switches some off at `/super/settings/tabs` (Problems, Aptitude,
+  Contests, Leaderboard, …); no setting needs writing at deploy time.
+  Switching Problems off also hides Contests, Sheets, Learn, Revision and
+  Bookmarks. Dashboard, Assessments and Profile cannot be switched off.
+  Staff always see everything.
 * **Aptitude bank:** `docs/RUNBOOK.md` §2.23 (the CSVs under
   `apps/web/content/aptitude/` through `/admin/aptitude/import`).
 * **The academic calendar:** the reference data writes 151 placeholder days

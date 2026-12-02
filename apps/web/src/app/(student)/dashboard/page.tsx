@@ -65,10 +65,13 @@ export default async function DashboardPage() {
 
       <AnnouncementBanner announcements={announcements} />
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <ContinueCard recommendation={data.recommendation} className="lg:col-span-2" />
-        <DailyChallengeCard daily={data.daily} />
-      </div>
+      {/* Problems hidden: no practice to continue, no daily problem, no submissions to open. */}
+      {shows("problems") ? (
+        <div className="grid gap-5 lg:grid-cols-3">
+          <ContinueCard recommendation={data.recommendation} className="lg:col-span-2" />
+          <DailyChallengeCard daily={data.daily} />
+        </div>
+      ) : null}
 
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         <WeeklyGoalCard weekly={data.weekly} />
@@ -76,12 +79,14 @@ export default async function DashboardPage() {
         <LevelCard level={data.level} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <RecentSubmissionsCard rows={data.recent} now={now} className="lg:col-span-2" />
-        {shows("sheets") || shows("learn") ? (
-          <StudyPlansCard plans={data.plans} sheets={shows("sheets")} learn={shows("learn")} />
-        ) : null}
-      </div>
+      {shows("problems") ? (
+        <div className="grid gap-5 lg:grid-cols-3">
+          <RecentSubmissionsCard rows={data.recent} now={now} className="lg:col-span-2" />
+          {shows("sheets") || shows("learn") ? (
+            <StudyPlansCard plans={data.plans} sheets={shows("sheets")} learn={shows("learn")} />
+          ) : null}
+        </div>
+      ) : null}
 
       {shows("revision") ? (
         <div className="grid gap-5 lg:grid-cols-3">

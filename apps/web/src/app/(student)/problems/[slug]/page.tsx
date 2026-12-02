@@ -6,8 +6,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft, Lock } from "lucide-react";
 import { DifficultyBadge, EmptyState, Skeleton, SolveStatus } from "@recx/design";
 import { aiUsable, getAiRuntime } from "@/lib/ai/settings";
-import { requireUser } from "@/lib/auth/guards";
-import { hiddenSectionsFor } from "@/lib/student-tabs";
+import { hiddenSectionsFor, requireStudentSectionPage } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { LANGUAGE_COOKIE } from "@/lib/drafts/keys";
 import { pickInitialLanguage } from "@/lib/drafts/merge";
@@ -64,7 +63,7 @@ function PanelSkeleton() {
  * help chokepoint (their panels stream in under Suspense).
  */
 export default async function ProblemPage({ params }: Params) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("problems");
   const { slug } = await params;
   const problem = await load(slug);
   if (!problem) notFound();

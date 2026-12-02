@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   STUDENT_SECTIONS,
   STUDENT_SECTION_KEYS,
+  effectiveHiddenSections,
   hiddenRoutePrefixes,
+  hiddenWithRequirement,
   hrefUnder,
   isStudentSectionKey,
   parseStudentTabsSetting,
@@ -12,6 +14,7 @@ import {
 describe("student sections registry", () => {
   it("lists the toggleable sections, each with a label and at least one route", () => {
     expect(STUDENT_SECTION_KEYS).toEqual([
+      "problems",
       "sheets",
       "learn",
       "revision",
@@ -36,8 +39,6 @@ describe("student sections registry", () => {
   it("never covers the always-on routes", () => {
     for (const href of [
       "/dashboard",
-      "/problems",
-      "/problems/two-sum",
       "/assessments",
       "/assessments/x/result",
       "/profile",
@@ -54,6 +55,8 @@ describe("student sections registry", () => {
   });
 
   it("maps routes and their sub-routes to their section", () => {
+    expect(sectionForHref("/problems")).toBe("problems");
+    expect(sectionForHref("/problems/two-sum/submissions/s1")).toBe("problems");
     expect(sectionForHref("/aptitude")).toBe("aptitude");
     expect(sectionForHref("/aptitude/mock/attempt/a1/review")).toBe("aptitude");
     expect(sectionForHref("/leaderboard?period=week")).toBe("leaderboard");
@@ -76,7 +79,8 @@ describe("student sections registry", () => {
 
   it("isStudentSectionKey accepts only registry keys", () => {
     expect(isStudentSectionKey("aptitude")).toBe(true);
-    expect(isStudentSectionKey("problems")).toBe(false);
+    expect(isStudentSectionKey("problems")).toBe(true);
+    expect(isStudentSectionKey("assessments")).toBe(false);
     expect(isStudentSectionKey(1)).toBe(false);
   });
 });
@@ -91,11 +95,44 @@ describe("parseStudentTabsSetting", () => {
   it("keeps known keys in registry order without duplicates and ignores unknown ones", () => {
     expect(
       parseStudentTabsSetting({ hidden: ["notes", "aptitude", "problems", 7, "aptitude", "assessments"], extra: true }).hidden,
-    ).toEqual(["aptitude", "notes"]);
+    ).toEqual(["problems", "aptitude", "notes"]);
   });
 
   it("hiddenRoutePrefixes lists the routes of the hidden sections", () => {
     expect(hiddenRoutePrefixes(["aptitude", "leave"])).toEqual(["/aptitude", "/account/leave"]);
     expect(hiddenRoutePrefixes([])).toEqual([]);
+  });
+});
+
+describe("sections that require Problems", () => {
+  const DEPENDANTS = ["sheets", "learn", "revision", "contests", "bookmarks"];
+
+  it("Contests, Sheets, Learn, Revision and Bookmarks require Problems; nothing else requires anything", () => {
+    expect(STUDENT_SECTIONS.filter((s) => s.requires === "problems").map((s) => s.key).sort()).toEqual([...DEPENDANTS].sort());
+    expect(STUDENT_SECTIONS.filter((s) => s.requires !== null && s.requires !== "problems")).toEqual([]);
+  });
+
+  it("hiding Problems hides its dependants too, in registry order; the stored choice is unchanged", () => {
+    expect(effectiveHiddenSections(["problems"])).toEqual(["problems", "sheets", "learn", "revision", "contests", "bookmarks"]);
+    expect(effectiveHiddenSections(["problems", "aptitude"])).toEqual(["problems", "sheets", "learn", "revision", "contests", "aptitude", "bookmarks"]);
+    expect(hiddenWithRequirement(["problems", "contests"])).toEqual(["sheets", "learn", "revision", "bookmarks"]);
+    expect(parseStudentTabsSetting({ hidden: ["problems"] }).hidden).toEqual(["problems"]);
+  });
+
+  it("hiding a dependant alone hides nothing else, and showing Problems again brings the dependants back", () => {
+    expect(effectiveHiddenSections(["contests"])).toEqual(["contests"]);
+    expect(effectiveHiddenSections([])).toEqual([]);
+    expect(hiddenWithRequirement(["sheets"])).toEqual([]);
+  });
+
+  it("the hidden routes of Problems cover its dependants' routes", () => {
+    expect(hiddenRoutePrefixes(effectiveHiddenSections(["problems"]))).toEqual([
+      "/problems",
+      "/sheets",
+      "/learn",
+      "/revision",
+      "/contests",
+      "/bookmarks",
+    ]);
   });
 });

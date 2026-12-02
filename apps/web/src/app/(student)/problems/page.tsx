@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Card, EmptyState, ButtonLink } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
-import { hiddenSectionsFor } from "@/lib/student-tabs";
+import { hiddenSectionsFor, requireStudentSectionPage } from "@/lib/student-tabs";
 import { listCatalog, listCatalogCompanies } from "@/server/queries/problems";
 import { companyTagLabel } from "@/server/queries/interviews";
 import {
@@ -24,7 +23,7 @@ export const metadata: Metadata = { title: "Problems" };
 type Props = { searchParams: Promise<RawSearchParams> };
 
 export default async function ProblemsPage({ searchParams }: Props) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("problems");
   const parsed = parseCatalogFilters(await searchParams);
 
   const companies = await listCatalogCompanies();

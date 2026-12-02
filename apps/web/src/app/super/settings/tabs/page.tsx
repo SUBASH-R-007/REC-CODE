@@ -26,13 +26,14 @@ export default async function SuperStudentTabsPage() {
     label: s.label,
     description: s.description,
     routes: [...s.routes],
+    requires: (s.requires as StudentSectionKey | null) ?? null,
   }));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Student tabs"
-        description="Choose which sections students can see. Dashboard, Problems, Assessments, Profile and Notifications are always shown."
+        description="Choose which sections students can see. Hiding Problems also hides Contests, Sheets, Learn, Revision and Bookmarks. Dashboard, Assessments, Profile and Notifications are always shown."
       />
       <Card>
         <CardHeader

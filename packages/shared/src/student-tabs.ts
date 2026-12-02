@@ -6,10 +6,17 @@
  * section from STUDENT users only — its nav entries and links disappear, its
  * pages answer 404 and its student actions refuse. Staff are unaffected.
  *
- * Deliberately NOT toggleable: Dashboard, Problems, Assessments (a proctored
- * paper must always be reachable), Profile, Notifications and the help pages.
- * A missing or malformed setting means every section is visible; unknown keys
- * in the stored value are ignored.
+ * Deliberately NOT toggleable: Dashboard, Assessments (a proctored paper must
+ * always be reachable; it has its own pages and judge routes, never the
+ * practice ones), Profile, Notifications and the help pages. A missing or
+ * malformed setting means every section is visible; unknown keys in the
+ * stored value are ignored.
+ *
+ * Some sections only make sense with another one: Contests, Sheets, Learn,
+ * Revision and Bookmarks all send students to the problem pages, so hiding
+ * Problems hides them too (`requires`). The stored value keeps what the
+ * super-admin chose; effectiveHiddenSections() adds the dependants, so
+ * showing Problems again brings them back.
  */
 
 export const STUDENT_TABS_SETTING_KEY = "studentTabs";
@@ -21,28 +28,32 @@ export interface StudentSection {
   readonly description: string;
   /** Route prefixes this section covers ("/aptitude" covers "/aptitude/..."). */
   readonly routes: readonly string[];
+  /** A section this one cannot work without: hiding that one hides this one too. */
+  readonly requires: string | null;
 }
 
-const section = (key: string, label: string, description: string, routes: string[]): StudentSection =>
-  Object.freeze({ key, label, description, routes: Object.freeze(routes) });
+const section = (key: string, label: string, description: string, routes: string[], requires: string | null = null): StudentSection =>
+  Object.freeze({ key, label, description, routes: Object.freeze(routes), requires });
 
 export const STUDENT_SECTIONS = Object.freeze([
-  section("sheets", "Sheets", "Curated problem sheets", ["/sheets"]),
-  section("learn", "Learn", "Guided learning tracks", ["/learn"]),
-  section("revision", "Revision", "Spaced revision of solved problems", ["/revision"]),
-  section("contests", "Contests", "Timed contests, standings and ratings", ["/contests"]),
+  section("problems", "Problems", "The problem catalogue and practice", ["/problems"]),
+  section("sheets", "Sheets", "Curated problem sheets", ["/sheets"], "problems"),
+  section("learn", "Learn", "Guided learning tracks", ["/learn"], "problems"),
+  section("revision", "Revision", "Spaced revision of solved problems", ["/revision"], "problems"),
+  section("contests", "Contests", "Timed contests, standings and ratings", ["/contests"], "problems"),
   section("leaderboard", "Leaderboard", "XP rankings", ["/leaderboard"]),
   section("aptitude", "Aptitude", "Aptitude practice and mocks", ["/aptitude"]),
   section("mock-interviews", "Mock interviews", "Booking mock interviews with a TA", ["/mock-interviews"]),
   section("interviews", "Interviews", "Interview experiences shared by students", ["/interviews"]),
   section("written", "Written", "Written and design questions", ["/written"]),
   section("placement", "Readiness", "The placement readiness score", ["/placement"]),
-  section("bookmarks", "Bookmarks", "Saved problems", ["/bookmarks"]),
+  section("bookmarks", "Bookmarks", "Saved problems", ["/bookmarks"], "problems"),
   section("notes", "Notes", "Private notes", ["/notes"]),
   section("leave", "Excused days", "Reporting days a student was ill or away", ["/account/leave"]),
 ] as const);
 
 export type StudentSectionKey =
+  | "problems"
   | "sheets"
   | "learn"
   | "revision"
@@ -84,6 +95,25 @@ export function parseStudentTabsSetting(value: unknown): StudentTabsSetting {
   const raw = Array.isArray(record.hidden) ? record.hidden : [];
   const wanted = new Set(raw.filter(isStudentSectionKey));
   return Object.freeze({ hidden: Object.freeze(STUDENT_SECTION_KEYS.filter((key) => wanted.has(key))) });
+}
+
+/**
+ * What students actually lose: the chosen sections plus every section that
+ * requires a hidden one, in registry order.
+ */
+export function effectiveHiddenSections(hidden: readonly StudentSectionKey[]): readonly StudentSectionKey[] {
+  const chosen = new Set<string>(hidden);
+  return Object.freeze(
+    STUDENT_SECTION_KEYS.filter((key) => {
+      const requires = studentSection(key).requires;
+      return chosen.has(key) || (requires !== null && chosen.has(requires));
+    }),
+  );
+}
+
+/** The sections hidden only because `hidden` hides a section they require. */
+export function hiddenWithRequirement(hidden: readonly StudentSectionKey[]): readonly StudentSectionKey[] {
+  return effectiveHiddenSections(hidden).filter((key) => !hidden.includes(key));
 }
 
 /** Strip any query or hash and a trailing slash. */

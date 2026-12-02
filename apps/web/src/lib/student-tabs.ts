@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { Role, User } from "@recx/db";
 import {
   STUDENT_TABS_SETTING_KEY,
+  effectiveHiddenSections,
   hiddenRoutePrefixes,
   parseStudentTabsSetting,
   sectionForHref,
@@ -33,10 +34,14 @@ export const getStudentTabsSetting = cache(async (): Promise<StudentTabsSetting>
   return parseStudentTabsSetting(row?.value);
 });
 
-/** The sections hidden from this viewer: none unless they are a student. */
+/**
+ * The sections hidden from this viewer: none unless they are a student. The
+ * chosen sections plus every section that requires one of them (hiding
+ * Problems hides Contests, Sheets, Learn, Revision and Bookmarks too).
+ */
 export async function hiddenSectionsFor(user: { role: Role }): Promise<readonly StudentSectionKey[]> {
   if (user.role !== "STUDENT") return [];
-  return (await getStudentTabsSetting()).hidden;
+  return effectiveHiddenSections((await getStudentTabsSetting()).hidden);
 }
 
 /** The route prefixes hidden from this viewer (for the shell and link filtering). */

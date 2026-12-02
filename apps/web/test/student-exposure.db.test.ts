@@ -1910,6 +1910,7 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "(student)/mock-interviews/layout.tsx": () => ({}),
     "(student)/notes/layout.tsx": () => ({}),
     "(student)/placement/layout.tsx": () => ({}),
+    "(student)/problems/layout.tsx": () => ({}),
     "(student)/revision/layout.tsx": () => ({}),
     "(student)/sheets/layout.tsx": () => ({}),
     "(student)/written/layout.tsx": () => ({}),

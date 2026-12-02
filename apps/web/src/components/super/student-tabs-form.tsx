@@ -13,11 +13,15 @@ export interface StudentTabOption {
   label: string;
   description: string;
   routes: readonly string[];
+  /** Hidden whenever this section is hidden (Contests, Sheets, Learn, Revision and Bookmarks need Problems). */
+  requires: StudentSectionKey | null;
 }
 
 /**
  * One switch per section students can be shown or not, and a Save that asks
- * for a reason. Deliberately not wrapped in a form element: the
+ * for a reason. A section whose required section is hidden shows as hidden
+ * and cannot be switched on; its own choice is kept for when the required
+ * section is shown again. Deliberately not wrapped in a form element: the
  * ReasonDialog holds its own.
  */
 export function StudentTabsForm({
@@ -42,12 +46,16 @@ export function StudentTabsForm({
       return next;
     });
   const nextHidden = sections.map((s) => s.key).filter((key) => hidden.has(key));
+  const label = (key: StudentSectionKey) => sections.find((s) => s.key === key)?.label ?? key;
+  const forcedBy = (section: StudentTabOption) => (section.requires !== null && hidden.has(section.requires) ? section.requires : null);
+  const effective = sections.filter((s) => hidden.has(s.key) || forcedBy(s) !== null);
 
   return (
     <div className="space-y-5">
       <ul className="divide-y divide-border rounded-xl border border-border">
         {sections.map((section) => {
-          const visible = !hidden.has(section.key);
+          const forced = forcedBy(section);
+          const visible = !hidden.has(section.key) && forced === null;
           const id = `student-tab-${section.key}`;
           return (
             <li key={section.key} className="flex items-center justify-between gap-4 px-4 py-3">
@@ -56,6 +64,9 @@ export function StudentTabsForm({
                 <span className="block text-xs text-text-secondary">
                   {section.description} · <span className="font-mono">{section.routes.join(", ")}</span>
                 </span>
+                {forced !== null ? (
+                  <span className="block text-xs text-text-secondary">Hidden with {label(forced)}.</span>
+                ) : null}
               </label>
               <span className="flex shrink-0 items-center gap-2 text-sm">
                 <span aria-hidden className={visible ? "text-text" : "text-muted"}>
@@ -66,6 +77,7 @@ export function StudentTabsForm({
                   type="checkbox"
                   role="switch"
                   checked={visible}
+                  disabled={forced !== null}
                   onChange={(e) => toggle(section.key, e.target.checked)}
                   className="h-5 w-5 cursor-pointer accent-primary"
                 />
@@ -86,9 +98,7 @@ export function StudentTabsForm({
           </Button>
         ) : null}
         <p className="text-sm text-text-secondary" aria-live="polite">
-          {nextHidden.length === 0
-            ? "Every section is shown."
-            : `${nextHidden.length} hidden from students.`}
+          {effective.length === 0 ? "Every section is shown." : `${effective.length} hidden from students.`}
         </p>
       </div>
 
@@ -100,12 +110,9 @@ export function StudentTabsForm({
           confirmLabel="Save"
           description={
             <p>
-              {nextHidden.length === 0
+              {effective.length === 0
                 ? "Every section will be shown to students."
-                : `Hidden from students: ${sections
-                    .filter((s) => hidden.has(s.key))
-                    .map((s) => s.label)
-                    .join(", ")}.`}{" "}
+                : `Hidden from students: ${effective.map((s) => s.label).join(", ")}.`}{" "}
               Applies on their next page load.
             </p>
           }
