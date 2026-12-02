@@ -59,9 +59,8 @@ export default async function SuperCalendarPage({
         title="Academic calendar"
         description={
           <>
-            Which days the college is open, and which absences are excused. Both decide whether a student&apos;s time
-            away counts against them, so both are written down rather than assumed — and a day already past is never
-            edited, because a decision already taken cites it.
+            Working days and excused absences, which decide whether time away counts against a student. Past days
+            cannot be edited.
           </>
         }
       />
@@ -89,10 +88,7 @@ export default async function SuperCalendarPage({
               <strong>
                 {missing} of {grid.days.length} days this month have no entry.
               </strong>{" "}
-              Until a month is entered, the inactivity sweep treats every unentered day as a working day — and because
-              that is the harshest possible reading, it refuses to escalate anybody while the calendar is incomplete and
-              raises an administrative item instead. Nobody is wrongly restricted by an empty calendar; nobody is
-              reached by the policy either.
+              The inactivity policy holds everybody back until the calendar is complete.
             </p>
           ) : (
             <p role="status" className="rounded-md border border-success/40 bg-success-subtle p-3 text-sm">
@@ -161,8 +157,8 @@ export default async function SuperCalendarPage({
           ) : (
             <>
               <p className="text-sm text-text-secondary">
-                Oldest first. A leave decided late excuses nothing that has already been counted, so these are worth
-                clearing the day they arrive. You cannot decide a request you raised yourself.
+                Oldest first. Decide them promptly: leave does not excuse days already counted. You cannot decide your
+                own request.
               </p>
               <ul className="space-y-5">
                 {pending.map((leave) => (

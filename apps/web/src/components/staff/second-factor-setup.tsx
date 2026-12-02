@@ -45,8 +45,7 @@ function RecoveryCodes({ codes }: { codes: readonly string[] }) {
         Your {codes.length} recovery codes
       </h3>
       <p className="mt-1 text-sm text-text-secondary">
-        Save these somewhere that is not your phone. Each one works once, and this is the only time they are shown —
-        only a one-way hash of them is stored, so nobody, including a super-admin, can read them back to you.
+        Save these somewhere other than your phone. Each works once, and they are shown only this time.
       </p>
       <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-sm">
         {codes.map((code) => (
@@ -95,21 +94,18 @@ function Secret({ pending }: { pending: PendingEnrolment }) {
     <div className="space-y-5">
       <ol className="space-y-4 text-sm text-text-secondary">
         <li>
-          <strong className="text-text">1. Add an entry to your authenticator app.</strong> Any of them works — Google
-          Authenticator, Microsoft Authenticator, Aegis, 1Password, Bitwarden. Choose &quot;enter a setup key&quot; and
-          type this:
+          <strong className="text-text">1. Add an entry to your authenticator app.</strong> Choose &quot;enter a setup
+          key&quot; and type this:
           <code className="mt-2 block rounded-lg border border-border bg-elevated px-3 py-2 font-mono text-base tracking-wider text-text">
             {pending.secretForTyping}
           </code>
           <span className="mt-2 block text-xs text-muted">
-            Time-based, 6 digits, 30 seconds — which is what every app defaults to. If yours takes a link instead, this
-            is the same thing:{" "}
+            Or use this link:{" "}
             <code className="break-all font-mono text-[11px]">{pending.uri}</code>
           </span>
         </li>
         <li>
-          <strong className="text-text">2. Type the code it shows.</strong> That is how you and the server both find out
-          the entry is right — before your next sign-in depends on it.
+          <strong className="text-text">2. Type the code it shows.</strong>
         </li>
       </ol>
 
@@ -173,9 +169,7 @@ export function SecondFactorSetup({
         )}
         <p className="flex items-start gap-2 text-sm text-text-secondary">
           <Smartphone className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          An authenticator app on your phone produces a 6-digit code that changes every 30 seconds. With one set up, a
-          stolen password is not enough to sign in as you — and your account can release results, commit a roster
-          import, run an export and act as another user.
+          With an authenticator app, a stolen password is not enough to sign in as you.
         </p>
         {startError && (
           <p role="alert" className="rounded-xl border border-danger/25 bg-danger-subtle px-3.5 py-2.5 text-sm text-danger">
@@ -236,9 +230,7 @@ export function SecondFactorSetup({
       <section className="border-t border-border pt-5">
         <h2 className="text-sm font-semibold">Remove it</h2>
         <p className="mt-1 text-sm text-text-secondary">
-          A current code from the app is required, not your password: somebody holding your password and not your phone
-          is exactly who this must refuse. A recovery code does not work here — removing the factor is a decision for
-          the person who still has the app.
+          Enter a current code from the app. Your password or a recovery code will not work here.
         </p>
         {removeError && (
           <p role="alert" className="mt-2 rounded-xl border border-danger/25 bg-danger-subtle px-3.5 py-2.5 text-sm text-danger">

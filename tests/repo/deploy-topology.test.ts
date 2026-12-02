@@ -435,6 +435,22 @@ describe("the compose files and the processes agree on variable names", () => {
     }
   });
 
+  it("has Caddy overwrite X-Real-IP in every block that proxies to the app", () => {
+    /**
+     * The other half of the test above. `src/lib/ip.ts` reads X-Real-IP
+     * first, and Caddy passes request headers it does not manage through
+     * unchanged, so a block without `header_up X-Real-IP {remote_host}`
+     * hands the client its own address to choose: the LAB_SUPERVISED hall
+     * allowlist, hall selection, every per-address rate limit and every
+     * audit ipHash. Each reverse_proxy block must carry the line.
+     */
+    const caddy = readRepoFile("deploy/Caddyfile");
+    const blocks = [...caddy.matchAll(/reverse_proxy\s+web:3000\s*\{([\s\S]*?)\n\t\t\}/g)].map((m) => m[1]!);
+    expect(blocks.length).toBeGreaterThanOrEqual(2);
+    expect((caddy.match(/reverse_proxy\s/g) ?? []).length).toBe(blocks.length);
+    for (const block of blocks) expect(block).toMatch(/^\s*header_up X-Real-IP \{remote_host\}\s*$/m);
+  });
+
   it("passes every secret a process reads as a file, not as a value", () => {
     /**
      * The sibling of the no-secrets-in-the-repository test above: that one

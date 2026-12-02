@@ -46,9 +46,7 @@ export default async function AptitudePage({
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Aptitude by section</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Accuracy per section in each of the three areas, over every question those students have attempted. It is
-          about the section, so the floor is on the section&rsquo;s total attempts rather than on each
-          student&rsquo;s.
+          Accuracy per section in each area, over every question its students attempted.
         </p>
         <p className="text-xs text-muted">Over {describeCohort(filter)}.</p>
       </header>
@@ -116,9 +114,7 @@ export default async function AptitudePage({
       )}
 
       <p className="max-w-3xl text-xs text-muted">
-        Aptitude and verbal accuracy also feed readiness, as a percentile against the student&rsquo;s own batch — so a
-        section that is weak here is a section whose SERVICE scores will be low for a reason that is fixable by
-        teaching.
+        Aptitude and verbal accuracy also count towards readiness, as a percentile within the student&rsquo;s batch.
       </p>
     </div>
   );

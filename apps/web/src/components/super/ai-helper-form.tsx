@@ -219,7 +219,7 @@ export function AiHelperForm({
           <Field
             label="Questions for the whole college per day"
             htmlFor={`${id}-college`}
-            hint={`${AI_COLLEGE_LIMIT.min}–${AI_COLLEGE_LIMIT.max}. A ceiling on the day's spend, not a target — reaching it stops the assistant for everybody until midnight IST.`}
+            hint={`${AI_COLLEGE_LIMIT.min}–${AI_COLLEGE_LIMIT.max}. Reaching it pauses the assistant for everybody until midnight IST.`}
           >
             <Input
               id={`${id}-college`}

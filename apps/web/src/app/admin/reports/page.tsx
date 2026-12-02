@@ -190,7 +190,7 @@ export default async function AdminReportsPage({ searchParams }: { searchParams:
             <EmptyState
               compact
               title="Every label agrees with its solve rate"
-              description={`A problem appears here once ${CALIBRATION_MIN_ATTEMPTERS} of your students have tried it and the share who solved it falls outside the band for its label.`}
+              description="No problem's solve rate falls outside the band for its label."
             />
           ) : (
             <TableFrame label="Problems whose difficulty label disagrees with the data">

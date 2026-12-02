@@ -6,6 +6,8 @@ import { isSameOrigin } from "@/lib/help/same-origin";
 import { loginFailed } from "@/lib/metrics";
 import { signIn } from "@/lib/auth/sign-in";
 import { LOGIN_IDENTIFIER_COOKIE } from "@/lib/auth/login-cookie";
+import { INITIAL_PASSWORD_PATH } from "@/lib/auth/guards";
+import { RETURN_PARAM, safeReturnPath } from "@/lib/auth/return-path";
 import type { SignInFailure } from "@/lib/auth/sign-in-errors";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +17,11 @@ export const dynamic = "force-dynamic";
  * page with no JavaScript (src/pages/login.tsx), so this answers every
  * outcome with a 303 to a page:
  *
- *   success  → the role's home (homeForRole — never a URL from the request;
- *              the new session cookie is set here)
+ *   success  → the role's home (homeForRole; the new session cookie is set
+ *              here). The one exception is an assessment's readiness page
+ *              posted back as `next`, matched exactly by safeReturnPath
+ *              (lib/auth/return-path.ts) — where Safe Exam Browser opens a
+ *              paper with no cookies. Never any other URL from the request.
  *   failure  → /login?error=<code> (lib/auth/sign-in-errors.ts holds the
  *              words), with the typed roll number / email kept in a
  *              60-second, /login-only, httpOnly cookie so the form comes
@@ -34,19 +39,23 @@ export async function POST(request: Request): Promise<Response> {
   if (!form) return failed("identifier-missing");
   const identifier = form.get("identifier");
   const typed = typeof identifier === "string" ? identifier.trim().slice(0, 254) : "";
+  const returnTo = safeReturnPath(form.get(RETURN_PARAM));
 
   try {
     const result = await signIn({ identifier, password: form.get("password") });
     if (result.ok) {
-      const response = see(result.home);
+      // A second factor or a forced password change comes first; the
+      // readiness page is only for a sign-in that is already complete.
+      const complete = !("secondFactor" in result) && result.home !== INITIAL_PASSWORD_PATH;
+      const response = see(complete && returnTo ? returnTo : result.home);
       response.cookies.delete({ name: LOGIN_IDENTIFIER_COOKIE, path: "/login" });
       return response;
     }
-    return failed(result.failure, { typed, retry: result.retryMinutes });
+    return failed(result.failure, { typed, retry: result.retryMinutes, returnTo });
   } catch (error) {
     const ref = referenceId();
     console.error(`[auth] unexpected sign-in error (ref ${ref}):`, error);
-    return failed("unavailable", { typed, ref });
+    return failed("unavailable", { typed, ref, returnTo });
   }
 }
 
@@ -61,7 +70,10 @@ function see(location: string): NextResponse {
   return new NextResponse(null, { status: shared.status, headers: shared.headers });
 }
 
-function failed(failure: SignInFailure, extra: { typed?: string; retry?: number; ref?: string } = {}): NextResponse {
+function failed(
+  failure: SignInFailure,
+  extra: { typed?: string; retry?: number; ref?: string; returnTo?: string | null } = {},
+): NextResponse {
   /**
    * `auth_login_failures_total` is counted HERE rather than in `signIn()`,
    * because this is the funnel every refusal passes through: a cross-site
@@ -78,6 +90,8 @@ function failed(failure: SignInFailure, extra: { typed?: string; retry?: number;
   const query = new URLSearchParams({ error: failure });
   if (extra.retry !== undefined) query.set("retry", String(extra.retry));
   if (extra.ref) query.set("ref", extra.ref);
+  // Kept across a mistyped password, so the next try still goes back to the paper.
+  if (extra.returnTo) query.set(RETURN_PARAM, extra.returnTo);
   const response = see(`/login?${query.toString()}`);
   if (extra.typed) {
     response.cookies.set(LOGIN_IDENTIFIER_COOKIE, extra.typed, {

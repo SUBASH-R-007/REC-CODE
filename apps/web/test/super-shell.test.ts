@@ -66,6 +66,8 @@ describe("super navigation", () => {
       // nav entry because the one person who may turn it off must be able to
       // find it without knowing the URL.
       "/super/settings/ai",
+      // Which sections students see (Aptitude, Contests, ...).
+      "/super/settings/tabs",
       "/super/settings/integrations",
       "/super/audit",
       "/super/impersonate",
@@ -107,7 +109,8 @@ describe("every /super layout and page guards itself", () => {
     // the per-page assertion below only checks the pages it FINDS, so
     // without this a new /super page that forgot its guard would be caught
     // and a new /super page that was never discovered would not.
-    expect(pages.length).toBe(18);
+    // /super/settings/tabs (which sections students see) makes 18 pages.
+    expect(pages.length).toBe(19);
   });
 
   it.each(pages.map((p) => [path.relative(SUPER_DIR, p)]))("%s calls requireSuperAdminPage()", (rel) => {

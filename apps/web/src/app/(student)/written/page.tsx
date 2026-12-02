@@ -8,7 +8,7 @@ import {
   WRITTEN_NOTICES,
   WRITTEN_PROMPT_STATUS_LABEL,
 } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { loadOpenPrompts } from "@/server/queries/written";
 
 export const metadata: Metadata = { title: "Written answers" };
@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Written answers" };
  * mark counts for nothing anywhere else in the product.
  */
 export default async function WrittenPage() {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("written");
   const prompts = await loadOpenPrompts(user.id);
   const open = prompts.filter((prompt) => prompt.status === "PUBLISHED");
   const retired = prompts.filter((prompt) => prompt.status === "RETIRED");
@@ -32,8 +32,7 @@ export default async function WrittenPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Written answers</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Design questions and written ones, where the answer is the explanation rather than a program. A TA reads
-          what you write and marks it against the rubric on the question — which you can read before you start.{" "}
+          Design and written questions, marked by a TA against the rubric shown on each question.{" "}
           {WRITTEN_NOTICES.gradingCountsForNothing}
         </p>
       </header>
@@ -79,7 +78,7 @@ export default async function WrittenPage() {
         <Card>
           <CardHeader
             title="Retired"
-            subtitle="Withdrawn questions you answered. Your answer and its mark are kept."
+            subtitle="Withdrawn questions you answered, with your answer and mark."
           />
           <CardBody>
             <ul className="space-y-3">

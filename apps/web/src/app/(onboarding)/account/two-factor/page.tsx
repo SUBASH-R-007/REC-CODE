@@ -59,14 +59,13 @@ export default async function TwoFactorPage() {
 
         {forced ? (
           <p className="mt-1 text-sm text-text-secondary">
-            Your department requires a second step for admin accounts, {user.firstName}. Until this is set up, every
-            admin page and every admin action sends you back here. Your own dashboard and profile still work — nothing
-            you can do with them needs a second factor.
+            Your department requires a second step for admin accounts, {user.firstName}. Until it is set up, every
+            admin page and every admin action sends you back here. Your own dashboard and profile still work.
           </p>
         ) : (
           <p className="mt-1 text-sm text-text-secondary">
-            Optional on this deployment, and worth doing: your account can release results, commit a roster import, run
-            an export and act as another user.
+            Optional, but recommended: this account can release results, import rosters, run exports and act as
+            another user.
           </p>
         )}
 
@@ -82,9 +81,9 @@ export default async function TwoFactorPage() {
              * on in the same situation.
              */
             <p className="rounded-xl border border-warning/30 bg-warning-subtle px-3.5 py-2.5 text-sm text-text">
-              This deployment has no encryption key for authenticator secrets, so one cannot be set up here yet. Whoever
-              runs the deployment can add it — <code className="font-mono">TOTP_ENCRYPTION_KEY</code>, described in
-              docs/RUNBOOK.md §2.22.
+              Two-step sign-in cannot be set up yet: this deployment has no{" "}
+              <code className="font-mono">TOTP_ENCRYPTION_KEY</code>. Whoever runs it can add one (docs/RUNBOOK.md
+              §2.22).
             </p>
           )}
         </div>

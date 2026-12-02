@@ -19,8 +19,7 @@ export default async function NewAssessmentPage() {
         <div>
           <h1 className="font-display text-2xl font-semibold text-text">New assessment</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            It starts as a draft. The window, the clock, the proctor mode and the placement flag stop being editable
-            the moment it is published — a candidate&rsquo;s result has to mean what it meant when they sat it.
+            Saved as a draft. The window, duration, proctor mode and placement flag are locked once published.
           </p>
         </div>
         <ButtonLink href="/admin/assessments" variant="outline">

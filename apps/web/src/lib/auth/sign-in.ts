@@ -11,14 +11,8 @@ import { dummyPasswordHash, verifyPassword } from "@/lib/auth/password";
 import { createSession, destroySession } from "@/lib/auth/session";
 import { homeForRole, INITIAL_PASSWORD_PATH } from "@/lib/auth/guards";
 import type { SignInFailure } from "@/lib/auth/sign-in-errors";
-import { openChallenge, secondFactorDemanded } from "@/lib/auth/second-factor";
-import {
-  hitRateLimit,
-  LOGIN_RATE_LIMITS,
-  releaseRateLimit,
-  resetRateLimit,
-  type RateLimitHit,
-} from "@/lib/rate-limit";
+import { openChallenge, secondFactorBudgetSpent, secondFactorDemanded } from "@/lib/auth/second-factor";
+import { chargeSignInBudget } from "@/lib/auth/sign-in-budget";
 
 /**
  * Sign in with a roll number or college email and a password — the body of
@@ -94,20 +88,12 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
 
   const [account, ipHash, headerStore] = await Promise.all([findAccount(identifier), requestIpHash(), headers()]);
 
-  // Budget per account (the user id when it exists, else the hashed
-  // identifier — so a known and an unknown account behave identically)
-  // and per hashed client IP. Checked before Argon2id to spare the CPU.
-  const accountKey = `login:acct:${account?.id ?? sha256(identifier.toLowerCase())}`;
-  const hits: RateLimitHit[] = [await hitRateLimit(accountKey, LOGIN_RATE_LIMITS.account)];
-  if (ipHash) hits.push(await hitRateLimit(`login:ip:${ipHash}`, LOGIN_RATE_LIMITS.ip));
-  const refused = hits.filter((h) => !h.allowed);
-  if (refused.length > 0) {
-    // The attempt never happened: un-count it from any bucket that
-    // admitted it. (Refusals are not audited — they are unbounded under a
-    // flood; the failures that led to them were.)
-    await Promise.all(hits.filter((h) => h.allowed).map((h) => releaseRateLimit(h)));
-    const retryAfterMs = Math.max(...refused.map((h) => h.retryAfterMs));
-    return { ok: false, failure: "rate-limited", retryMinutes: Math.max(1, Math.ceil(retryAfterMs / 60_000)) };
+  // The sign-in budget (lib/auth/sign-in-budget.ts), keyed by the user id
+  // when it exists, else the hashed identifier — so a known and an unknown
+  // account behave identically. Checked before Argon2id to spare the CPU.
+  const budget = await chargeSignInBudget(account?.id ?? sha256(identifier.toLowerCase()), ipHash);
+  if (budget.refusedForMinutes !== null) {
+    return { ok: false, failure: "rate-limited", retryMinutes: budget.refusedForMinutes };
   }
 
   // Always run a real Argon2id verification — against a decoy hash for
@@ -135,7 +121,7 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
 
   // Success spends no budget, and clears the account's recent failures so
   // a student who mistyped a few times is not left near the limit.
-  await Promise.all([...hits.map((h) => releaseRateLimit(h)), resetRateLimit(accountKey)]);
+  await budget.succeeded();
 
   /**
    * Phase 16j. An account with a confirmed second factor gets NO session
@@ -150,6 +136,11 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
    * machine and the wrong one to discover afterwards.
    */
   if (await secondFactorDemanded(account.id)) {
+    // Wrong codes are counted per account across challenges, and a correct
+    // password does not clear them: otherwise every sign-in would buy five
+    // more guesses. A spent budget opens no challenge at all.
+    const spent = await secondFactorBudgetSpent(account.id);
+    if (spent !== null) return { ok: false, failure: "rate-limited", retryMinutes: spent };
     await audit({
       actorId: account.id,
       action: "auth.second_factor_required",
@@ -203,7 +194,9 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
  * credential this exists to replace.
  */
 export async function signInWithLmsSubject(subject: string): Promise<
-  { ok: true; home: string } | { ok: false; failure: "not-enrolled" | "inactive" }
+  | { ok: true; home: string }
+  | { ok: true; secondFactor: true; home: string }
+  | { ok: false; failure: "not-enrolled" | "inactive" | "rate-limited" }
 > {
   const [account, ipHash, headerStore] = await Promise.all([
     db.user.findUnique({
@@ -232,6 +225,28 @@ export async function signInWithLmsSubject(subject: string): Promise<
       ipHash,
     });
     return { ok: false, failure: "inactive" };
+  }
+
+  /**
+   * The LMS proves who somebody is to the LMS; it is one factor. An account
+   * with a confirmed second factor is asked for its code here exactly as on
+   * the password door (an LMS-linked student later promoted to admin keeps
+   * the lmsUserId), so no session exists until the code verifies.
+   */
+  if (await secondFactorDemanded(account.id)) {
+    if ((await secondFactorBudgetSpent(account.id)) !== null) return { ok: false, failure: "rate-limited" };
+    await audit({
+      actorId: account.id,
+      action: "auth.second_factor_required",
+      entityType: "User",
+      entityId: account.id,
+      targetUserId: account.id,
+      sensitivity: "SECURITY",
+      metadata: { via: "lms" },
+      ipHash,
+    });
+    await openChallenge(account.id);
+    return { ok: true, secondFactor: true, home: SECOND_FACTOR_PATHS.verify };
   }
 
   await destroySession();

@@ -48,8 +48,7 @@ export function ReportDefect({ problemId, mine }: { problemId: string; mine: rea
       ) : (
         <>
           <p className="text-xs text-text-secondary">
-            Every problem here was written by staff at this college, so a wrong test case or a missing constraint is
-            something only you are likely to notice. Reporting changes nothing about your submissions.
+            Spotted a wrong test case or a missing constraint? Reporting changes nothing about your submissions.
           </p>
           <Button type="button" variant="ghost" size="sm" className="min-h-11 px-0" onClick={() => setOpen(true)}>
             <Flag aria-hidden className="h-4 w-4" />
@@ -138,7 +137,7 @@ function ReportDialog({ problemId, onClose }: { problemId: string; onClose: () =
           />
         </Field>
         <p className="text-xs text-muted">
-          This does not change your submissions and does not take the problem down. You will see the answer here.
+          This does not change your submissions or take the problem down. The reply appears here.
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" className="min-h-11" onClick={onClose} disabled={pending}>

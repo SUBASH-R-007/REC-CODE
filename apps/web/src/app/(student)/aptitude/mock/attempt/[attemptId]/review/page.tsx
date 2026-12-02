@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@recx/design";
 import { APTITUDE_TOPIC_LABEL, formatCampusTime } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { sittingReviewFor } from "@/server/queries/aptitude-sitting";
 import { PatternNotice } from "@/components/aptitude/pattern-notice";
 
@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: "Mock result" };
  * needs it as much as the one who got it wrong.
  */
 export default async function MockReviewPage({ params }: { params: Promise<{ attemptId: string }> }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("aptitude");
   const { attemptId } = await params;
   const review = await sittingReviewFor(attemptId, user.id);
   if (!review) notFound();
@@ -53,13 +53,11 @@ export default async function MockReviewPage({ params }: { params: Promise<{ att
 
         {review.passedOverall ? (
           <p className="max-w-3xl text-sm">
-            You cleared every section&apos;s cutoff. That is what clearing this round means — not a high total.
+            You cleared every section&apos;s cutoff.
           </p>
         ) : failed.length > 0 ? (
           <p className="max-w-3xl text-sm">
-            You cleared {review.sectionsPassed} of {review.sectionStates.length} sections. A high total does not make
-            up for a section below its cutoff, because the real round works the same way — so the useful thing to
-            practise next is{" "}
+            You cleared {review.sectionsPassed} of {review.sectionStates.length} sections. Practise next:{" "}
             <strong>
               {failed
                 .map((state) => state.section.label)

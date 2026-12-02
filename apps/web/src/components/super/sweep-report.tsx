@@ -37,7 +37,7 @@ export function SweepReport({ report, at }: { report: InactivitySweepReport | nu
     return (
       <EmptyState
         title="No report yet"
-        description="The sweep has not finished a tick on this database. It runs once a campus day, at 02:00 Asia/Kolkata."
+        description="The sweep runs daily at 02:00 IST."
       />
     );
   }
@@ -72,9 +72,7 @@ export function SweepReport({ report, at }: { report: InactivitySweepReport | nu
 
       {report.calendarIncomplete ? (
         <p className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">
-          The academic calendar does not cover the days being counted, so the engine held everybody back rather than
-          counting an unentered day against them. Enter the term on the calendar page — this is the correct failure
-          direction, and relaxing the rule is not the fix.
+          The academic calendar is incomplete, so everybody was held back. Enter the term on the calendar page.
         </p>
       ) : null}
 

@@ -76,6 +76,13 @@ const h = vi.hoisted(() => {
     RedirectSentinel,
     NotFoundSentinel,
     state: { user: null as Record<string, unknown> | null },
+    /**
+     * S is sitting a paper that holds the workspace problem, so the real
+     * workspace refuses it (lib/exam/live-sitting.ts). The page sweep renders
+     * it both ways: as it is, and once more with the sitting set aside, for
+     * the positive control on the sample input.
+     */
+    liveSittingOff: false,
     enqueued: [] as { kind: string; id: string; lane: string }[],
     store: {
       driver: "local" as const,
@@ -155,6 +162,14 @@ vi.mock("@/lib/rate-limit", async (importActual) => ({
   releaseRateLimit: async () => undefined,
   resetRateLimit: async () => undefined,
 }));
+vi.mock("@/lib/exam/live-sitting", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/exam/live-sitting")>();
+  return {
+    ...actual,
+    problemInLiveSitting: (...args: Parameters<typeof actual.problemInLiveSitting>) =>
+      h.liveSittingOff ? Promise.resolve(false) : actual.problemInLiveSitting(...args),
+  };
+});
 vi.mock("@/lib/judge/queue", () => ({
   enqueueJudge: async (kind: string, id: string, lane: string) => {
     h.enqueued.push({ kind, id, lane });
@@ -931,6 +946,10 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "api/activity/route.ts#POST": { call: call(() => studentRequest("/api/activity", { method: "POST", json: { problemId: ids.problem, seconds: 30 } })) },
     "api/admin/problems/import/route.ts#POST": {
       call: call(() => studentRequest("/api/admin/problems/import", { method: "POST", headers: { "content-type": "application/zip" }, body: "PK" })),
+      status: [403],
+    },
+    "api/admin/problems/import/sample/route.ts#GET": {
+      call: call(() => studentRequest("/api/admin/problems/import/sample")),
       status: [403],
     },
     // Phase 9e. The placement CSV. A student must be refused with exactly
@@ -1879,6 +1898,22 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "(student)/written/[slug]/page.tsx": () => ({ params: { slug: `${tag}-no-such-question` } }),
     "(student)/sheets/[slug]/page.tsx": () => ({ params: { slug: ids.sheetSlug } }),
     "(student)/sheets/page.tsx": () => ({}),
+    // The section layouts a super-admin can switch off (/super/settings/tabs).
+    // Nothing is hidden in this fixture, so each renders its children.
+    "(student)/account/leave/layout.tsx": () => ({}),
+    "(student)/aptitude/layout.tsx": () => ({}),
+    "(student)/bookmarks/layout.tsx": () => ({}),
+    "(student)/contests/layout.tsx": () => ({}),
+    "(student)/interviews/layout.tsx": () => ({}),
+    "(student)/leaderboard/layout.tsx": () => ({}),
+    "(student)/learn/layout.tsx": () => ({}),
+    "(student)/mock-interviews/layout.tsx": () => ({}),
+    "(student)/notes/layout.tsx": () => ({}),
+    "(student)/placement/layout.tsx": () => ({}),
+    "(student)/problems/layout.tsx": () => ({}),
+    "(student)/revision/layout.tsx": () => ({}),
+    "(student)/sheets/layout.tsx": () => ({}),
+    "(student)/written/layout.tsx": () => ({}),
     "layout.tsx": () => ({}),
     "not-found.tsx": () => ({}),
     "offline/page.tsx": () => ({}),
@@ -1975,7 +2010,22 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     }
     expect(outcomes[`page.tsx {}`]).toBe("redirect /dashboard");
     expect(Object.entries(outcomes).find(([k]) => k.includes(ids.draftSlug))?.[1]).toBe("not-found");
-    expect(workspace, "positive control: the workspace page renders the sample input").toContain(C.sampleIn);
+    // S is sitting a paper that holds this problem: the workspace refuses it.
+    expect(workspace, "the workspace refuses a problem on a paper being sat").toContain("Not available during your paper");
+    expect(workspace).not.toContain(C.sampleIn);
+
+    // With the sitting set aside, the same page is the ordinary workspace.
+    h.liveSittingOff = true;
+    try {
+      const rel = "(student)/problems/[slug]/page.tsx";
+      const { strings, thrown } = await renderEntry(rel, { params: { slug: ids.slug } });
+      const practice = record(`page ${rel} (no sitting)`, strings);
+      expect(thrown).toEqual([]);
+      expect(leaks(practice)).toEqual([]);
+      expect(practice, "positive control: the workspace page renders the sample input").toContain(C.sampleIn);
+    } finally {
+      h.liveSittingOff = false;
+    }
   }, 120_000);
 
   // ── Server actions ─────────────────────────────────────────────────────

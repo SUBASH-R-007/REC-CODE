@@ -30,7 +30,7 @@ export default async function AdminOverviewPage() {
           <EmptyState
             icon={<UserX className="h-6 w-6" />}
             title="No students are assigned to you yet"
-            description="A super-admin grants each administrator a department and/or batch. Until then student pages stay empty. Problem authoring and the judge pages still work."
+            description="Ask a super-admin to grant you a department or batch. Problem authoring and the judge pages work meanwhile."
           />
         </Card>
       </>
@@ -41,7 +41,7 @@ export default async function AdminOverviewPage() {
     <>
       <AdminPageHeader
         title="Admin overview"
-        description={`Your students this campus week (from ${IST_DATE.format(data.weekStart)}). Counts include active and soft-restricted accounts.`}
+        description={`Your students this campus week (from ${IST_DATE.format(data.weekStart)}).`}
         actions={
           <>
             <ButtonLink href="/admin/students" variant="outline">

@@ -153,7 +153,7 @@ export function ExamBottomBar({
           type="button"
           onClick={onCheck}
           disabled={checking}
-          title="Judge this answer against every test, including the hidden ones. It does not hand in your paper."
+          title="Judge against every test, hidden ones included. Does not hand in your paper."
           className="rounded-md border border-primary/40 bg-primary-subtle px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {checking ? "Judging…" : "Submit code"}

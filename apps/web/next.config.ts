@@ -93,6 +93,14 @@ const nextConfig: NextConfig = {
   distDir: process.env.RECX_DIST_DIR ?? ".next",
   poweredByHeader: false,
   reactStrictMode: true,
+  /**
+   * Nothing here uses next/image (the college logo is a plain <img>; see
+   * components/brand/college-logo.tsx), so the image optimizer is pure attack
+   * surface: an unauthenticated endpoint that decodes whatever image it is
+   * pointed at (GHSA-2464-fhr4-w9xw, GHSA-7qx7-33qx-rqx2). Unoptimized,
+   * Next answers /_next/image with 404.
+   */
+  images: { unoptimized: true },
   // Workspace packages ship TypeScript source.
   transpilePackages: ["@recx/shared", "@recx/design", "@recx/db"],
   experimental: {

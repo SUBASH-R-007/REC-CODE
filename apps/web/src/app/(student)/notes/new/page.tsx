@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { NoteEditor } from "@/components/notes/note-editor";
 import { firstParam, linkableProblems, publishedProblemBySlug } from "../data";
 
@@ -11,7 +11,7 @@ type SearchParams = Promise<{ problem?: string | string[] }>;
 
 /** `/notes/new?problem=<slug>` pre-selects the linked problem. */
 export default async function NewNotePage({ searchParams }: { searchParams: SearchParams }) {
-  await requireUser();
+  await requireStudentSectionPage("notes");
   const [problem, problems] = await Promise.all([
     publishedProblemBySlug(firstParam((await searchParams).problem)),
     linkableProblems(),

@@ -15,12 +15,14 @@ import { runSelfCheck } from "../src/selfcheck";
  * CLUSTER refuses it — not that the application checked the text first.
  *
  * Opt-in: RECX_SQL_TESTS=1, with the sandbox created by
- * `node scripts/dev/sql-sandbox-up.mjs`.
+ * `node scripts/dev/sql-sandbox-up.mjs` (its .env.local), or with
+ * RECX_SQL_OWNER_URL and RECX_SQL_STUDENT_URL already in the environment.
  */
 
 const ENV_FILE = path.resolve(import.meta.dirname, "..", ".env.local");
-const ENABLED = process.env.RECX_SQL_TESTS === "1" && existsSync(ENV_FILE);
-if (ENABLED) process.loadEnvFile(ENV_FILE);
+const FROM_ENV = Boolean(process.env.RECX_SQL_OWNER_URL && process.env.RECX_SQL_STUDENT_URL);
+const ENABLED = process.env.RECX_SQL_TESTS === "1" && (FROM_ENV || existsSync(ENV_FILE));
+if (ENABLED && !FROM_ENV) process.loadEnvFile(ENV_FILE);
 
 const SETUP = `
 CREATE TABLE students (id int PRIMARY KEY, name text NOT NULL, mark numeric);
@@ -158,6 +160,67 @@ describe.skipIf(!ENABLED)("the sandbox against a real cluster", () => {
     if (outcome.kind === "ok") expect(outcome.result.rows).toEqual([["0"]]);
   });
 
+  it("cannot read another case's dataset or query while both are running", async () => {
+    // The judge runs cases concurrently. Case A holds its schema open (its
+    // statement sleeps) while case B, on a different dataset, tries every
+    // way into it: dynamic SQL over the catalogue, a direct read of a named
+    // schema, and the other session's query text.
+    const SECRET = "CREATE TABLE secrets (v text); INSERT INTO secrets VALUES ('hidden-row-7f3a');";
+    const marker = "marker_a7f3";
+    const slow = run(`SELECT pg_sleep(2) AS ${marker}, count(*) FROM secrets`, { setup: SECRET });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+
+    const dynamic = await run(
+      "SELECT n.nspname, query_to_xml(format('SELECT * FROM %I.%I', n.nspname, c.relname), true, false, '')::text AS x " +
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+        "WHERE n.nspname ~ '^job_[0-9a-f]{18}$' AND n.nspname <> current_schema() AND c.relkind = 'r'",
+    );
+    const activity = await run(
+      "SELECT query FROM pg_stat_activity WHERE query LIKE '%' || 'marker' || '_a7f3' || '%'",
+    );
+    const listed = await run(
+      "SELECT n.nspname FROM pg_namespace n WHERE n.nspname ~ '^job_[0-9a-f]{18}$' AND n.nspname <> current_schema()",
+    );
+    expect(await slow).toMatchObject({ kind: "ok" });
+
+    // The other schema may be listed by name (the catalogue is public), but
+    // never read: dynamic SQL into it is refused.
+    expect(JSON.stringify(dynamic)).not.toContain("hidden-row-7f3a");
+    if (dynamic.kind === "ok") expect(dynamic.result.rows).toEqual([]);
+    else expect(dynamic.kind).toBe("refused");
+
+    // Another session's query text is not visible to a different role.
+    expect(activity.kind).toBe("ok");
+    if (activity.kind === "ok") expect(activity.result.rows).toEqual([]);
+
+    // And a direct read of the other schema by name is refused.
+    if (listed.kind === "ok" && listed.result.rows.length > 0) {
+      const other = listed.result.rows[0]![0]!;
+      const direct = await run(`SELECT * FROM "${other}".secrets`);
+      expect(JSON.stringify(direct)).not.toContain("hidden-row-7f3a");
+      expect(direct.kind).not.toBe("ok");
+    }
+  }, 30_000);
+
+  it("runs the author's setup as an unprivileged role, not as the owner", async () => {
+    // A test input is written by any ADMIN. As the owner (a superuser in the
+    // first production design) it could run a shell or re-grant the cluster.
+    for (const setup of [
+      "COPY (SELECT 1) TO PROGRAM 'true'",
+      "CREATE ROLE escapee LOGIN",
+      "ALTER SYSTEM SET log_statement = 'all'",
+      "CREATE TABLE public.escape (x int)",
+      "CREATE SCHEMA escape",
+    ]) {
+      await expect(run("SELECT 1", { setup }), setup).rejects.toThrow(/setup script failed/);
+    }
+    // The setup ran as the case's own role, which is not a superuser.
+    const seen = await run("SELECT u, su::text FROM who", {
+      setup: "CREATE TABLE who AS SELECT current_user::text AS u, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS su",
+    });
+    expect(seen.kind === "ok" && seen.result.rows[0]).toEqual([expect.stringMatching(/^job_[0-9a-f]{18}$/), "false"]);
+  });
+
   it("is stopped by the database when it spins", async () => {
     const outcome = await run("SELECT count(*) FROM generate_series(1, 400000000) AS g(i)");
     expect(outcome.kind).toBe("timeout");
@@ -189,11 +252,21 @@ describe.skipIf(!ENABLED)("the sandbox against a real cluster", () => {
         );
         return Number(rows[0]!.n);
       };
+      const roles = async () => {
+        const { rows } = await owner.query<{ n: string }>(
+          "SELECT count(*) AS n FROM pg_roles WHERE rolname ~ '^job_[0-9a-f]{18}(_r)?$'",
+        );
+        return Number(rows[0]!.n);
+      };
       const before = await count();
+      const rolesBefore = await roles();
       await run("SELECT 1");
       await run("SELCT bad syntax");
       await run("DELETE FROM students");
+      await expect(run("SELECT 1", { setup: "CREATE TABLE ( oops" })).rejects.toThrow();
       expect(await count()).toBe(before);
+      // And the case's two roles go with it.
+      expect(await roles()).toBe(rolesBefore);
     } finally {
       await owner.end();
     }
@@ -219,6 +292,8 @@ describe.skipIf(!ENABLED)("the sandbox against a real cluster", () => {
     expect(byName.get("student role inherits nothing")?.ok).toBe(true);
     expect(byName.get("student cannot create")?.ok).toBe(true);
     expect(byName.get("no untrusted extensions")?.ok).toBe(true);
+    expect(byName.get("owner is not a superuser")?.ok).toBe(true);
+    expect(byName.get("owner makes a role per case")?.ok).toBe(true);
     expect(cluster.engineVersion).toMatch(/^PostgreSQL 1[5-9]/);
   });
 

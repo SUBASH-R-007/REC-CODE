@@ -89,7 +89,7 @@ export default async function AtRiskPage({
           <p className="text-sm text-text-secondary">
             {list.shown === list.total
               ? `${list.total} student${list.total === 1 ? "" : "s"}.`
-              : `Showing the ${list.shown} longest silent of ${list.total}. Narrow the cohort above to work through the rest — a worklist nobody can finish is a worklist nobody starts.`}
+              : `Showing the ${list.shown} longest inactive of ${list.total}. Narrow the cohort above to see the rest.`}
           </p>
 
           <ul className="space-y-4">

@@ -13,6 +13,7 @@ import { audit } from "@/lib/audit";
 import { requestIpHash } from "@/lib/ip";
 import { isProduction } from "@/lib/env";
 import { createSession, destroySession } from "@/lib/auth/session";
+import { hitRateLimit, peekRateLimit, resetRateLimit, SECOND_FACTOR_RATE_LIMIT } from "@/lib/rate-limit";
 import { homeForRole, INITIAL_PASSWORD_PATH } from "@/lib/auth/guards";
 import {
   hashChallengeToken,
@@ -114,6 +115,21 @@ export async function secondFactorDemanded(userId: string): Promise<boolean> {
     select: { confirmedAt: true },
   });
   return credential?.confirmedAt != null;
+}
+
+/**
+ * Wrong codes per account, across challenges (SECOND_FACTOR_RATE_LIMIT).
+ * Each challenge allows five tries, but a correct password opens a fresh
+ * challenge, so the per-challenge count alone would let somebody holding
+ * the password guess for ever, five codes per sign-in. This bucket is not
+ * cleared by a correct password; only an accepted code clears it.
+ */
+const secondFactorBucket = (userId: string) => `2fa:acct:${userId}`;
+
+/** Minutes until another code may be tried, when this account's code budget is spent; null otherwise. */
+export async function secondFactorBudgetSpent(userId: string): Promise<number | null> {
+  const decision = await peekRateLimit(secondFactorBucket(userId), SECOND_FACTOR_RATE_LIMIT);
+  return decision.allowed ? null : Math.max(1, Math.ceil(decision.retryAfterMs / 60_000));
 }
 
 /** Start a challenge for an account whose password has just been accepted. */
@@ -234,6 +250,14 @@ export async function completeSecondFactor(input: {
     return { ok: false, failure: "no-challenge", attemptsLeft: 0 };
   }
 
+  // The account's budget across challenges, before anything is checked. A
+  // spent budget ends this challenge too: starting again cannot help.
+  const budget = await hitRateLimit(secondFactorBucket(challenge.user.id), SECOND_FACTOR_RATE_LIMIT);
+  if (!budget.allowed) {
+    await closeChallenge();
+    return { ok: false, failure: "too-many", attemptsLeft: 0 };
+  }
+
   // Counted FIRST, so a request that dies half-way has still spent a try.
   const spent = await db.secondFactorChallenge.update({
     where: { id: challenge.id },
@@ -320,6 +344,7 @@ export async function completeSecondFactor(input: {
   }
 
   const headerStore = await headers();
+  await resetRateLimit(secondFactorBucket(challenge.user.id));
   await db.secondFactorChallenge.deleteMany({ where: { id: challenge.id } });
   (await cookies()).set(SECOND_FACTOR_COOKIE, "", cookieOptions(0));
 

@@ -42,7 +42,7 @@ export default async function AdminDevicesPage({ searchParams }: { searchParams:
     <div>
       <AdminPageHeader
         title="Exam devices"
-        description="Enrol the device a student will sit a proctored assessment on. They touch their own device on this screen, with you present — that is what stops someone sitting an exam for someone else. A single-use loaner takes thirty seconds and does not count towards a student's two-device limit."
+        description="Enrol a student's exam device with them present. A single-use loaner does not count towards their two-device limit."
       />
 
       <form method="get" className="mt-6 flex flex-wrap items-end gap-3">

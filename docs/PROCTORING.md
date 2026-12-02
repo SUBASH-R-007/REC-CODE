@@ -109,7 +109,10 @@ speech-to-text, or a solution first drafted on paper.
 bypassable.** It runs only on Windows, macOS and iOS; a configuration key
 extracted from a shared `.seb` file can be used to forge its request
 headers; and SEB running inside a virtual machine, or beside a second
-device, still works as normal.
+device, still works as normal. A paper with no saved key needs no file at
+all: its Config Key is derived from the paper's address and slug, which are
+public. Only a saved Browser Exam Key ties a request to the SEB program, so
+the paper's admin page names every hall without one.
 
 **Genuine device attestation exists only on college-managed hardware:**
 managed Chrome or ChromeOS with Verified Access and a force-installed

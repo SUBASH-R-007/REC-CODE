@@ -16,7 +16,7 @@ import { staffOnlyWhere } from "@/lib/auth/scope-where";
 import { db } from "@/lib/db";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { readBlobBytes } from "@/lib/testdata/blobs";
-import { referenceRunnability } from "@/lib/judge/validation";
+import { getValidationStatus, referenceRunnability } from "@/lib/judge/validation";
 import { getTestDataStore } from "@/lib/testdata/store";
 
 /**
@@ -193,6 +193,10 @@ export interface RevisionSummary {
   stage: ReviewStage;
   createdAt: Date;
   publishedAt: Date | null;
+  /** Published with validation waived (the "Publish without validation" option). */
+  publishedWithoutValidation: boolean;
+  /** A new problem published without a second admin's review ("Publish now"). */
+  publishedWithoutReview: boolean;
   approvedAt: Date | null;
   approvedBy: string | null;
 }
@@ -249,7 +253,24 @@ export interface AdminProblemDetail {
     contentIssues: ContentIssue[];
     people: { createdBy: string | null; lastEditedBy: string | null; submittedBy: string | null; approvedBy: string | null };
     submittedForReviewAt: Date | null;
-    reviews: { action: string; actor: string | null; comment: string | null; attestedOriginal: boolean; createdAt: Date }[];
+    reviews: {
+      action: string;
+      actor: string | null;
+      comment: string | null;
+      attestedOriginal: boolean;
+      /** APPROVED rows: approved without validation. */
+      validationSkipped: boolean;
+      createdAt: Date;
+    }[];
+    /** Published with validation waived. */
+    publishedWithoutValidation: boolean;
+    /** Published without a second admin's review. */
+    publishedWithoutReview: boolean;
+    /**
+     * DRAFT and IN_REVIEW: validation of the current content is publishable (else "Approve without
+     * validation" is offered, and "Publish now" publishes without validation).
+     */
+    validationComplete: boolean;
   } | null;
   openDraft: { id: string; revision: number } | null;
 }
@@ -280,7 +301,18 @@ export async function getAdminProblem(viewer: StaffViewer, problemId: string, re
       tags: { select: { topic: true } },
       versions: {
         orderBy: { revision: "desc" },
-        select: { id: true, revision: true, status: true, approvedAt: true, approvedById: true, frozenAt: true, createdAt: true, publishedAt: true },
+        select: {
+          id: true,
+          revision: true,
+          status: true,
+          approvedAt: true,
+          approvedById: true,
+          frozenAt: true,
+          createdAt: true,
+          publishedAt: true,
+          publishedWithoutValidation: true,
+          publishedWithoutReview: true,
+        },
       },
     },
   });
@@ -298,6 +330,8 @@ export async function getAdminProblem(viewer: StaffViewer, problemId: string, re
     stage: reviewStageOf(v, problem),
     createdAt: v.createdAt,
     publishedAt: v.publishedAt,
+    publishedWithoutValidation: v.publishedWithoutValidation,
+    publishedWithoutReview: v.publishedWithoutReview,
     approvedAt: v.approvedAt,
     approvedBy: v.approvedById ? (names.get(v.approvedById) ?? "unknown") : v.approvedAt ? "operator (CLI)" : null,
   }));
@@ -343,7 +377,12 @@ export async function getAdminProblem(viewer: StaffViewer, problemId: string, re
         starterCodes: { orderBy: { language: "asc" }, select: { language: true, code: true } },
         hints: { orderBy: { tier: "asc" }, select: { contentMd: true } },
         editorial: { select: { contentMd: true } },
-        reviews: { orderBy: { createdAt: "asc" }, select: { action: true, actorId: true, comment: true, attestedOriginal: true, createdAt: true } },
+        reviews: {
+          orderBy: { createdAt: "asc" },
+          select: { action: true, actorId: true, comment: true, attestedOriginal: true, validationSkipped: true, createdAt: true },
+        },
+        publishedWithoutValidation: true,
+        publishedWithoutReview: true,
         _count: { select: { testCases: true } },
       },
     });
@@ -360,6 +399,9 @@ export async function getAdminProblem(viewer: StaffViewer, problemId: string, re
     const name = (id: string | null) => (id ? (people.get(id) ?? "unknown") : null);
     const content = await loadVersionContentInput(db, v.id);
     const stage = reviewStageOf(v, problem);
+    // A revision awaiting approval needs it ("Approve without validation"), and so does a draft
+    // ("Publish now" publishes without validation while it is incomplete).
+    const validationComplete = stage === "IN_REVIEW" || stage === "DRAFT" ? (await getValidationStatus(v.id)).publishable : true;
     selected = {
       id: v.id,
       revision: v.revision,
@@ -403,8 +445,12 @@ export async function getAdminProblem(viewer: StaffViewer, problemId: string, re
         actor: name(r.actorId) ?? (r.actorId === null ? "operator (CLI)" : null),
         comment: r.comment,
         attestedOriginal: r.attestedOriginal,
+        validationSkipped: r.validationSkipped,
         createdAt: r.createdAt,
       })),
+      publishedWithoutValidation: v.publishedWithoutValidation,
+      publishedWithoutReview: v.publishedWithoutReview,
+      validationComplete,
     };
   }
   return {

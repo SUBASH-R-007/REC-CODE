@@ -22,7 +22,7 @@ export default async function SuperBrandingPage() {
     <div className="space-y-6">
       <PageHeader
         title="Branding"
-        description="REC Purple is the canonical palette (identical to REC Learning). Success, warning, danger and info colours are never themeable."
+        description="REC Purple matches REC Learning. Status colours (success, warning, danger, info) cannot be changed."
       />
       <Card>
         <CardHeader

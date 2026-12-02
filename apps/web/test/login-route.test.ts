@@ -35,6 +35,10 @@ const h = vi.hoisted(() => {
     challenges: [] as { userId: string }[],
     findError: null as Error | null,
     limited: false,
+    /** The bucket keys charged, in order. */
+    buckets: [] as string[],
+    /** Phase: the per-account second-factor budget is spent. */
+    codesSpent: false,
     cookieSets: [] as { name: string; value: string; options: Record<string, unknown> }[],
     audits: [] as Record<string, unknown>[],
     verified: [] as string[],
@@ -114,9 +118,19 @@ vi.mock("@/lib/auth/password", () => ({
   }),
 }));
 vi.mock("@/lib/rate-limit", () => ({
-  LOGIN_RATE_LIMITS: { account: { limit: 5, windowMs: 900_000 }, ip: { limit: 20, windowMs: 900_000 } },
+  LOGIN_RATE_LIMITS: {
+    source: { limit: 5, windowMs: 900_000 },
+    account: { limit: 30, windowMs: 900_000 },
+    ip: { limit: 100, windowMs: 900_000 },
+  },
+  SECOND_FACTOR_RATE_LIMIT: { limit: 10, windowMs: 900_000 },
+  peekRateLimit: vi.fn(async (key: string) => {
+    h.calls.push(`peek ${key.split(":").slice(0, 2).join(":")}`);
+    return h.codesSpent ? { allowed: false, remaining: 0, retryAfterMs: 600_000 } : { allowed: true, remaining: 10, retryAfterMs: 0 };
+  }),
   hitRateLimit: vi.fn(async (key: string) => {
     h.calls.push(`hit ${key.split(":").slice(0, 2).join(":")}`);
+    h.buckets.push(key);
     return h.limited ? { allowed: false, retryAfterMs: 125_000, key } : { allowed: true, retryAfterMs: 0, key };
   }),
   releaseRateLimit: vi.fn(async () => undefined),
@@ -174,6 +188,8 @@ beforeEach(() => {
   ];
   h.findError = null;
   h.limited = false;
+  h.buckets.length = 0;
+  h.codesSpent = false;
   h.enrolled.clear();
   h.challenges.length = 0;
   h.totpKey = Buffer.alloc(32, 13).toString("base64");
@@ -297,6 +313,17 @@ describe("POST /api/auth/login — credentials", () => {
     );
   });
 
+  it("charges the strict limit per account AND address, and only wide buckets per account and per address", async () => {
+    // One person guessing at a classmate's roll number fills their own
+    // source bucket, not the classmate's: the per-account and per-address
+    // limits are far wider than the per-source one.
+    await POST(post(form({ identifier: "2116231001001", password: "wrong" })));
+    expect(h.buckets).toEqual(["login:src:2116231001001:ip-hash", "login:acct:2116231001001", "login:ip:ip-hash"]);
+    const { LOGIN_RATE_LIMITS } = await import("@/lib/rate-limit");
+    expect(LOGIN_RATE_LIMITS.source.limit).toBeLessThan(LOGIN_RATE_LIMITS.account.limit);
+    expect(LOGIN_RATE_LIMITS.account.limit).toBeLessThan(LOGIN_RATE_LIMITS.ip.limit);
+  });
+
   it("rate limited: refused before Argon2id, with the wait in whole minutes", async () => {
     h.limited = true;
     const response = await POST(post(form({ identifier: "2116231001001", password: "right password" })));
@@ -353,6 +380,20 @@ describe("POST /api/auth/login — success", () => {
     expect(h.audits.map((a) => a.action)).toEqual(["auth.second_factor_required"]);
   });
 
+  it("an enrolled admin whose code budget is spent gets no new challenge, even with the right password", async () => {
+    // Each challenge allows five codes, and a correct password opens a new
+    // one. Without a per-account count across challenges, a known password
+    // would buy unlimited code guesses five at a time.
+    h.enrolled.add("RECADMIN01");
+    h.codesSpent = true;
+    const response = await POST(post(form({ identifier: "RECADMIN01", password: "right password" })));
+    expect(response.headers.get("location")).toBe("/login?error=rate-limited&retry=10");
+    expect(h.calls).toContain("peek 2fa:acct");
+    expect(h.challenges).toEqual([]);
+    expect(h.calls).not.toContain("secondFactorChallenge.create");
+    expect(h.calls).not.toContain("session.create");
+  });
+
   it("with no encryption key on the deployment, an enrolled admin signs in on the password alone", async () => {
     // Not a loophole: a credential the server cannot READ cannot be
     // checked, and refusing the sign-in would lock out every admin the
@@ -372,6 +413,51 @@ describe("POST /api/auth/login — success", () => {
       post(form({ identifier: "RECADMIN01", password: "right password", next: "https://evil.example/", redirect: "//evil.example" })),
     );
     expect(response.headers.get("location")).toBe("/admin");
+  });
+});
+
+/**
+ * Safe Exam Browser opens a kiosk paper at its readiness page with no
+ * cookies, so a candidate meets the sign-in page first. The form posts the
+ * readiness page back as `next`, and only that exact shape is honoured
+ * (lib/auth/return-path.ts): anything else is the role's home, as before.
+ */
+describe("POST /api/auth/login — back to the paper after signing in", () => {
+  const READINESS = "/assessments/cse-2027-midsem/readiness";
+
+  it("a student signing in from a paper's readiness page goes back to it", async () => {
+    const response = await POST(post(form({ identifier: "2116231001001", password: "right password", next: READINESS })));
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(READINESS);
+    expect(h.calls).toContain("session.create");
+  });
+
+  it("a mistyped password keeps the way back for the next try", async () => {
+    const response = await POST(post(form({ identifier: "2116231001001", password: "wrong", next: READINESS })));
+    expect(response.headers.get("location")).toBe(`/login?error=credentials&next=${encodeURIComponent(READINESS)}`);
+  });
+
+  it("a second factor still comes first", async () => {
+    h.enrolled.add("RECADMIN01");
+    const response = await POST(post(form({ identifier: "RECADMIN01", password: "right password", next: READINESS })));
+    expect(response.headers.get("location")).toBe("/second-factor");
+    expect(h.calls).not.toContain("session.create");
+  });
+
+  it.each([
+    "https://evil.example/assessments/x/readiness",
+    "//evil.example/assessments/x/readiness",
+    "/\\evil.example/assessments/x/readiness",
+    "/assessments/x/readiness?then=https://evil.example",
+    "/assessments/x/readiness/../../admin",
+    "/assessments/X/readiness",
+    "/assessments/x/attempt",
+    "/dashboard",
+    "/assessments/%2F%2Fevil.example/readiness",
+    "javascript:alert(1)",
+  ])("anything but a readiness path is ignored: %s", async (next) => {
+    const response = await POST(post(form({ identifier: "2116231001001", password: "right password", next })));
+    expect(response.headers.get("location")).toBe("/dashboard");
   });
 });
 

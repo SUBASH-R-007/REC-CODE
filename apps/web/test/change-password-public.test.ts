@@ -62,7 +62,7 @@ vi.mock("@/lib/auth/password", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/rate-limit", () => ({
-  LOGIN_RATE_LIMITS: { account: { limit: 10, windowMs: 1 }, ip: { limit: 100, windowMs: 1 } },
+  LOGIN_RATE_LIMITS: { source: { limit: 5, windowMs: 1 }, account: { limit: 10, windowMs: 1 }, ip: { limit: 100, windowMs: 1 } },
   hitRateLimit: async (name: string) => {
     h.buckets.push(name);
     return { allowed: !h.limited, name, remaining: 1, retryAfterMs: 60_000 };
@@ -132,7 +132,7 @@ describe("changing a password from the sign-in page", () => {
 
   it("spends the SAME rate-limit buckets as sign-in", async () => {
     await post(good);
-    expect(h.buckets).toEqual(["login:acct:stu_1", "login:ip:iphash"]);
+    expect(h.buckets).toEqual(["login:src:stu_1:iphash", "login:acct:stu_1", "login:ip:iphash"]);
   });
 
   it("refuses once the sign-in budget is spent, changing nothing", async () => {

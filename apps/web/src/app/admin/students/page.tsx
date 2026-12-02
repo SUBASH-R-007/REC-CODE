@@ -28,8 +28,7 @@ export default async function AdminStudentsPage({ searchParams }: { searchParams
         title="Students"
         description={
           <>
-            Scope: {describeScope(scope)}. Names, roll numbers and cohorts are managed in REC Learning and arrive by roster
-            import.
+            Scope: {describeScope(scope)}. Student details come from the roster import.
           </>
         }
         actions={

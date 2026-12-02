@@ -166,6 +166,9 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       // is a constant, and tests/repo/ai-helper-posture.test.ts holds it to
       // that.
       "super-ai#testAiModel",
+      // Which sections (tabs) students can see. SENSITIVE-audited with the
+      // hidden list before and after.
+      "super-student-tabs#setStudentTabs",
     ],
     pages: [
       "app/super/settings/policy/page.tsx",
@@ -173,6 +176,7 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       "app/super/settings/branding/page.tsx",
       "app/super/settings/inactivity/page.tsx",
       "app/super/settings/ai/page.tsx",
+      "app/super/settings/tabs/page.tsx",
     ],
   },
   {
@@ -551,6 +555,9 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-assessments#createAssessment",
       "admin-assessments#addAssessmentProblem",
       "admin-assessments#removeAssessmentProblem",
+      // Question pools: adding a problem at a taken number pools it
+      // (addAssessmentProblem); this takes one out of a pool again.
+      "admin-assessments#removeAssessmentProblemAlternative",
       // Phase 12r: the multiple-choice half of a paper, same authority.
       "admin-assessments#addAssessmentMcq",
       "admin-assessments#removeAssessmentMcq",
@@ -719,7 +726,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
   },
   {
     key: "problems.publish",
-    label: "Publish an approved revision",
+    label: "Publish an approved revision, or a new problem's first revision without review",
     roles: STAFF,
     actions: ["admin-problems#publishProblemVersion"],
   },
@@ -728,7 +735,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
     label: "Bulk-import problem packages and validate the imported drafts",
     roles: STAFF,
     actions: ["admin-problems#validateImportedDrafts"],
-    routes: ["app/api/admin/problems/import/route.ts#POST"],
+    routes: ["app/api/admin/problems/import/route.ts#POST", "app/api/admin/problems/import/sample/route.ts#GET"],
     pages: ["app/admin/problems/import/page.tsx", "app/admin/problems/import/[importId]/page.tsx"],
   },
   {

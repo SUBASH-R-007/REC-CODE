@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { sittingViewFor } from "@/server/queries/aptitude-sitting";
 import { MockSitting } from "@/components/aptitude/mock-sitting";
 
@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: "Mock in progress" };
  * there is nothing here for somebody whose paper is scored.
  */
 export default async function MockAttemptPage({ params }: { params: Promise<{ attemptId: string }> }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("aptitude");
   const { attemptId } = await params;
   const view = await sittingViewFor(attemptId, user.id, new Date());
   if (!view) notFound();
@@ -38,11 +38,6 @@ export default async function MockAttemptPage({ params }: { params: Promise<{ at
       <div className="md:hidden">
         <div className="space-y-3 rounded-xl border border-border p-5">
           <h1 className="font-display text-xl font-bold tracking-tight">This needs a bigger screen</h1>
-          <p className="text-sm text-text-secondary">
-            A timed mock has several sections, a question palette and a clock that all have to be visible at once. On a
-            phone one of them is always hidden, and in a timed paper that costs you marks — so we do not pretend
-            otherwise.
-          </p>
           <p className="text-sm text-text-secondary">
             Your sitting is safe and its clock is running. Open this page on a laptop or a tablet held wide to carry
             on.

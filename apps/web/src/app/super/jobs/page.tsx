@@ -122,7 +122,7 @@ export default async function SuperJobsPage() {
       <Card>
         <CardHeader
           title="What the inactivity sweep last found"
-          subtitle="The figures the enforcement switch is decided from. Read a few nights of it before letting the job act."
+          subtitle="What the job would do. Read a few nights before turning enforcement on."
         />
         <CardBody>
           <SweepReport

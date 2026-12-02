@@ -1,6 +1,7 @@
 import type { Role, User } from "@recx/db";
 import { cohortKeyFor } from "@recx/shared";
 import { db } from "@/lib/db";
+import { hiddenPrefixesFor } from "@/lib/student-tabs";
 import { NotificationsBell } from "@/components/shell/notifications-bell";
 import { PaletteLauncher } from "@/components/shell/palette-launcher";
 import { MobileNav, SidebarFooterNav, SidebarNav } from "@/components/shell/sidebar-nav";
@@ -33,7 +34,11 @@ const ROLE_LABELS: Record<Role, string> = {
  * component reads only the viewer's own unread count.
  */
 export async function AppShell({ user, children }: { user: User; children: React.ReactNode }) {
-  const unread = await db.notification.count({ where: { userId: user.id, readAt: null } });
+  const [unread, hidden] = await Promise.all([
+    db.notification.count({ where: { userId: user.id, readAt: null } }),
+    // Sections a super-admin switched off for students (always none for staff).
+    hiddenPrefixesFor(user),
+  ]);
 
   return (
     <div className="group/shell app-backdrop min-h-dvh [--shell-top:3.5rem]">
@@ -45,7 +50,7 @@ export async function AppShell({ user, children }: { user: User; children: React
           <Wordmark href="/dashboard" />
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto px-3 pb-4 pt-2">
-          <SidebarNav />
+          <SidebarNav hidden={hidden} />
         </div>
         <div className="border-t border-border px-3 py-3">
           <SidebarFooterNav />
@@ -65,7 +70,7 @@ export async function AppShell({ user, children }: { user: User; children: React
           <Wordmark href="/dashboard" />
         </div>
         <div className="flex-1" />
-        <PaletteLauncher />
+        <PaletteLauncher hidden={hidden} />
         <NotificationsBell unread={unread} />
         {/* Room for the theme switch from 640 px; below that it lives in the account menu. */}
         <div className="hidden sm:block [&_button]:p-2">
@@ -105,7 +110,7 @@ export async function AppShell({ user, children }: { user: User; children: React
         {children}
       </main>
 
-      <MobileNav />
+      <MobileNav hidden={hidden} />
       {/*
         Field vitals, one page load in four (Phase 10d). Here rather than in
         the root layout on purpose: `app/(exam)` is its own route group with

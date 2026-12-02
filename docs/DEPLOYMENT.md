@@ -205,7 +205,8 @@ nightly backup timer. It is safe to run again.
 Edit **`/etc/recx/single-host.env`** (created from the example):
 
 * `RECX_PUBLIC_HOST`, `RECX_APP_URL`, `RECX_ACME_EMAIL` — the hostname;
-* `RECX_WEB_IMAGE=recx-web:<commit>` and add `RECX_TOOLS_IMAGE=recx-tools:<commit>`;
+* `RECX_WEB_IMAGE=recx-web:<commit>` and `RECX_TOOLS_IMAGE=recx-tools:<commit>`
+  (both images from the same commit);
 * the three public images are already pinned by digest — re-resolve them
   only when upgrading (the command is in the file).
 
@@ -232,7 +233,7 @@ Everything below is run from `/opt/recx`.
 C="docker compose -f deploy/compose.single-host.yml --env-file /etc/recx/single-host.env"
 
 sudo $C up -d postgres redis                      # 1. the database and the queue
-sudo deploy/single-host/recx-tools.sh migrate     # 2. 71 migrations
+sudo deploy/single-host/recx-tools.sh migrate     # 2. 73 migrations
 
 # 3. the first two super-admins (two-person approval needs two). The
 #    password goes in on standard input and must be changed at first sign-in.
@@ -314,6 +315,14 @@ done
 `--approve` records the operator as the approver; leave it off to have a
 second admin approve each in `/admin/problems` (the normal review rule).
 
+`--skip-validation` publishes **without** running the model solutions (no
+judge needed): the per-language limits fall back to the declared base limit
+× each language's fallback multiplier, and the revision is marked and
+audited as published without validation. Content errors, the approval and a
+retired problem still block. Use it only when the judge is not up yet; a
+validated revision is the one whose limits were measured. The same choice
+is in `/admin/problems` ("Approve / Publish without validation").
+
 **Rebuilding the judge** (a kernel update, a quarantined node, a toolchain
 change — judge hosts are rebuilt, never repaired):
 
@@ -366,6 +375,12 @@ does not switch archiving on.
 * **Staff roles:** `/super/roles` grants ADMIN, TA_MENTOR or
   PLACEMENT_OFFICER to existing accounts; an ADMIN sees students only through
   an AdminScope grant.
+* **Student sections:** every section is visible until a super-admin
+  switches some off at `/super/settings/tabs` (Problems, Aptitude,
+  Contests, Leaderboard, …); no setting needs writing at deploy time.
+  Switching Problems off also hides Contests, Sheets, Learn, Revision and
+  Bookmarks. Dashboard, Assessments and Profile cannot be switched off.
+  Staff always see everything.
 * **Aptitude bank:** `docs/RUNBOOK.md` §2.23 (the CSVs under
   `apps/web/content/aptitude/` through `/admin/aptitude/import`).
 * **The academic calendar:** the reference data writes 151 placeholder days
@@ -442,6 +457,11 @@ needs, with a `SHA256SUMS` over all of it:
 | `toolchains.tar.xz` | the judge's eleven toolchains, verified in isolate |
 | `recx-<commit>.tar.gz` | the source at that commit (`git archive`) — includes this guide and `deploy/` |
 | `IMAGES.txt` | image IDs and the public-image digests the env file pins |
+
+A bundle is for one commit. Rebuild it (both images, the source archive and
+`SHA256SUMS`) for every release that changes anything outside `deploy/` and
+`docs/`: the tools image is where `migrate` reads the migrations from, so an
+older one cannot apply a release's new migrations.
 
 ---
 

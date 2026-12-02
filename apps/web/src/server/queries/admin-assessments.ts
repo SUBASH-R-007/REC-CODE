@@ -226,6 +226,11 @@ export interface AssessmentDetail extends Omit<AssessmentRow, "sitting"> {
      * 13c). Empty -- the usual case -- means all of them.
      */
     allowedLanguages: string[];
+    /**
+     * Question pools: the other problems this question may be drawn from,
+     * in the order they were added. Empty for an ordinary question.
+     */
+    alternatives: Array<{ id: string; slug: string; displayCode: string; title: string; revision: number }>;
   }>;
   /**
    * The multiple-choice half (Phase 12r). `correctIndex` is here and not
@@ -293,6 +298,15 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
           allowedLanguages: true,
           problemVersion: {
             select: { revision: true, title: true, problem: { select: { slug: true, displayCode: true } } },
+          },
+          alternatives: {
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              problemVersion: {
+                select: { revision: true, title: true, problem: { select: { slug: true, displayCode: true } } },
+              },
+            },
           },
         },
       },
@@ -382,6 +396,13 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
       title: p.problemVersion.title,
       revision: p.problemVersion.revision,
       allowedLanguages: normalisePaperLanguages(p.allowedLanguages),
+      alternatives: p.alternatives.map((a) => ({
+        id: a.id,
+        slug: a.problemVersion.problem.slug,
+        displayCode: a.problemVersion.problem.displayCode,
+        title: a.problemVersion.title,
+        revision: a.problemVersion.revision,
+      })),
     })),
     mcqs: row.mcqs.map((m) => ({
       id: m.id,

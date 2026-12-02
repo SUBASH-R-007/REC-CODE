@@ -81,13 +81,13 @@ export default async function AssessmentResultsPage({ params }: { params: Promis
       {isEmptyScope(scope) ? (
         <EmptyState
           title="You have no student scope"
-          description="An administrator needs an active scope grant to see candidates. Ask a super-admin for one — this page is empty because of your access, not because nobody sat the paper."
+          description="Ask a super-admin to grant you a department or batch to see candidates here."
         />
       ) : results.rows.length === 0 ? (
         <>
           <EmptyState
             title="Nobody has sat this paper yet"
-            description="Results appear here as candidates hand in. A sitting still in progress is listed without a mark, because an unfinished paper has no result."
+            description="Results appear here as candidates hand in."
           />
           {/* Phase 13h.2: who it was set for is worth saying even when
               nobody has sat it — "nobody came" and "nobody was invited"
@@ -119,10 +119,9 @@ export default async function AssessmentResultsPage({ params }: { params: Promis
           {results.needsAttention > 0 ? (
             <p className="rounded-lg border border-danger/40 bg-danger-subtle p-3 text-sm">
               <strong>{results.needsAttention}</strong>{" "}
-              {results.needsAttention === 1 ? "answer needs" : "answers need"} a person: the judge failed on it, or the
-              answer recorded was not one of the options shown. Neither is the candidate&apos;s fault and neither is
-              scored as wrong — rejudge from <Link className="underline" href="/admin/judge">the judge page</Link>, or
-              correct the paper.
+              {results.needsAttention === 1 ? "answer needs" : "answers need"} a person (judge failure or an unknown
+              option); not scored as wrong. Rejudge from <Link className="underline" href="/admin/judge">the judge
+              page</Link>, or correct the paper.
             </p>
           ) : null}
 
@@ -345,12 +344,9 @@ export default async function AssessmentResultsPage({ params }: { params: Promis
                 </table>
               </div>
               <p className="mt-3 text-xs text-muted">
-                <strong>Awarded to all</strong> gives every candidate the question's marks whatever they answered;
-                <strong> withdrawn</strong> takes the question out of the total as well, so the paper is worth less and
-                the percentages stay honest. Both are recorded with your reason, and both move marks that may already
-                have been released. <strong>Blank</strong> is a question nobody answered — which on a timed paper usually means they never
-                reached it. <strong>Open</strong> is still being judged, or the judge failed on it; neither is counted
-                as a wrong answer.
+                <strong>Awarded to all</strong> gives everyone the marks; <strong>withdrawn</strong> removes the question
+                from the total. Both are recorded and can move released marks. <strong>Blank</strong> means unanswered;{" "}
+                <strong>Open</strong> means still judging or judge failed, not wrong.
               </p>
             </CardBody>
           </Card>
@@ -393,9 +389,7 @@ function Attendance({ attendance }: { attendance: AssessmentAttendance | null })
       <CardBody>
         {expected === 0 ? (
           <p className="text-sm text-text-secondary">
-            Nobody in your scope matches this paper&apos;s audience. Either it was set for a cohort you do not cover,
-            or its batch, department and section do not describe anybody — worth checking on the paper itself before
-            it opens.
+            Nobody in your scope matches this paper&apos;s audience. Check its batch, department and section.
           </p>
         ) : missing === 0 ? (
           <p className="text-sm text-text-secondary">
@@ -430,13 +424,11 @@ function Attendance({ attendance }: { attendance: AssessmentAttendance | null })
             </div>
             {truncated ? (
               <p className="mt-3 text-xs text-muted">
-                The first {ABSENT_ROW_LIMIT} are listed, in roll-number order. A paper this size is usually missing a
-                whole cohort rather than individuals — the counts above are the ones to read.
+                The first {ABSENT_ROW_LIMIT} are listed, in roll-number order.
               </p>
             ) : null}
             <p className="mt-3 text-xs text-muted">
-              An absence is not a finding. Accommodations, a withdrawal, a clash, a hall that never opened and an
-              illness all look identical here.
+              An absence is not a finding; the reason is not recorded here.
             </p>
           </>
         )}

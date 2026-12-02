@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { EmptyState } from "@recx/design";
 import { Calculator } from "lucide-react";
 import { APTITUDE_AREA_LABEL, APTITUDE_TOPIC_AREA, APTITUDE_TOPIC_LABEL, topicFromSlug } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { nextPracticeQuestion, practiceCountFor, topicProgressFor } from "@/server/queries/aptitude";
 import { PracticeQuestionCard } from "@/components/aptitude/practice-question";
 
@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: "Aptitude practice" };
  * leaked internal name.
  */
 export default async function AptitudeTopicPage({ params }: { params: Promise<{ topic: string }> }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("aptitude");
   const { topic: slug } = await params;
   const topic = topicFromSlug(slug);
   if (!topic) notFound();
@@ -60,7 +60,7 @@ export default async function AptitudeTopicPage({ params }: { params: Promise<{ 
         <EmptyState
           icon={<Calculator aria-hidden="true" />}
           title="Nothing here yet"
-          description="No questions have been published for this topic. Nothing you did caused this — try another topic while the bank is written."
+          description="No questions for this topic yet. Try another topic."
         />
       ) : (
         <PracticeQuestionCard

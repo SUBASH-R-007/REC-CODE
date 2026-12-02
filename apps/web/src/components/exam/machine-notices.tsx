@@ -32,7 +32,7 @@ export function MachineNotices({ skew, power }: { readonly skew: ClockSkew; read
       : skew.kind === "drifting"
         ? {
             tone: "border-warning/40 bg-warning-subtle",
-            text: `This machine's clock is ${describeSkew(skew.offsetMs)}. That still works, but it is close enough to the limit that a long paper could fail partway through. Setting the time automatically now costs nothing.`,
+            text: `This machine's clock is ${describeSkew(skew.offsetMs)}. That still works, but a long paper could fail partway through. Set the time automatically now.`,
           }
         : null;
 

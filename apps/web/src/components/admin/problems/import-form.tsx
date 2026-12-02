@@ -53,7 +53,7 @@ export function ImportForm({ maxMb }: { maxMb: number }) {
         }
       }}
     >
-      <Field label="Archive (.zip)" htmlFor={`${id}-file`} hint={`Package format 1 (docs/AUTHORING.md). Up to ${maxMb} MB and 500 problems.`}>
+      <Field label="Archive (.zip)" htmlFor={`${id}-file`} hint={`Up to ${maxMb} MB and 500 problems.`}>
         <Input
           id={`${id}-file`}
           type="file"

@@ -1,14 +1,17 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { headers } from "next/headers";
-import type { AssessmentAttempt } from "@recx/db";
+import type { AssessmentAttempt, Prisma } from "@recx/db";
 import {
   acceptsWork,
   computeExpiresAt,
+  drawPaper,
+  drawnVersions,
   isFinished,
   matchesAnyCidr,
   requiresDeviceAssertion,
   paperQuestionCount,
+  parseAttemptLayout,
   questionLanguages,
   resolveLayout,
   type AccommodationKind,
@@ -81,7 +84,7 @@ export type StartRefusal =
 export const START_REFUSAL_MESSAGES: Readonly<Record<StartRefusal, string>> = Object.freeze({
   not_found: "That assessment does not exist.",
   needs_consent:
-    "Read what is recorded during this assessment and agree to it before starting. The points are on this page, above the checks.",
+    "Read what is recorded during this assessment and tick the box to agree before starting.",
   not_open: "This assessment is not open right now. Check the window with your department.",
   not_your_audience: "This assessment is not set for your batch, department or section.",
   no_attempts_left: "You have used all your attempts at this assessment.",
@@ -283,6 +286,16 @@ export async function startOrResumeAttempt(args: {
           // it, so an author moving it mid-sitting cannot change the rule
           // the candidate was given.
           problemVersion: { select: { ioMode: true, maxEditedLines: true } },
+          /**
+           * Question pools: the other problems this question may be drawn
+           * from. Each candidate is given one, and the kind and edit budget
+           * frozen into their layout are THAT problem's, not the
+           * question's first.
+           */
+          alternatives: {
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: { problemVersionId: true, problemVersion: { select: { ioMode: true, maxEditedLines: true } } },
+          },
         },
       },
       /**
@@ -523,109 +536,186 @@ export async function startOrResumeAttempt(args: {
    * meaning exactly what it meant before: the paper's default.
    */
   const accepted = await acceptedLanguagesFor(assessment.allowedLanguages);
-  const layout = resolveLayout({
-    /**
-     * Each question's narrowing is resolved against the paper's set HERE,
-     * so the layout stores what the candidate may actually use rather
-     * than a pair of lists that a later reader has to intersect again
-     * (Phase 13c). A question that narrows to nothing the paper accepts
-     * keeps the paper's set, which `questionLanguages` decides.
-     */
-    questions: assessment.problems.map((problem) => ({
-      ...problem,
+  /**
+   * What each problem a question may be drawn from is, by version id, so a
+   * drawn alternative is laid out as itself: an output-only alternative in
+   * a pool of programs is an answer box for the candidate who draws it.
+   */
+  const versionFacts = new Map(
+    assessment.problems.flatMap((problem) => [
+      [problem.problemVersionId, problem.problemVersion] as const,
+      ...problem.alternatives.map((alternative) => [alternative.problemVersionId, alternative.problemVersion] as const),
+    ]),
+  );
+  /**
+   * The paper, with each pooled question's drawn version in place of its
+   * first (question pools). `drawn` null -- a paper without pools, which is
+   * nearly every paper -- lays it out exactly as it was laid out before.
+   */
+  const layoutWith = (drawn: ReadonlyMap<string, string> | null): AttemptLayout =>
+    resolveLayout({
       /**
-       * Phase 16f. An output-only question has no language to choose: the
-       * submission IS the answer. Its narrowing is therefore ignored —
-       * there is nothing for it to narrow — and the kind is what the
-       * surfaces read.
+       * Each question's narrowing is resolved against the paper's set HERE,
+       * so the layout stores what the candidate may actually use rather
+       * than a pair of lists that a later reader has to intersect again
+       * (Phase 13c). A question that narrows to nothing the paper accepts
+       * keeps the paper's set, which `questionLanguages` decides.
        */
-      /**
-       * Phase 16o. A SQL question is answered in one language that is not a
-       * toolchain, so like an output-only question its narrowing is
-       * ignored — there is nothing for it to narrow — and the KIND is what
-       * the surfaces read. Frozen here with everything else: a problem
-       * republished mid-sitting must not turn a query editor into a C++
-       * one under somebody part way through.
-       */
-      kind:
-        problem.problemVersion.ioMode === "OUTPUT_ONLY"
-          ? ("ANSWER" as const)
-          : problem.problemVersion.ioMode === "SQL"
-            ? ("SQL" as const)
-            : ("CODE" as const),
-      editBudget: problem.problemVersion.maxEditedLines ?? undefined,
-      languages:
-        problem.problemVersion.ioMode === "OUTPUT_ONLY" ||
-        problem.problemVersion.ioMode === "SQL" ||
-        problem.allowedLanguages.length === 0
-          ? undefined
-          : questionLanguages({ question: problem.allowedLanguages, paper: accepted }),
-    })),
-    seed,
-    // Frozen with the paper (Phase 12r.4), so enabling a toolchain while
-    // somebody is sitting cannot move their paper to it.
-    language: accepted[0],
-    // And the whole set with it (Phase 13a), so narrowing the paper's list
-    // mid-sitting cannot strand a candidate in a language the server has
-    // stopped accepting -- with their answer already written in it.
-    languages: accepted,
-    mcqs: assessment.mcqs.map((mcq) => ({
-      id: mcq.id,
-      position: mcq.position,
-      points: mcq.points,
-      optionCount: mcq.options.length,
-    })),
-  });
-
-  const row = await db.assessmentAttempt.create({
-    data: {
-      assessmentId: assessment.id,
-      userId: args.userId,
-      attemptNumber,
-      status: "IN_PROGRESS",
+      questions: assessment.problems.map((question) => {
+        const problemVersionId = drawn?.get(question.id) ?? question.problemVersionId;
+        const problem = {
+          ...question,
+          problemVersionId,
+          problemVersion: versionFacts.get(problemVersionId) ?? question.problemVersion,
+        };
+        return {
+          ...problem,
+          /**
+           * Phase 16f. An output-only question has no language to choose: the
+           * submission IS the answer. Its narrowing is therefore ignored —
+           * there is nothing for it to narrow — and the kind is what the
+           * surfaces read.
+           */
+          /**
+           * Phase 16o. A SQL question is answered in one language that is not a
+           * toolchain, so like an output-only question its narrowing is
+           * ignored — there is nothing for it to narrow — and the KIND is what
+           * the surfaces read. Frozen here with everything else: a problem
+           * republished mid-sitting must not turn a query editor into a C++
+           * one under somebody part way through.
+           */
+          kind:
+            problem.problemVersion.ioMode === "OUTPUT_ONLY"
+              ? ("ANSWER" as const)
+              : problem.problemVersion.ioMode === "SQL"
+                ? ("SQL" as const)
+                : ("CODE" as const),
+          editBudget: problem.problemVersion.maxEditedLines ?? undefined,
+          languages:
+            problem.problemVersion.ioMode === "OUTPUT_ONLY" ||
+            problem.problemVersion.ioMode === "SQL" ||
+            problem.allowedLanguages.length === 0
+              ? undefined
+              : questionLanguages({ question: problem.allowedLanguages, paper: accepted }),
+        };
+      }),
       seed,
-      startedAt: now,
-      expiresAt: expiry.expiresAt,
-      layout: layout as never,
-      tokenHash: token.tokenHash,
-      proctorMode: assessment.proctorMode,
-      accommodationFlags: accommodation?.kinds ?? [],
-      ipHashFirst: ipHash,
-      ipHashLast: ipHash,
-      uaHash: userAgent ? hashUserAgent(userAgent) : null,
-      lockSessionId: args.sessionId,
-      // Which machine sat this exam, answerable from the row long after the
-      // assertion cookie is gone.
-      deviceRegistrationId: device?.deviceId ?? null,
-      seatLabel: args.seatLabel ?? null,
-      /**
-       * The sitting this paper is being sat in (Phase 14h). Null for every
-       * mode but `KIOSK_RECX`, which the database also insists on:
-       * `AssessmentAttempt_browser_sitting_needs_kiosk_recx`.
-       */
-      examBrowserSittingId,
-      /**
-       * The hall this sitting belongs to — and the whole reason the
-       * allowlist works at all (Phase 12s).
-       *
-       * `checkContainment` checks the CIDR allowlist only when
-       * `attempt.examSessionId !== null`, because an unseated candidate has
-       * no hall to be inside. Nothing in the application EVER wrote this
-       * column, so every attempt row carried null and that branch never ran
-       * once: docs/PROCTORING.md §4 listed the allowlist among the controls
-       * that "actually enforce" and promised it was "re-verified on every
-       * heartbeat", and it was being re-verified against nothing. The
-       * invigilator's own roster reads `where: { examSessionId }` too, so
-       * every hall page showed an empty room.
-       *
-       * It is not in the write-once tuple `recx_refuse_attempt_change()`
-       * freezes, deliberately: the hall is a fact about where a sitting is
-       * taking place, which an invigilator may establish after a candidate
-       * has begun.
-       */
-      examSessionId: hall?.id ?? null,
-    },
-  });
+      // Frozen with the paper (Phase 12r.4), so enabling a toolchain while
+      // somebody is sitting cannot move their paper to it.
+      language: accepted[0],
+      // And the whole set with it (Phase 13a), so narrowing the paper's list
+      // mid-sitting cannot strand a candidate in a language the server has
+      // stopped accepting -- with their answer already written in it.
+      languages: accepted,
+      mcqs: assessment.mcqs.map((mcq) => ({
+        id: mcq.id,
+        position: mcq.position,
+        points: mcq.points,
+        optionCount: mcq.options.length,
+      })),
+    });
+
+  const data = {
+    assessmentId: assessment.id,
+    userId: args.userId,
+    attemptNumber,
+    status: "IN_PROGRESS" as const,
+    seed,
+    startedAt: now,
+    expiresAt: expiry.expiresAt,
+    tokenHash: token.tokenHash,
+    proctorMode: assessment.proctorMode,
+    accommodationFlags: accommodation?.kinds ?? [],
+    ipHashFirst: ipHash,
+    ipHashLast: ipHash,
+    uaHash: userAgent ? hashUserAgent(userAgent) : null,
+    lockSessionId: args.sessionId,
+    // Which machine sat this exam, answerable from the row long after the
+    // assertion cookie is gone.
+    deviceRegistrationId: device?.deviceId ?? null,
+    seatLabel: args.seatLabel ?? null,
+    /**
+     * The sitting this paper is being sat in (Phase 14h). Null for every
+     * mode but `KIOSK_RECX`, which the database also insists on:
+     * `AssessmentAttempt_browser_sitting_needs_kiosk_recx`.
+     */
+    examBrowserSittingId,
+    /**
+     * The hall this sitting belongs to — and the whole reason the
+     * allowlist works at all (Phase 12s).
+     *
+     * `checkContainment` checks the CIDR allowlist only when
+     * `attempt.examSessionId !== null`, because an unseated candidate has
+     * no hall to be inside. Nothing in the application EVER wrote this
+     * column, so every attempt row carried null and that branch never ran
+     * once: docs/PROCTORING.md §4 listed the allowlist among the controls
+     * that "actually enforce" and promised it was "re-verified on every
+     * heartbeat", and it was being re-verified against nothing. The
+     * invigilator's own roster reads `where: { examSessionId }` too, so
+     * every hall page showed an empty room.
+     *
+     * It is not in the write-once tuple `recx_refuse_attempt_change()`
+     * freezes, deliberately: the hall is a fact about where a sitting is
+     * taking place, which an invigilator may establish after a candidate
+     * has begun.
+     */
+    examSessionId: hall?.id ?? null,
+  } satisfies Omit<Prisma.AssessmentAttemptUncheckedCreateInput, "layout">;
+
+  const pooled = assessment.problems.some((problem) => problem.alternatives.length > 0);
+  const { row, layout } = pooled
+    ? await db.$transaction(async (tx) => {
+        /**
+         * Question pools: never the problem the candidate before you got.
+         *
+         * "Before you" is the last sitting of this paper to START in the
+         * same hall -- in a lab, the person who logged in just ahead of
+         * you, usually at the next machine. Under a lock per paper, so two
+         * candidates starting in the same instant are drawn one after the
+         * other rather than both against the same predecessor (which would
+         * let them draw the same problem as each other).
+         *
+         * `createdAt` is set from the DATABASE clock once the lock is held,
+         * which is what makes "the last to start" one well-defined row:
+         * `now` above was read before the wait, by whichever web process
+         * served the request.
+         */
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"assessment-pool:" + assessment.id}))`;
+        const [clock] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at`;
+        const before = await tx.assessmentAttempt.findFirst({
+          where: { assessmentId: assessment.id, examSessionId: hall?.id ?? null },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { layout: true },
+        });
+        let previous: Map<string, string> | null = null;
+        if (before) {
+          try {
+            previous = drawnVersions(parseAttemptLayout(before.layout).questions);
+          } catch {
+            // A predecessor whose paper will not parse cannot be avoided;
+            // this candidate still gets a fair random draw.
+            previous = null;
+          }
+        }
+        const drawn = drawPaper({
+          questions: assessment.problems.map((problem) => ({
+            id: problem.id,
+            position: problem.position,
+            pool: [problem.problemVersionId, ...problem.alternatives.map((alternative) => alternative.problemVersionId)],
+          })),
+          previous,
+          seed,
+        });
+        const laid = layoutWith(drawn);
+        const created = await tx.assessmentAttempt.create({
+          data: { ...data, layout: laid as never, ...(clock ? { createdAt: clock.at } : {}) },
+        });
+        return { row: created, layout: laid };
+      })
+    : await (async () => {
+        const laid = layoutWith(null);
+        return { row: await db.assessmentAttempt.create({ data: { ...data, layout: laid as never } }), layout: laid };
+      })();
 
   await setAttemptCookie(row.id, token.token, expiry.grantedSec);
   // A loan is spent only now, after the sitting exists: a candidate who

@@ -83,7 +83,7 @@ export function AnswerForm({
       <Field
         label="Your answer"
         htmlFor="written-answer"
-        hint="Markdown. Headings and lists help the person reading it; diagrams in words are fine."
+        hint="Markdown. Headings and lists help."
       >
         <Textarea
           id="written-answer"

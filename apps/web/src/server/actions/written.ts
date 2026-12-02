@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireActionUser, requireMentorAction } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { runAction, type ActionResult } from "@/lib/errors";
 import {
   createPromptAs,
@@ -93,6 +94,7 @@ export async function handBackWrittenAnswer(input: HandBackInput): Promise<Actio
 export async function saveWrittenDraft(input: SaveDraftInput): Promise<ActionResult<AnswerId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "written");
     return saveDraftAs(user.id, input);
   }, "saveWrittenDraft");
 }
@@ -100,6 +102,7 @@ export async function saveWrittenDraft(input: SaveDraftInput): Promise<ActionRes
 export async function submitWrittenAnswer(input: SubmitAnswerInput): Promise<ActionResult<AnswerId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "written");
     const answer = await submitAnswerAs(user.id, input);
     revalidatePath(STUDENT);
     revalidatePath(MENTOR);

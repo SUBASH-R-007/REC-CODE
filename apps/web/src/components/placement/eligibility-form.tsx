@@ -98,8 +98,7 @@ export function EligibilityForm({ driveId }: { driveId: string }) {
         {pending ? "Recording…" : "Record this decision"}
       </Button>
       <p className="text-xs text-muted">
-        A decision is recorded once and never edited. If it changes later, that is a new decision with its own
-        reason — so the record of what was decided, and why, survives the change.
+        Decisions are never edited; a later change is recorded as a new decision.
       </p>
     </div>
   );

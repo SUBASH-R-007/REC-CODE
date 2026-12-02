@@ -34,7 +34,7 @@ const SIGNAL_LABEL: Record<ActivitySignal, string> = {
 };
 
 const SIGNAL_UNAVAILABLE: Partial<Record<ActivitySignal, string>> = {
-  login: "No effect: there is no login column to read, and a policy counting logins teaches a daily one-minute login.",
+  login: "No effect: sign-ins are not counted.",
   lesson: "No effect: lessons live in the LMS, which REC Code does not read.",
 };
 
@@ -298,16 +298,13 @@ export function InactivityPolicyForm({ seed }: { seed?: InactivityPolicyShape })
       </div>
 
       <p className="text-xs text-muted">
-        Saving never changes a version that already exists — every version is kept, because the decisions taken under it
-        cite it by number. Anything saved here is <strong>report-only</strong>: once it is live the nightly job works out
-        what it says about every student and writes none of it down, until enforcement is turned on with its own switch
-        below. Automatic disabling is off in anything saved here too, and has a switch of its own.
+        Saving writes a new version. It starts <strong>report-only</strong>, with automatic disabling off; each has its
+        own switch below.
       </p>
 
       <noscript>
         <p className="rounded-md border border-border p-3 text-sm">
-          This form needs JavaScript. The thresholds can also be written straight to the database, but doing it that way
-          writes no audit row and the version it creates would cite no author — so please use this page.
+          This form needs JavaScript. Please enable it to save a policy.
         </p>
       </noscript>
     </form>
