@@ -2,12 +2,22 @@
 
 import { useId, useState } from "react";
 import { Button, Field, Textarea } from "@recx/design";
-import { approveVersion, returnToDraft, revokeVersionApproval, submitForReview, withdrawFromReview } from "@/server/actions/admin-problems";
+import {
+  approveVersion,
+  publishProblemVersion,
+  returnToDraft,
+  revokeVersionApproval,
+  submitForReview,
+  withdrawFromReview,
+} from "@/server/actions/admin-problems";
 import { useActionRunner } from "./use-action";
 
 /**
  * Review actions for one revision, by stage:
- *   DRAFT      Submit for review (with the originality attestation)
+ *   DRAFT      Submit for review (with the originality attestation); for a
+ *              problem that has never been published, also "Publish now"
+ *              (the same attestation, no second admin, and no validation
+ *              while it is incomplete; recorded and audited)
  *   IN_REVIEW  Approve, Return to author (with a comment), Withdraw to draft
  *   APPROVED   Revoke approval (with a reason), Withdraw to draft
  * The server enforces every rule again (approver ≠ creator, last editor and
@@ -21,6 +31,7 @@ export function ReviewPanel({
   editSeq,
   selfReview,
   validationComplete = true,
+  publishNow,
 }: {
   versionId: string;
   stage: "DRAFT" | "IN_REVIEW" | "APPROVED";
@@ -29,6 +40,8 @@ export function ReviewPanel({
   selfReview: boolean;
   /** Validation of the current content is publishable; when not, "Approve without validation" is offered. */
   validationComplete?: boolean;
+  /** A never-published problem's draft: offer "Publish now". blocked: the content has errors. */
+  publishNow?: { expectedProblemVersion: number; blocked: boolean };
 }) {
   const id = useId();
   const { run, pending, error } = useActionRunner();
@@ -69,9 +82,41 @@ export function ReviewPanel({
             {error}
           </p>
         )}
-        <Button type="submit" loading={pending} disabled={!attest}>
-          Submit for review
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant={publishNow ? "outline" : "primary"} loading={pending} disabled={!attest}>
+            Submit for review
+          </Button>
+          {publishNow && (
+            <Button
+              type="button"
+              disabled={!attest || pending || publishNow.blocked}
+              onClick={() =>
+                run(
+                  () =>
+                    publishProblemVersion({
+                      versionId,
+                      expectedProblemVersion: publishNow.expectedProblemVersion,
+                      skipReview: true,
+                      attestOriginal: true,
+                      ...(validationComplete ? {} : { skipValidation: true }),
+                    }),
+                  { success: (d) => `Revision ${d.revision} is now live.` },
+                )
+              }
+            >
+              Publish now
+            </Button>
+          )}
+        </div>
+        {publishNow && (
+          <p className="text-sm text-text-secondary">
+            {publishNow.blocked
+              ? "Fix the errors above to publish."
+              : validationComplete
+                ? "Publish now skips the second admin's review."
+                : "Publish now skips the second admin's review and validation. Time limits fall back to each language's base limit."}
+          </p>
+        )}
       </form>
     );
   }

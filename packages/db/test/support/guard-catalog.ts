@@ -881,7 +881,7 @@ export const DROPPED_GUARDS: ReadonlyArray<{
 ];
 
 /** The last migration whose CHECK constraints this list is complete for (later migrations add theirs here). */
-export const CHECK_CATALOG_THROUGH = "20261201130000_publish_without_validation";
+export const CHECK_CATALOG_THROUGH = "20261202100000_publish_without_review";
 
 /** Every hand-written CHECK constraint (Prisma generates none), by the migration that creates it. */
 export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; migration: string }> = [
@@ -1569,6 +1569,9 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["ProblemVersion_validation_skipped_when_frozen", "ProblemVersion"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261201130000_publish_without_validation" })),
+  // Publishing a new problem without a second admin's review: only a
+  // frozen (published) revision may say it was published that way.
+  { name: "ProblemVersion_review_skipped_when_frozen", table: "ProblemVersion", migration: "20261202100000_publish_without_review" },
 ];
 
 /**

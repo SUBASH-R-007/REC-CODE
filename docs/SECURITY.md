@@ -532,7 +532,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `problems.validate` | staff | - | - | yes | - | yes | 2 actions, 1 page |
 | `problems.review` | staff | - | - | yes | - | yes | 3 actions |
 | `problems.publish` | staff | - | - | yes | - | yes | 1 action |
-| `problems.import` | staff | - | - | yes | - | yes | 1 action, 1 route, 2 pages |
+| `problems.import` | staff | - | - | yes | - | yes | 1 action, 2 routes, 2 pages |
 | `problems.defects` | staff | - | - | yes | - | yes | 2 actions |
 | `placement.analytics` | placement | - | - | - | yes | yes | 4 pages |
 | `placement.drilldown` | placement | - | - | - | yes | yes | 1 page |

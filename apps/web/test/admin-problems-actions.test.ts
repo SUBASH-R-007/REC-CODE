@@ -276,6 +276,32 @@ describe("allowed paths", () => {
     expect(blocked.error).toBe("Publishing is blocked: first reason (+1 more — see the validation report)");
   });
 
+  it('"Publish now" (skipReview) needs the originality attestation and reaches the library only when asked for', async () => {
+    h.user.current = { id: "admin-2", role: "ADMIN" };
+    const unattested = (await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 0, skipReview: true })) as {
+      ok: false;
+      error: string;
+    };
+    expect(unattested.ok).toBe(false);
+    expect(unattested.error).toMatch(/originally authored/);
+    expect(validation.publishVersion).not.toHaveBeenCalled();
+
+    vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: true, problemId: "p1", versionId: "v1", revision: 1, reviewSkipped: true });
+    expect(
+      await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 0, skipReview: true, attestOriginal: true, skipValidation: true }),
+    ).toEqual({ ok: true, data: { problemId: "p1", revision: 1 } });
+    expect(validation.publishVersion).toHaveBeenLastCalledWith("v1", {
+      actorId: "admin-2",
+      via: "admin",
+      expectedProblemVersion: 0,
+      requireApproval: true,
+      skipValidation: true,
+      skipReview: true,
+      attestedOriginal: true,
+      ipHash: "iphash",
+    });
+  });
+
   it("submitting for review requires the originality attestation", async () => {
     h.user.current = { id: "admin-1", role: "ADMIN" };
     const result = (await problems.submitForReview({ versionId: "v1", expectedEditSeq: 0, attestOriginal: false })) as {

@@ -79,3 +79,25 @@ describe("approve without validation (problem page)", () => {
     expect(review(false, false, "APPROVED")).not.toMatch(/without validation/);
   });
 });
+
+describe('"Publish now" (a new problem\'s draft)', () => {
+  const draft = (publishNow?: { expectedProblemVersion: number; blocked: boolean }, validationComplete = false) =>
+    renderToStaticMarkup(createElement(ReviewPanel, { versionId: "v1", stage: "DRAFT", editSeq: 0, selfReview: true, validationComplete, publishNow }));
+  const publishNowButton = (html: string) => /<button[^>]*>Publish now<\/button>/.exec(html)?.[0] ?? "";
+
+  it("is offered beside Submit for review, disabled until the originality attestation is ticked", () => {
+    const html = draft({ expectedProblemVersion: 0, blocked: false });
+    expect(html).toMatch(/Submit for review/);
+    expect(publishNowButton(html)).toMatch(/disabled=""/);
+    expect(html).not.toMatch(/checked=""/);
+    expect(html).toMatch(/skips the second admin&#x27;s review and validation/);
+    expect(draft({ expectedProblemVersion: 0, blocked: false }, true)).toMatch(/skips the second admin&#x27;s review\.</);
+  });
+
+  it("is not offered for a live problem's revision, and says why it is blocked by content errors", () => {
+    expect(draft()).not.toMatch(/Publish now/);
+    const blocked = draft({ expectedProblemVersion: 0, blocked: true });
+    expect(publishNowButton(blocked)).toMatch(/disabled=""/);
+    expect(blocked).toMatch(/Fix the errors above to publish/);
+  });
+});

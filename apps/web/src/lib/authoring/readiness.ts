@@ -39,6 +39,14 @@ export interface PublishReadiness {
   approvedWithoutValidation: boolean;
   /** A frozen revision that was published without validation. */
   publishedWithoutValidation: boolean;
+  /**
+   * "Publish now" (on the problem page) is possible: the problem has never
+   * been published, the revision is a draft, and only approval (and perhaps
+   * validation) blocks it.
+   */
+  canPublishWithoutReview: boolean;
+  /** A frozen revision that was published without a second admin's review. */
+  publishedWithoutReview: boolean;
 }
 
 export async function getPublishReadiness(versionId: string): Promise<PublishReadiness> {
@@ -52,6 +60,7 @@ export async function getPublishReadiness(versionId: string): Promise<PublishRea
       approvedAt: true,
       frozenAt: true,
       publishedWithoutValidation: true,
+      publishedWithoutReview: true,
       problem: { select: { status: true, liveVersionId: true, version: true } },
     },
   });
@@ -90,5 +99,8 @@ export async function getPublishReadiness(versionId: string): Promise<PublishRea
     publishableWithoutValidation: !v.frozenAt && !validation.publishable && others.length === 0,
     approvedWithoutValidation: approval?.validationSkipped ?? false,
     publishedWithoutValidation: v.publishedWithoutValidation,
+    canPublishWithoutReview:
+      !v.frozenAt && v.status === "DRAFT" && v.problem.liveVersionId === null && others.every((b) => b === NOT_APPROVED_BLOCKER),
+    publishedWithoutReview: v.publishedWithoutReview,
   };
 }

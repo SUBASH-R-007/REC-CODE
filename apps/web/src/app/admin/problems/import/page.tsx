@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@recx/design";
 import { IMPORT_LIMITS } from "@recx/shared/authoring";
 import { requirePageRole } from "@/lib/auth/guards";
+import { SAMPLE_ARCHIVE_NAME } from "@/lib/authoring/import/sample";
 import { listMyImports } from "@/server/queries/admin-problems";
 import { ImportForm } from "@/components/admin/problems/import-form";
 
@@ -43,6 +44,21 @@ export default async function ImportProblemsPage() {
           checker.cpp, starters/, hints/, editorial.md). Problems arrive as drafts.
         </p>
       </div>
+      <Card>
+        <CardBody className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-text-secondary">
+            Start from the sample: two complete problems, one reading standard input and one function problem. It imports as it is.
+          </p>
+          <a
+            href="/api/admin/problems/import/sample"
+            download={SAMPLE_ARCHIVE_NAME}
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium text-text hover:bg-primary-subtle"
+          >
+            <Download className="h-4 w-4" aria-hidden />
+            Download sample .zip
+          </a>
+        </CardBody>
+      </Card>
       <Card>
         <CardBody>
           <ImportForm maxMb={IMPORT_LIMITS.archiveBytes / 1024 / 1024} />

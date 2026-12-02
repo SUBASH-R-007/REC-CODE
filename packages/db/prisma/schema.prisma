@@ -983,6 +983,11 @@ model ProblemVersion {
   /// fallback multiplier, not measured ones. Frozen with the version
   /// (ProblemVersion_validation_skipped_when_frozen: only a frozen row has it).
   publishedWithoutValidation Boolean         @default(false)
+  /// Set only by the publish transition, when the publisher of a problem's
+  /// first revision chose "Publish now" without a second admin's approval
+  /// (the originality attestation is still recorded as a SUBMITTED review).
+  /// Frozen with the version (ProblemVersion_review_skipped_when_frozen).
+  publishedWithoutReview     Boolean         @default(false)
   /// Review history (not version content, never frozen).
   reviews                    ProblemReview[]
 

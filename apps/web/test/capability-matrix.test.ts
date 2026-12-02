@@ -221,6 +221,9 @@ const actionRows: Array<{ ref: string; owner: string; roles: readonly string[] }
 /** How to call each bound route handler: a same-origin request and its context. */
 const ROUTE_CALLS: Record<string, () => [Request, ...unknown[]]> = {
   "app/api/admin/problems/import/route.ts#POST": () => [sameOrigin("/api/admin/problems/import", "not a zip")],
+  "app/api/admin/problems/import/sample/route.ts#GET": () => [
+    new Request("http://localhost:3100/api/admin/problems/import/sample", { headers: { host: "localhost:3100" } }),
+  ],
   /**
    * Phase 9e. A form POST, because the route WRITES a `PlacementExport` row:
    * a GET that recorded an export every time a tab was refreshed would make

@@ -82,6 +82,12 @@ export default async function ValidatePage({ params, searchParams }: Props) {
                     Published without validation: its time limits are the fallback limits, not measured ones.
                   </p>
                 )}
+                {readiness.publishedWithoutReview && (
+                  <p className="flex items-center gap-2 font-medium text-warning">
+                    <CircleAlert className="h-4 w-4" aria-hidden />
+                    Published without a second admin&apos;s review.
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -134,11 +140,11 @@ export default async function ValidatePage({ params, searchParams }: Props) {
           )}
           {!readiness.frozen && !readiness.approved && (
             <p className="text-sm text-text-secondary">
-              Approval happens on the{" "}
+              {readiness.canPublishWithoutReview ? "New problem: publish it now, without review, from the " : "Approval happens on the "}
               <Link href={`/admin/problems/${problem.id}${rev !== null ? `?rev=${rev}` : ""}`} className="text-primary hover:underline">
                 problem page
               </Link>
-              : a second admin approves it.
+              {readiness.canPublishWithoutReview ? "." : ": a second admin approves it."}
             </p>
           )}
         </CardBody>

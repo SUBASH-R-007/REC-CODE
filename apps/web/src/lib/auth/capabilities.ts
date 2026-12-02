@@ -726,7 +726,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
   },
   {
     key: "problems.publish",
-    label: "Publish an approved revision",
+    label: "Publish an approved revision, or a new problem's first revision without review",
     roles: STAFF,
     actions: ["admin-problems#publishProblemVersion"],
   },
@@ -735,7 +735,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
     label: "Bulk-import problem packages and validate the imported drafts",
     roles: STAFF,
     actions: ["admin-problems#validateImportedDrafts"],
-    routes: ["app/api/admin/problems/import/route.ts#POST"],
+    routes: ["app/api/admin/problems/import/route.ts#POST", "app/api/admin/problems/import/sample/route.ts#GET"],
     pages: ["app/admin/problems/import/page.tsx", "app/admin/problems/import/[importId]/page.tsx"],
   },
   {

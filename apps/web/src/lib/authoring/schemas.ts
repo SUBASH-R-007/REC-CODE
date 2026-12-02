@@ -336,12 +336,20 @@ export const reasonSchema = z
   .min(5, "Give a reason of at least 5 characters — it is recorded in the audit log.")
   .max(500, "Keep the reason under 500 characters.");
 
-export const publishSchema = z.object({
-  versionId: idSchema,
-  expectedProblemVersion: z.number({ required_error: "Reload the page: the form is missing the problem version." }).int().min(0),
-  /** "Publish without validation": waives the validation blockers only (lib/judge/validation.ts). */
-  skipValidation: z.boolean().optional(),
-});
+export const publishSchema = z
+  .object({
+    versionId: idSchema,
+    expectedProblemVersion: z.number({ required_error: "Reload the page: the form is missing the problem version." }).int().min(0),
+    /** "Publish without validation": waives the validation blockers only (lib/judge/validation.ts). */
+    skipValidation: z.boolean().optional(),
+    /** "Publish now": a never-published problem without a second admin's approval (lib/judge/validation.ts). */
+    skipReview: z.boolean().optional(),
+    attestOriginal: z.boolean().optional(),
+  })
+  .refine((d) => !d.skipReview || d.attestOriginal === true, {
+    message: "Confirm that the content is originally authored before publishing it.",
+    path: ["attestOriginal"],
+  });
 
 export const approveSchema = z.object({
   versionId: idSchema,

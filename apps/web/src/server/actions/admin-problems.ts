@@ -49,7 +49,8 @@ import { renderMarkdown } from "@/lib/markdown";
  *   revokeVersionApproval    problem.review.approval_revoked    SENSITIVE
  *   startProblemValidation   problem.validation.started         NORMAL
  *   refreshValidation        — (idempotent advance + re-dispatch)
- *   publishProblemVersion    problem.published                  SENSITIVE (validationSkipped: true when published without validation)
+ *   publishProblemVersion    problem.published                  SENSITIVE (validationSkipped: true when published without validation;
+ *                                                                reviewSkipped: true when a new problem is published without review)
  *   validateImportedDrafts   problem.validation.started (per version)
  *   previewStatement         — (pure render)
  *
@@ -226,12 +227,17 @@ export async function refreshValidation(input: { versionId: string }): Promise<A
  * can never publish over a newer revision. Of two concurrent publishes
  * exactly one succeeds; the other gets the conflict message.
  * skipValidation ("Publish without validation") waives the validation
- * blockers only; it is explicit and never the default.
+ * blockers only; it is explicit and never the default. skipReview ("Publish
+ * now", with attestOriginal) waives the second admin's approval for a
+ * problem that has never been published; a live problem's new revision
+ * still needs it.
  */
 export async function publishProblemVersion(input: {
   versionId: string;
   expectedProblemVersion: number;
   skipValidation?: boolean;
+  skipReview?: boolean;
+  attestOriginal?: boolean;
 }): Promise<ActionResult<{ problemId: string; revision: number }>> {
   return runAction(async () => {
     const actor = await requireActionRole(...STAFF);
@@ -242,6 +248,7 @@ export async function publishProblemVersion(input: {
       expectedProblemVersion: data.expectedProblemVersion,
       requireApproval: true,
       ...(data.skipValidation ? { skipValidation: true } : {}),
+      ...(data.skipReview ? { skipReview: true, attestedOriginal: data.attestOriginal === true } : {}),
       ipHash: await requestIpHash(),
     });
     if (!result.ok) {

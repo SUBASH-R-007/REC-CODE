@@ -948,6 +948,10 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       call: call(() => studentRequest("/api/admin/problems/import", { method: "POST", headers: { "content-type": "application/zip" }, body: "PK" })),
       status: [403],
     },
+    "api/admin/problems/import/sample/route.ts#GET": {
+      call: call(() => studentRequest("/api/admin/problems/import/sample")),
+      status: [403],
+    },
     // Phase 9e. The placement CSV. A student must be refused with exactly
     // Forbidden and no part of the file — the body check below is what
     // catches a route that built the CSV before checking the role.

@@ -95,6 +95,12 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
                   Published without validation
                 </span>
               )}
+              {sel.publishedWithoutReview && (
+                <span className="inline-flex items-center gap-1 font-medium text-warning">
+                  <AlertTriangle className="h-4 w-4" aria-hidden />
+                  Published without review
+                </span>
+              )}
             </p>
           )}
         </div>
@@ -153,6 +159,7 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
                     <td className="py-2 pr-4 text-text-secondary">
                       {r.publishedAt ? DATE.format(r.publishedAt) : "—"}
                       {r.publishedWithoutValidation && <span className="ml-1 font-medium text-warning">· without validation</span>}
+                      {r.publishedWithoutReview && <span className="ml-1 font-medium text-warning">· without review</span>}
                     </td>
                     <td className="py-2 pr-4 text-text-secondary">{r.approvedBy ?? "—"}</td>
                   </tr>
@@ -215,7 +222,9 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
                 title="Review"
                 subtitle={
                   sel.stage === "DRAFT"
-                    ? "Submit when the content is complete. A second admin reviews and approves it."
+                    ? neverPublished && problem.status !== "RETIRED"
+                      ? "Submit it for a second admin's review, or publish this new problem now."
+                      : "Submit when the content is complete. A second admin reviews and approves it."
                     : sel.stage === "IN_REVIEW"
                       ? `Submitted ${sel.submittedForReviewAt ? DATE.format(sel.submittedForReviewAt) : ""}${sel.people.submittedBy ? ` by ${sel.people.submittedBy}` : ""}.`
                       : `Approved by ${sel.people.approvedBy ?? "—"}${sel.reviews.findLast((r) => r.action === "APPROVED")?.validationSkipped ? " without validation" : ""}. Publish it from the validation page.`
@@ -228,6 +237,11 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
                   editSeq={sel.editSeq}
                   selfReview={sel.viewerIsAuthor}
                   validationComplete={sel.validationComplete}
+                  publishNow={
+                    neverPublished && problem.status !== "RETIRED" && sel.stage === "DRAFT"
+                      ? { expectedProblemVersion: problem.version, blocked: errors.length > 0 }
+                      : undefined
+                  }
                 />
               </CardBody>
             </Card>

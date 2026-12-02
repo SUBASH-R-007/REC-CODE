@@ -862,7 +862,7 @@ export async function ensurePublishedBundle(versionId: string): Promise<{ status
 // ── Publish ──────────────────────────────────────────────────────────────
 
 export type PublishResult =
-  | { ok: true; problemId: string; versionId: string; revision: number; validationSkipped?: boolean }
+  | { ok: true; problemId: string; versionId: string; revision: number; validationSkipped?: boolean; reviewSkipped?: boolean }
   | { ok: false; reason: "BLOCKED"; blockers: string[] }
   | { ok: false; reason: "CONFLICT"; message: string };
 
@@ -877,6 +877,9 @@ export const PUBLISH_CONFLICT_MESSAGE = "The problem was published or changed co
 export const NOT_APPROVED_BLOCKER =
   "This revision has not been approved. Submit it for review; a second admin must approve it before it can be published.";
 export const RETIRED_BLOCKER = "The problem is retired. A retired problem cannot be published again.";
+export const REVIEW_NEEDED_FOR_REVISION_BLOCKER =
+  "This problem is already live. A new revision needs a second admin's approval before it can be published.";
+export const ATTESTATION_BLOCKER = "Confirm that the content is originally authored before publishing it.";
 
 export interface PublishOptions {
   actorId: string | null;
@@ -899,6 +902,17 @@ export interface PublishOptions {
    * publishedWithoutValidation and the audit row says validationSkipped.
    */
   skipValidation?: boolean;
+  /**
+   * Default false. "Publish now": a problem that has never been published
+   * may publish its first revision without a second admin's approval. Needs
+   * attestedOriginal (recorded as a SUBMITTED review row, as a submit would).
+   * A new revision of a live problem still needs approval. When the
+   * revision was not approved it is frozen with publishedWithoutReview and
+   * the audit row says reviewSkipped.
+   */
+  skipReview?: boolean;
+  /** The publisher's originality attestation; required with skipReview. */
+  attestedOriginal?: boolean;
   ipHash?: string | null;
 }
 
@@ -914,6 +928,7 @@ export interface PublishOptions {
 export async function publishVersion(versionId: string, options: PublishOptions): Promise<PublishResult> {
   const requireApproval = options.requireApproval ?? true;
   const skipValidation = options.skipValidation === true;
+  const skipReview = options.skipReview === true;
   const store = getTestDataStore();
   try {
     const head = await db.problemVersion.findUnique({ where: { id: versionId }, select: { frozenAt: true } });
@@ -949,8 +964,14 @@ export async function publishVersion(versionId: string, options: PublishOptions)
           // Read with the bundle; the fingerprint check below pins that set of tests.
           ...bundle.functionTestIssues,
         ];
-        if (requireApproval && !(state.version.status === "IN_REVIEW" && state.version.approvedAt !== null)) {
-          blockers.push(NOT_APPROVED_BLOCKER);
+        const approved = state.version.status === "IN_REVIEW" && state.version.approvedAt !== null;
+        // Waived only for a problem that has never been published, and only
+        // when the revision was in fact not approved.
+        const reviewSkipped = requireApproval && skipReview && !approved;
+        if (requireApproval && !approved) {
+          if (!skipReview) blockers.push(NOT_APPROVED_BLOCKER);
+          else if (problem.liveVersionId !== null) blockers.push(REVIEW_NEEDED_FOR_REVISION_BLOCKER);
+          else if (options.attestedOriginal !== true) blockers.push(ATTESTATION_BLOCKER);
         }
         if (problem.status === "RETIRED") blockers.push(RETIRED_BLOCKER);
         if (blockers.length > 0) throw new PublishAbort({ ok: false, reason: "BLOCKED", blockers });
@@ -967,6 +988,18 @@ export async function publishVersion(versionId: string, options: PublishOptions)
           });
         }
         const expected = options.expectedProblemVersion ?? problem.version;
+        if (reviewSkipped) {
+          // The attestation a submit would have recorded.
+          await tx.problemReview.create({
+            data: {
+              problemVersionId: versionId,
+              action: "SUBMITTED",
+              actorId: options.actorId,
+              comment: "Published without review.",
+              attestedOriginal: true,
+            },
+          });
+        }
 
         // Children first: once frozenAt is set, the version and its children are immutable.
         await writeLimits(tx, versionId, await computeLimits(tx, state, summary));
@@ -985,6 +1018,7 @@ export async function publishVersion(versionId: string, options: PublishOptions)
             bundleKey: keysTaken ? null : bundle.prepared.bundleKey,
             manifestSha256: keysTaken ? null : bundle.prepared.manifestSha256,
             ...(validationSkipped ? { publishedWithoutValidation: true } : {}),
+            ...(reviewSkipped ? { publishedWithoutReview: true } : {}),
           },
           select: { title: true, difficulty: true },
         });
@@ -1008,6 +1042,7 @@ export async function publishVersion(versionId: string, options: PublishOptions)
           revision: state.version.revision,
           problemVersion: expected + 1,
           validationSkipped,
+          reviewSkipped,
         };
       },
       { timeout: 30_000 },
@@ -1054,6 +1089,7 @@ export async function publishVersion(versionId: string, options: PublishOptions)
         problemVersion: published.problemVersion,
         bundleWritten,
         ...(published.validationSkipped ? { validationSkipped: true } : {}),
+        ...(published.reviewSkipped ? { reviewSkipped: true, attestedOriginal: true } : {}),
         via: options.via,
       },
       ipHash: options.ipHash ?? null,
@@ -1078,6 +1114,7 @@ export async function publishVersion(versionId: string, options: PublishOptions)
       versionId,
       revision: published.revision,
       ...(published.validationSkipped ? { validationSkipped: true } : {}),
+      ...(published.reviewSkipped ? { reviewSkipped: true } : {}),
     };
   } catch (error) {
     if (error instanceof PublishAbort) return error.result;
