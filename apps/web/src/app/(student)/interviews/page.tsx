@@ -11,7 +11,7 @@ import {
   TOPIC_LABEL,
   formatCampusTime,
 } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { loadArchive } from "@/server/queries/interviews";
 import { ShareExperience } from "@/components/interviews/share-experience";
@@ -52,7 +52,7 @@ export default async function InterviewsPage({
 }: {
   searchParams: Promise<{ company?: string | string[] }>;
 }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("interviews");
   const raw = (await searchParams).company;
   const parsed = slugSchema.safeParse(Array.isArray(raw) ? raw[0] : raw);
   const company = parsed.success ? parsed.data : null;
@@ -72,10 +72,7 @@ export default async function InterviewsPage({
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Interviews</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          What companies actually asked, reported by students here and checked by a TA before it appears. Nobody&apos;s
-          name is shown. Everything is a field rather than a story — partly so it can be counted into the
-          &ldquo;asked at&rdquo; tags on the problem catalogue, and partly because an account written in a hurry says
-          things about a company that none of us should be publishing.
+          What companies actually asked, reported by students and checked by a TA. Nobody&apos;s name is shown.
         </p>
       </header>
 
@@ -83,7 +80,7 @@ export default async function InterviewsPage({
 
       {archive.mine.length > 0 && (
         <Card>
-          <CardHeader title="Yours" subtitle="Submissions you have made, and what happened to them." />
+          <CardHeader title="Yours" />
           <CardBody>
             <ul className="space-y-2 text-sm">
               {archive.mine.map((row) => (
@@ -125,7 +122,7 @@ export default async function InterviewsPage({
         <EmptyState
           icon={<Briefcase className="h-6 w-6" />}
           title="Nothing here yet"
-          description="Until students report interviews, the company tracks on the problem catalogue are the placement cell's own curation — and they say so. If you have sat one, add it above."
+          description="No interviews reported yet. If you have sat one, add it above."
         />
       ) : (
         <ol className="space-y-4">

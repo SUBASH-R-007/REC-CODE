@@ -18,6 +18,7 @@ import {
   type ProfileExportPayload,
 } from "@recx/shared";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { ConflictError, NotFoundError, runAction, type ActionResult } from "@/lib/errors";
@@ -52,6 +53,7 @@ const revokeSchema = z.object({ code: z.string().min(1).max(64) }).strict();
 export async function createProfileExport(input: unknown): Promise<ActionResult<{ code: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "placement");
     const parsed = createSchema.parse(input ?? {});
 
     const live = await db.profileExport.count({

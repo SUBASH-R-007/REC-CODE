@@ -403,6 +403,13 @@ describe("route handlers are bound and guarded", () => {
      */
     "app/api/auth/oidc/start/route.ts#GET",
     "app/api/auth/oidc/callback/route.ts#GET",
+    /**
+     * The .seb file: a GET that answers WITHOUT a session when it carries
+     * the readiness page's signed token, because Safe Exam Browser fetches
+     * it with no cookies. An endpoint that serves something to a request
+     * with no session is exactly the kind to declare.
+     */
+    "app/api/exam/seb-config/[slug]/route.ts#GET",
   ];
 
   /** Route methods that must be bound: admin and super trees, plus every mutating API route except judge-node ones. */

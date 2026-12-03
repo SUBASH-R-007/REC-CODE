@@ -5,7 +5,9 @@ import {
   hitRateLimit,
   LOGIN_RATE_LIMITS,
   parseDecision,
+  peekRateLimit,
   releaseRateLimit,
+  SECOND_FACTOR_RATE_LIMIT,
   resetRateLimit,
   SLIDING_WINDOW_SCRIPT,
 } from "@/lib/rate-limit";
@@ -36,9 +38,16 @@ const MIN = 60_000;
 const rule = { limit: 5, windowMs: 15 * MIN };
 
 describe("login budgets", () => {
-  it("are 5 per account and 20 per IP hash, per 15 minutes", () => {
-    expect(LOGIN_RATE_LIMITS.account).toEqual({ limit: 5, windowMs: 15 * MIN });
-    expect(LOGIN_RATE_LIMITS.ip).toEqual({ limit: 20, windowMs: 15 * MIN });
+  it("are 5 per account from one address, 30 per account and 100 per IP hash, per 15 minutes", () => {
+    // The strict limit is per source, so a stranger's five wrong guesses
+    // cannot lock a student out and a hall's typos cannot lock out the hall.
+    expect(LOGIN_RATE_LIMITS.source).toEqual({ limit: 5, windowMs: 15 * MIN });
+    expect(LOGIN_RATE_LIMITS.account).toEqual({ limit: 30, windowMs: 15 * MIN });
+    expect(LOGIN_RATE_LIMITS.ip).toEqual({ limit: 100, windowMs: 15 * MIN });
+  });
+
+  it("counts second-factor codes per account across challenges, 10 per 15 minutes", () => {
+    expect(SECOND_FACTOR_RATE_LIMIT).toEqual({ limit: 10, windowMs: 15 * MIN });
   });
 });
 
@@ -122,6 +131,20 @@ describe.runIf(liveRedis)("hitRateLimit against Redis", () => {
     expect((await hitRateLimit(name, small, redis)).allowed).toBe(false);
     await releaseRateLimit(hits[0]!, redis);
     expect((await hitRateLimit(name, small, redis)).allowed).toBe(true);
+    await resetRateLimit(name, redis);
+  });
+
+  it("peeking answers like a hit would and records nothing", async () => {
+    const name = `test:${randomUUID()}`;
+    expect(await peekRateLimit(name, small, redis)).toMatchObject({ allowed: true, remaining: 3 });
+    for (let i = 0; i < 3; i++) await hitRateLimit(name, small, redis);
+    const full = await peekRateLimit(name, small, redis);
+    expect(full.allowed).toBe(false);
+    expect(full.retryAfterMs).toBeGreaterThan(0);
+    // Peeking twice changed nothing: a reset leaves room for exactly `limit` again.
+    await resetRateLimit(name, redis);
+    for (let i = 0; i < 3; i++) await peekRateLimit(name, small, redis);
+    expect(await peekRateLimit(name, small, redis)).toMatchObject({ allowed: true, remaining: 3 });
     await resetRateLimit(name, redis);
   });
 });

@@ -1,4 +1,4 @@
-import { DASHBOARD_ITEM, MOBILE_NAV, SECONDARY_NAV, visibleGroups, type ShellNavItem } from "@/components/shell/nav";
+import { DASHBOARD_ITEM, SECONDARY_NAV, navFor, type ShellNavItem } from "@/components/shell/nav";
 import { NavIcon } from "@/components/shell/nav-icon";
 import { NavLink } from "@/components/shell/nav-link";
 
@@ -29,8 +29,9 @@ function SidebarLink({ item }: { item: ShellNavItem }) {
 /**
  * Sidebar navigation (>= 1024 px): Dashboard, then the PRACTICE / COMPETE /
  * ME groups. Server-rendered; only NavLink (aria-current) is client code.
+ * `hidden`: route prefixes of sections switched off for this viewer.
  */
-export function SidebarNav() {
+export function SidebarNav({ hidden = [] }: { hidden?: readonly string[] }) {
   return (
     <nav aria-label="Primary" className="flex flex-col gap-5">
       <ul className="flex flex-col gap-0.5">
@@ -38,7 +39,7 @@ export function SidebarNav() {
           <SidebarLink item={DASHBOARD_ITEM} />
         </li>
       </ul>
-      {visibleGroups().map((group) => {
+      {navFor(hidden).groups.map((group) => {
         const labelId = `shell-nav-${group.id}`;
         return (
           <div key={group.id}>
@@ -87,14 +88,14 @@ export function SidebarFooterNav() {
  * Five-item bottom bar below 1024 px. Each target is the full cell (at least
  * 56 px tall), icon above a text label — never an icon alone.
  */
-export function MobileNav() {
+export function MobileNav({ hidden = [] }: { hidden?: readonly string[] }) {
   return (
     <nav
       aria-label="Quick navigation"
       className="glass fixed inset-x-0 bottom-0 z-30 border-t border-border pb-[env(safe-area-inset-bottom)] lg:hidden group-has-[[data-shell-bleed]]/shell:hidden"
     >
       <ul className="flex items-stretch justify-around">
-        {MOBILE_NAV.map((entry) => (
+        {navFor(hidden).mobile.map((entry) => (
           <li key={entry.href} className="flex flex-1">
             <NavLink
               href={entry.href}

@@ -78,12 +78,16 @@ export async function checkCluster(options: {
           : "the student connection reported no role",
       });
 
-      /** 3. The student role is not a member of the owner's. */
+      /**
+       * 3. The student role is a member of nothing. No exceptions: the
+       *    predefined roles are the dangerous ones (pg_read_all_data reads
+       *    every case's dataset, pg_monitor and pg_read_all_stats every
+       *    session's query text).
+       */
       const member = await student.query<{ owner: string }>(
         `SELECT g.rolname AS owner FROM pg_auth_members m
            JOIN pg_roles g ON g.oid = m.roleid
-          WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-            AND g.rolname NOT IN ('pg_read_all_data', 'pg_monitor', 'pg_stat_scan_tables')`,
+          WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)`,
       );
       checks.push({
         name: "student role inherits nothing",
@@ -104,6 +108,35 @@ export async function checkCluster(options: {
         name: "student cannot create",
         ok: g !== undefined && !g.can_create && !g.can_temp,
         detail: g ? `CREATE=${g.can_create}, TEMPORARY=${g.can_temp}` : "could not read the database privileges",
+      });
+
+      /**
+       * 6. The owner is not a superuser, and can make the per-case roles
+       *    (sandbox.ts). The owner only creates and drops each case's
+       *    two roles and its schema; the author's setup runs as the case's
+       *    own role. A superuser owner is one bug away from running author
+       *    SQL with COPY … TO PROGRAM, so it is refused. CREATEROLE is safe
+       *    to hold only from PostgreSQL 16, where it manages just the roles
+       *    it created and cannot grant itself a predefined role.
+       */
+      const ownerRole = await owner.query<{ user: string; su: boolean; createrole: boolean; num: string }>(
+        `SELECT current_user AS user, r.rolsuper AS su, r.rolcreaterole AS createrole,
+                current_setting('server_version_num') AS num
+           FROM pg_roles r WHERE r.rolname = current_user`,
+      );
+      const o = ownerRole.rows[0];
+      const sixteen = o !== undefined && Number(o.num) >= 160000;
+      checks.push({
+        name: "owner is not a superuser",
+        ok: o !== undefined && !o.su,
+        detail: o ? `${o.user}: superuser=${o.su}` : "the owner connection reported no role",
+      });
+      checks.push({
+        name: "owner makes a role per case",
+        ok: o !== undefined && (o.createrole || o.su) && sixteen,
+        detail: o
+          ? `${o.user}: createrole=${o.createrole}, PostgreSQL ${o.num}${sixteen ? "" : " (16 or later is required)"}`
+          : "the owner connection reported no role",
       });
 
       /** 5. No extension that hands out a filesystem or a network. */

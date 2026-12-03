@@ -8,6 +8,7 @@ import { getAssessmentDetail } from "@/server/queries/admin-assessments";
 import {
   AddMcqForm,
   AddQuestionForm,
+  RemoveAlternativeButton,
   RemoveMcqButton,
   RemoveQuestionButton,
   ScheduleHallForm,
@@ -15,6 +16,7 @@ import {
 } from "@/components/admin/assessments/assessment-forms";
 import { DuplicateAssessmentForm } from "@/components/admin/assessments/duplicate-form";
 import { SebKeysForm } from "@/components/admin/assessments/seb-keys-form";
+import { hallsWithoutBrowserExamKey } from "@/lib/exam/seb-posture";
 import { AssessmentLanguagesForm } from "@/components/admin/assessments/languages-form";
 import { QuestionLanguagesForm } from "@/components/admin/assessments/question-languages-form";
 
@@ -47,6 +49,10 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
   const { id } = await params;
   const assessment = await getAssessmentDetail(id);
   if (!assessment) notFound();
+  // A Config Key alone proves the right .seb file, not SEB: a hall with no
+  // Browser Exam Key lets an ordinary browser forge the header.
+  const hallsOpenToForgery =
+    assessment.proctorMode === "KIOSK_SEB" ? hallsWithoutBrowserExamKey(assessment.sessions, assessment.sebCollegeKeys) : [];
 
   const draft = assessment.status === "DRAFT";
   /**
@@ -183,9 +189,14 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
       <Card className="mb-6 p-5">
         <CardHeader title={`Questions (${assessment.problems.length})`} />
         <p className="mt-1 text-xs text-text-secondary">
-          Each is pinned at the problem&rsquo;s live frozen revision, by id. A later revision of the problem does not
-          change what this assessment asks.
+          Each uses the problem&rsquo;s current published version; later edits to the problem do not change this paper.
         </p>
+        {assessment.problems.some((p) => p.alternatives.length > 0) ? (
+          <p className="mt-1 text-xs text-text-secondary">
+            A question with more than one problem is a pool: each candidate gets one at random, worth the
+            question&rsquo;s points.
+          </p>
+        ) : null}
         {assessment.problems.length === 0 ? (
           <div className="mt-4">
             <EmptyState title="No questions yet" description="An empty paper cannot be published." />
@@ -207,13 +218,18 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                 </tr>
               </thead>
               <tbody>
-                {assessment.problems.map((p) => (
-                  <tr key={p.id} className="border-b border-border last:border-0">
+                {assessment.problems.flatMap((p) => [
+                  <tr key={p.id} className={p.alternatives.length > 0 ? "" : "border-b border-border last:border-0"}>
                     <td className={`${TD} tabular-nums`}>{p.position}</td>
                     <td className={TD}>
                       <Link href={`/problems/${p.slug}`} className="text-primary hover:underline">
                         {p.displayCode} {p.title}
                       </Link>
+                      {p.alternatives.length > 0 ? (
+                        <span className="ml-2 align-middle">
+                          <Badge tone="info">Pool of {p.alternatives.length + 1}</Badge>
+                        </span>
+                      ) : null}
                     </td>
                     <td className={`${TD} tabular-nums`}>r{p.revision}</td>
                     <td className={`${TD} tabular-nums`}>{p.points}</td>
@@ -232,8 +248,33 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                         <RemoveQuestionButton assessmentProblemId={p.id} />
                       </td>
                     ) : null}
-                  </tr>
-                ))}
+                  </tr>,
+                  // Question pools: the other problems this number may be
+                  // drawn from, under it, sharing its points and languages.
+                  ...p.alternatives.map((a, i) => (
+                    <tr
+                      key={a.id}
+                      className={i === p.alternatives.length - 1 ? "border-b border-border last:border-0" : ""}
+                    >
+                      <td className={`${TD} text-xs text-text-secondary`}>or</td>
+                      <td className={TD}>
+                        <Link href={`/problems/${a.slug}`} className="text-primary hover:underline">
+                          {a.displayCode} {a.title}
+                        </Link>
+                      </td>
+                      <td className={`${TD} tabular-nums`}>r{a.revision}</td>
+                      <td className={`${TD} text-xs text-text-secondary`}>same</td>
+                      {assessment.availableLanguages.length > 1 ? (
+                        <td className={`${TD} text-xs text-text-secondary`}>same</td>
+                      ) : null}
+                      {draft ? (
+                        <td className={TD}>
+                          <RemoveAlternativeButton alternativeId={a.id} />
+                        </td>
+                      ) : null}
+                    </tr>
+                  )),
+                ])}
               </tbody>
             </table>
           </div>
@@ -248,8 +289,7 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
       <Card className="mb-6 p-5">
         <CardHeader title={`Multiple-choice questions (${assessment.mcqs.length})`} />
         <p className="mt-1 text-xs text-text-secondary">
-          Marked without a judge: one mark for the right option, nothing for a wrong one, and nothing taken off. Each
-          candidate sees the options in their own order, so &ldquo;the third one&rdquo; is no use to a neighbour.
+          One mark for the right option, no negative marking. Options are shuffled per candidate.
         </p>
         {assessment.mcqs.length === 0 ? (
           <div className="mt-4">
@@ -302,8 +342,8 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
         <CardHeader title={`Halls (${assessment.sessions.length})`} />
         <p className="mt-1 text-xs text-text-secondary">
           {needsAllowlist
-            ? "A lab-supervised sitting is seated in a hall, and the hall's network allowlist is what enforces it: a machine that leaves is refused on its next heartbeat."
-            : "A hall is optional for this mode. Scheduling one still gives the invigilation page somebody to watch."}
+            ? "A lab-supervised sitting needs a hall. Machines outside the hall's network allowlist are refused."
+            : "Optional for this mode. A hall lets you invigilate the sitting."}
         </p>
         {assessment.sessions.length > 0 ? (
           <div className="mt-4 overflow-x-auto rounded-xl border border-border">
@@ -363,11 +403,15 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
         <Card className="mb-6 p-5">
           <CardHeader title="Safe Exam Browser keys" />
           <p className="mt-1 text-xs text-text-secondary">
-            Open the paper&apos;s <code className="font-mono">.seb</code> file in SEB Config Tool and copy the key it
-            shows. A hall&apos;s own keys win over the college&apos;s, so a sitting with a rotated file needs no
-            change anywhere else. Until one is set, this paper refuses every candidate — which is the right answer to
-            a kiosk exam nobody can verify, not a fault.
+            Copy the keys from SEB Config Tool. A hall&apos;s own keys win over the college&apos;s. With none set, the
+            key of the file below is used.
           </p>
+          {hallsOpenToForgery.length > 0 ? (
+            <p className="mt-2 rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-xs text-warning">
+              No Browser Exam Key for {hallsOpenToForgery.join(", ")}. Without one, an ordinary browser can pass the
+              check. Save the Browser Exam Key from SEB Config Tool.
+            </p>
+          ) : null}
           <p className="mt-2 text-xs text-text-secondary">
             The file candidates are given:{" "}
             <a className="text-primary underline-offset-2 hover:underline" href={`/api/exam/seb-config/${assessment.slug}`}>

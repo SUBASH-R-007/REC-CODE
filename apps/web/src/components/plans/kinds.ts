@@ -21,17 +21,17 @@ export const PLAN_KINDS: Readonly<Record<StudyPlanKind, PlanKindConfig>> = {
     basePath: "/sheets",
     title: "Sheets",
     noun: "sheet",
-    intro: "Curated problem lists from the placement cell. Enroll to track how many you have solved.",
+    intro: "Curated problem lists. Enroll to track your progress.",
     emptyTitle: "No sheets published yet",
-    emptyDescription: "Problem sheets appear here as soon as the placement cell publishes them.",
+    emptyDescription: "Check back soon.",
   },
   TRACK: {
     basePath: "/learn",
     title: "Learning tracks",
     noun: "track",
-    intro: "Guided paths through a topic, one step at a time. Enroll to track your progress.",
+    intro: "Guided paths through a topic. Enroll to track your progress.",
     emptyTitle: "No learning tracks published yet",
-    emptyDescription: "Learning tracks appear here as soon as they are published.",
+    emptyDescription: "Check back soon.",
   },
 };
 

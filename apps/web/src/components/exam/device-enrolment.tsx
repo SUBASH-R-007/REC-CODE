@@ -75,7 +75,7 @@ export function DeviceEnrolment({
       }
       setDone(
         asLoaner
-          ? `Loaner enrolled as "${verifyBody.label}". It will work for ONE sitting and then expire on its own.`
+          ? `Loaner enrolled as "${verifyBody.label}". It works for one sitting, then expires.`
           : `Enrolled as "${verifyBody.label}".`,
       );
       setLabel("");
@@ -97,9 +97,8 @@ export function DeviceEnrolment({
     <div className="rounded-xl border border-border bg-surface p-5">
       <h2 className="font-display text-lg font-semibold text-text">Enrol a device</h2>
       <p className="mt-1 text-sm text-text-secondary">
-        {student.name} · {student.collegeId}. The student touches their own device on this screen, with you
-        present — that is what stops someone sitting an exam for someone else. At most {MAX_ACTIVE_DEVICES}{" "}
-        registered devices each; a loaner does not count towards that.
+        {student.name} · {student.collegeId}. The student verifies on their own device while you watch. Up to{" "}
+        {MAX_ACTIVE_DEVICES} devices each; loaners do not count.
       </p>
 
       <label className="mt-4 block text-sm font-medium text-text">

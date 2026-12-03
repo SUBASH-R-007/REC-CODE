@@ -50,8 +50,7 @@ export default async function ExamBrowserPage() {
     <div className="mx-auto max-w-3xl px-6 py-10">
       <h1 className="font-display text-3xl font-semibold text-text">REC Exam Browser</h1>
       <p className="mt-3 text-text-secondary">
-        A window of its own for one paper. Your department sets some assessments to be sat in it; the rest are sat in
-        an ordinary browser, and you will be told which on the readiness check before anything starts.
+        A dedicated window for one paper. The readiness check tells you whether an assessment needs it.
       </p>
 
       <Card className="mt-8 p-5">
@@ -101,9 +100,7 @@ export default async function ExamBrowserPage() {
         {downloads.available ? (
           <>
             <p className="mt-2 text-sm text-text-secondary">
-              Download it here. This is your college&apos;s own copy, served from the same address you sign in to, so
-              the build you install is one your department can vouch for — never install an exam browser from a link
-              somebody sent you.
+              Download your college&apos;s own copy here. Never install an exam browser from a link somebody sent you.
             </p>
             <ul className="mt-4 space-y-2">
               {offers.map((offer) => (
@@ -169,9 +166,7 @@ export default async function ExamBrowserPage() {
         <h2 className="font-display text-lg font-semibold text-text">What it is worth, honestly</h2>
         <p className="mt-2 text-sm text-text-secondary">
           A proctored assessment is monitored and recorded, and this is one of the things doing the monitoring. It
-          raises the cost of the easy ways to get help and it leaves a record a person reads. It is not a claim that
-          nobody can cheat: the machine is yours, and a phone on the desk beside it is outside the reach of any
-          software. The control that matters most is still a person in the room.
+          leaves a record a person reads, but no software can stop every kind of help.
         </p>
         <p className="mt-3 text-sm text-text-secondary">
           Nothing it observes is ever acted on automatically. The most that can happen is that an attempt is marked

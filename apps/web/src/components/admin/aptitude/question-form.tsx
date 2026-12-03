@@ -130,8 +130,7 @@ export function QuestionForm({ initial, readOnly = false }: { initial: QuestionF
     >
       {readOnly ? (
         <p className="rounded-md border border-border bg-surface p-3 text-sm text-text-secondary">
-          This question is published. Students have already been scored on it, so its wording, options and answer are
-          frozen — you can still improve the worked explanation below, or retire it and add a new question.
+          Published: only the worked explanation can change. To change anything else, retire it and add a new question.
         </p>
       ) : null}
 

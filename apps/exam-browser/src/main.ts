@@ -202,6 +202,25 @@ function createWindow(origin: string): BrowserWindow {
     minimizable: false,
     maximizable: false,
     /**
+     * No taskbar button, which is what keeps the paper on EVERY virtual
+     * desktop on Windows (2026-12-01).
+     *
+     * `setVisibleOnAllWorkspaces` below is macOS and Linux only; on
+     * Windows it does nothing. A candidate pressed Win+Tab, made a new
+     * desktop, and the paper stayed behind on the first one with an empty
+     * desktop in front of them. Windows only assigns a window to one
+     * desktop when it has a taskbar button: a window without one is shown
+     * on all of them. Measured on Windows 11 with Electron 45 by switching
+     * to a new desktop and capturing the screen -- the ordinary window was
+     * left behind, this one followed.
+     *
+     * Win+Tab itself still opens Task View: the operating system owns it,
+     * and catching it would need the global keyboard hook §7 forbids. What
+     * changes is that there is nowhere to go from there that the paper is
+     * not.
+     */
+    skipTaskbar: true,
+    /**
      * Resizable, and that is NOT a relaxation (Phase 15d).
      *
      * `resizable: false` was here to stop a candidate dragging the window
@@ -259,7 +278,8 @@ function createWindow(origin: string): BrowserWindow {
    * keeps a notification toast or another application's window from
    * landing on top of a paper. `setVisibleOnAllWorkspaces` stops a
    * candidate moving to another virtual desktop and leaving the window
-   * behind on the first one.
+   * behind on the first one -- on macOS and Linux. On Windows it is a
+   * no-op, and `skipTaskbar` in the options above does that job.
    *
    * None of this makes another application unreachable, and §6 of
    * `docs/EXAM-BROWSER.md` says so plainly: the operating system owns

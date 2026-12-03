@@ -93,6 +93,14 @@ const nextConfig: NextConfig = {
   distDir: process.env.RECX_DIST_DIR ?? ".next",
   poweredByHeader: false,
   reactStrictMode: true,
+  /**
+   * Nothing here uses next/image (the college logo is a plain <img>; see
+   * components/brand/college-logo.tsx), so the image optimizer is pure attack
+   * surface: an unauthenticated endpoint that decodes whatever image it is
+   * pointed at (GHSA-2464-fhr4-w9xw, GHSA-7qx7-33qx-rqx2). Unoptimized,
+   * Next answers /_next/image with 404.
+   */
+  images: { unoptimized: true },
   // Workspace packages ship TypeScript source.
   transpilePackages: ["@recx/shared", "@recx/design", "@recx/db"],
   experimental: {
@@ -110,6 +118,15 @@ const nextConfig: NextConfig = {
   webpack(config: { plugins: unknown[] }, { dev, isServer }: { dev: boolean; isServer: boolean }) {
     if (!dev && !isServer) config.plugins.push(new ClientChunkMapPlugin());
     return config;
+  },
+  /**
+   * `/forgot-password` emailed a one-time link, and this deployment sends no
+   * mail (2026-12-01). Its replacement asks for the current password instead.
+   * The old address keeps working for bookmarks and printed notices. It is
+   * not permanent, so a browser does not cache it if mail ever returns.
+   */
+  async redirects() {
+    return [{ source: "/forgot-password", destination: "/change-password", permanent: false }];
   },
   async headers() {
     return [

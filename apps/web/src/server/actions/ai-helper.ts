@@ -4,6 +4,7 @@ import { askAiHelperFor, type AiAnswer } from "@/lib/ai/ask";
 import type { AskAiInput } from "@/lib/ai/schema";
 import { requireActionUser } from "@/lib/auth/guards";
 import { runAction, type ActionResult } from "@/lib/errors";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { WORKSPACE_HELP_CONTEXT } from "@/lib/help/access";
 
 /**
@@ -17,6 +18,7 @@ import { WORKSPACE_HELP_CONTEXT } from "@/lib/help/access";
 export async function askAiHelper(input: AskAiInput): Promise<ActionResult<AiAnswer>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     return askAiHelperFor(user.id, input, WORKSPACE_HELP_CONTEXT);
   }, "askAiHelper");
 }

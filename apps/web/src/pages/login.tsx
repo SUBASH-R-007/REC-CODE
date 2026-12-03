@@ -5,6 +5,7 @@ import { Button, Field, Input } from "@recx/design";
 import { OIDC_BUTTON_LABEL, OIDC_START_PATH } from "@recx/shared/oidc";
 import { COLLEGE_NAME, PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand/names";
 import { LOGIN_IDENTIFIER_COOKIE } from "@/lib/auth/login-cookie";
+import { RETURN_PARAM, safeReturnPath } from "@/lib/auth/return-path";
 import { PASSWORD_SET_NOTICE } from "@/lib/auth/reset-errors";
 import { signInErrorMessage } from "@/lib/auth/sign-in-errors";
 import { SESSION_COOKIE } from "@/lib/auth/session-token";
@@ -49,6 +50,12 @@ type Props = {
    * answer `?error=lms-off`.
    */
   lms: boolean;
+  /**
+   * The readiness page to go back to after signing in, when the sign-in
+   * page was reached from one (lib/auth/return-path.ts) -- Safe Exam
+   * Browser opens a paper there with no cookies. Null otherwise.
+   */
+  returnTo?: string | null;
 };
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
@@ -71,7 +78,10 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({ req, res, 
     console.error("[auth] session check failed on /login:", error instanceof Error ? error.message : error);
     return false;
   });
-  if (signedIn) return { redirect: { destination: "/", permanent: false } };
+  const returnTo = safeReturnPath(first(query[RETURN_PARAM]));
+  if (signedIn) return { redirect: { destination: returnTo ?? "/", permanent: false } };
+  // Only when there is somewhere to go back to.
+  const back = returnTo ? { returnTo } : {};
 
   // The identifier typed before a failed attempt: read once, then cleared
   // (with the attributes POST /api/auth/login set it with).
@@ -86,13 +96,15 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({ req, res, 
   const error = signInErrorMessage(code, first(query.retry), first(query.ref));
   const lms = offersLmsSignIn();
   if (!error || !code) {
-    return { props: { error: null, notice, identifier: "", invalid: [], focus: notice ? "identifier" : null, lms } };
+    return {
+      props: { error: null, notice, identifier: "", invalid: [], focus: notice ? "identifier" : null, lms, ...back },
+    };
   }
   const typed = (carried ?? "").slice(0, 254);
-  return { props: { error, notice, identifier: typed, ...fieldsFor(code, typed), lms } };
+  return { props: { error, notice, identifier: typed, ...fieldsFor(code, typed), lms, ...back } };
 };
 
-export default function LoginPage({ error, notice, identifier, invalid, focus, lms }: Props) {
+export default function LoginPage({ error, notice, identifier, invalid, focus, lms, returnTo }: Props) {
   // Every field points at the message; the ones it is about are marked invalid.
   const describe = (field: FieldName) =>
     error ? { "aria-describedby": ERROR_ID, ...(invalid.includes(field) ? { "aria-invalid": true } : {}) } : {};
@@ -169,6 +181,7 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
                 </p>
               )}
               <form method="post" action="/api/auth/login" className="mt-6 space-y-4">
+                {returnTo ? <input type="hidden" name={RETURN_PARAM} value={returnTo} /> : null}
                 <Field label="Roll number or college email" htmlFor="identifier">
                   <Input
                     id="identifier"
@@ -249,8 +262,7 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
                     {OIDC_BUTTON_LABEL}
                   </a>
                   <p className="mt-2 text-center text-xs text-muted">
-                    Students: this is the same account you use for your course pages. You do not need a REC Code
-                    password.
+                    Students: use your course-pages account. No REC Code password needed.
                   </p>
                 </>
               )}
@@ -259,10 +271,19 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
                 (unstable_runtimeJS: false) and a router that cannot run is
                 not worth the markup.
               */}
+              {/*
+                2026-12-01. This was "Forgot your password?", an emailed
+                one-time link. This deployment sends no mail, so it is now a
+                change made with the current password; a forgotten one is
+                reset by the department (a temporary password).
+              */}
               <p className="mt-6 text-center text-sm">
-                <a href="/forgot-password" className="font-medium text-primary underline-offset-2 hover:underline">
-                  Forgot your password, or never set one?
+                <a href="/change-password" className="font-medium text-primary underline-offset-2 hover:underline">
+                  Change your password
                 </a>
+              </p>
+              <p className="mt-2 text-center text-xs text-muted">
+                Forgotten it? Ask your department coordinator to set a temporary password.
               </p>
               {/*
                 Phase 11f. A department may create accounts with a password it
@@ -271,8 +292,7 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
                 here rather than a support call.
               */}
               <p className="mt-2 text-center text-xs text-muted">
-                Signing in for the first time? Use the password your department gave you — you will be asked to choose
-                your own straight away.
+                First time? Use the password your department gave you.
               </p>
             </div>
 

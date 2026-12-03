@@ -1,0 +1,11 @@
+# Nightly at 02:30 local time; a missed run (server off) runs at next boot.
+[Unit]
+Description=Nightly REC Code backup set
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

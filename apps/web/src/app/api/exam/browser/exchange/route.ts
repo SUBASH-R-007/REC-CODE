@@ -103,8 +103,28 @@ export async function POST(request: Request): Promise<Response> {
      * reason: an audit row is read by people who should not be able to use
      * what they are reading (docs/EXAM-BROWSER.md §5).
      */
-    metadata: { assessmentId: result.assessmentId, sessionIssued: true },
+    metadata: { assessmentId: result.assessmentId, sessionIssued: true, sameAddressAsLaunch: result.launchedElsewhere === null ? null : !result.launchedElsewhere },
   });
+
+  /**
+   * A token spent from another network address than the readiness page
+   * that minted it: copied off the candidate's machine. Not refused, since
+   * a campus proxy can give the browser and the application different
+   * addresses, but put on the record for the invigilator. A token spent
+   * from the SAME machine by something other than the application cannot
+   * be told apart (docs/EXAM-BROWSER.md §5).
+   */
+  if (result.launchedElsewhere === true) {
+    await audit({
+      actorId: null,
+      action: "exam.browser.launch_moved",
+      entityType: "ExamBrowserSitting",
+      entityId: result.sittingId,
+      sensitivity: "SECURITY",
+      metadata: { assessmentId: result.assessmentId },
+      ipHash,
+    });
+  }
 
   return json(
     {

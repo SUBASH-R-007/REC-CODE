@@ -1,9 +1,11 @@
 import "server-only";
 import {
   PROCTOR_EVENT_LABELS,
+  drawnVersions,
   normalisePaperLanguages,
   paperLanguageViews,
   parseAttemptLayout,
+  questionVersionFor,
   scoreAttempt,
   type AttemptResult,
   type CodingMarkingInput,
@@ -155,6 +157,9 @@ export async function getAssessmentResults(
             moderation: true,
             moderationReason: true,
             problemVersion: { select: { title: true, problem: { select: { displayCode: true } } } },
+            // Question pools: a candidate's answer to this question may be
+            // against any of these, whichever they drew.
+            alternatives: { select: { problemVersionId: true } },
           },
         },
         mcqs: {
@@ -316,6 +321,7 @@ interface Paper {
     readonly points: number;
     readonly problemVersionId: string;
     readonly problemVersion: { readonly title: string; readonly problem: { readonly displayCode: string } };
+    readonly alternatives: ReadonlyArray<{ readonly problemVersionId: string }>;
     readonly moderation: QuestionModeration;
     readonly moderationReason: string | null;
   }>;
@@ -362,9 +368,13 @@ function resultOf(
   mcqById: Map<string, { correctIndex: number; points: number; moderation: QuestionModeration }>,
 ): { readonly result: AttemptResult; readonly layoutUnreadable: boolean } {
   let laid: ReadonlyArray<{ mcqId: string; optionOrder: readonly number[] }> = [];
+  // Question pools: which problem each coding question asked THIS candidate.
+  let drawn: Map<string, string> | null = null;
   let layoutUnreadable = false;
   try {
-    laid = parseAttemptLayout(attempt.layout).mcqs ?? [];
+    const parsed = parseAttemptLayout(attempt.layout);
+    laid = parsed.mcqs ?? [];
+    drawn = drawnVersions(parsed.questions);
   } catch {
     /**
      * A layout that will not parse is a broken record, not a blank paper,
@@ -378,6 +388,7 @@ function resultOf(
      */
     layoutUnreadable = true;
     laid = [];
+    drawn = null;
   }
   const chosen = new Map(attempt.mcqAnswers.map((a) => [a.mcqId, a.chosenIndex]));
 
@@ -406,7 +417,9 @@ function resultOf(
   }
 
   const coding: CodingMarkingInput[] = paper.problems.map((problem) => {
-    const submission = latest.get(problem.problemVersionId);
+    const submission = latest.get(
+      questionVersionFor({ question: problem, drawn, answered: (version) => latest.has(version) }),
+    );
     return {
       questionId: problem.id,
       points: problem.points,
@@ -460,7 +473,13 @@ function summarise(rows: readonly AttemptResultRow[], paper: Paper, rejudgeable:
         moderation: problem.moderation,
         moderationReason: problem.moderationReason,
         position: problem.position,
-        label: `${problem.problemVersion.problem.displayCode} · ${problem.problemVersion.title}`,
+        label:
+          `${problem.problemVersion.problem.displayCode} · ${problem.problemVersion.title}` +
+          // A pool is marked as one question; say so, or the label names
+          // a problem most of the cohort never saw.
+          (problem.alternatives.length > 0
+            ? ` (or ${problem.alternatives.length} other${problem.alternatives.length === 1 ? "" : "s"}, drawn per candidate)`
+            : ""),
         maxPoints: problem.points,
         fullMarks: marks.filter((m) => m.outcome === "accepted").length,
         partial: marks.filter((m) => m.outcome === "partial").length,

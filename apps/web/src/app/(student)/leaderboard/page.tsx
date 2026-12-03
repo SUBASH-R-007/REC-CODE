@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Trophy } from "lucide-react";
 import { EmptyState } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { BoardFilters } from "@/components/leaderboard/board-filters";
 import { BoardList } from "@/components/leaderboard/board-list";
 import { FullBoard } from "@/components/leaderboard/full-board";
@@ -17,7 +17,7 @@ export default async function LeaderboardPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("leaderboard");
   const cohort = { batchYear: user.batchYear, departmentCode: user.departmentCode, section: user.section };
   const query = parseBoardQuery(await searchParams, cohort);
   const view = await getLeaderboard(user, query);
@@ -30,8 +30,7 @@ export default async function LeaderboardPage({
     <div>
       <h1 className="font-display text-2xl font-bold tracking-tight">Leaderboard</h1>
       <p className="mt-1 text-sm text-text-secondary">
-        XP earned on REC Code. Only first names and last initials are shown. Equal XP is ranked by who reached it
-        first.
+        Ranked by XP. Only first names and last initials are shown.
       </p>
 
       <BoardFilters scopes={availableScopes(cohort)} current={query.filter} period={query.period.value} />
@@ -67,7 +66,7 @@ export default async function LeaderboardPage({
               compact
               icon={<Trophy className="h-5 w-5" aria-hidden />}
               title="Nobody is on this board yet"
-              description="XP from solving problems shows up here. The first solve puts you on top."
+              description="Solve a problem to earn XP and appear here."
             />
           </div>
         ) : query.full && view.full ? (

@@ -158,9 +158,8 @@ export default async function PlacementStudentPage({ params }: { params: Promise
       )}
 
       <p className="max-w-3xl border-t border-border pt-5 text-xs text-muted">
-        This page shows coverage and the breakdown behind it. It does not show the student&rsquo;s code, their drafts,
-        their notes, their accommodations or anything about exam proctoring, and there is no route from here to any of
-        those. Readiness is a preparation measure, not a prediction, and nobody uses it to decide who may sit a drive.
+        This page does not show the student&rsquo;s code, drafts, notes, accommodations or proctoring data. Readiness
+        measures preparation; it does not predict results.
       </p>
     </div>
   );

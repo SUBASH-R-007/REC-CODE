@@ -31,7 +31,7 @@ export default async function FlagReviewPage({ params }: { params: Promise<{ fla
     <div className="max-w-3xl">
       <AdminPageHeader
         title={`${flag.studentName} · ${flag.assessmentTitle}`}
-        description={`${flag.collegeId}. Flagged ${formatCampusTime(flag.flaggedAt)}, band ${flag.band}. Nothing below is a finding — it is what was recorded, and your job is to decide what it means.`}
+        description={`${flag.collegeId}. Flagged ${formatCampusTime(flag.flaggedAt)}, band ${flag.band}. This is what was recorded, not a finding.`}
       />
 
       <div className="flex flex-wrap gap-3">
@@ -44,8 +44,7 @@ export default async function FlagReviewPage({ params }: { params: Promise<{ fla
 
       {flag.attempt.exemptSignals.length > 0 ? (
         <p className="mt-4 rounded-md border border-info/40 bg-info-subtle px-3 py-2 text-sm text-info">
-          This candidate has an approved accommodation, so some signals are discounted and score zero. You are not
-          told which accommodation or why — only that it applies.
+          An approved accommodation applies, so some signals score zero.
         </p>
       ) : null}
 
@@ -72,9 +71,8 @@ export default async function FlagReviewPage({ params }: { params: Promise<{ fla
           </ul>
         )}
         <p className="mt-3 text-xs text-text-secondary">
-          A dropped connection is never a finding. A paste of sample input or of the candidate&apos;s own earlier code
-          is normal. Developer tools, a second screen and an automation hint are context only and cannot raise a band
-          on their own.
+          Dropped connections and pasting sample input or their own code are normal. Developer tools, a second screen
+          and automation hints are context only.
         </p>
       </section>
 

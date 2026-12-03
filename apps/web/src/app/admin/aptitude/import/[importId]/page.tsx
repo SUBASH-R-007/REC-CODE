@@ -58,8 +58,7 @@ export default async function AptitudeImportResultPage({
           <p className="font-medium">Nothing was imported from this file.</p>
           <p>{record.error}</p>
           <p className="text-danger/80">
-            A problem with the header, the size or the quoting means no row in the file is trusted — so none of them was
-            applied. Fix the file and upload it again.
+            Fix the file and upload it again.
           </p>
         </div>
       ) : (
@@ -81,8 +80,7 @@ export default async function AptitudeImportResultPage({
       {record.defaultTopic ? (
         <p className="text-sm text-text-secondary">
           Rows that named no topic were imported as <strong>{record.defaultTopic}</strong>
-          {record.defaultArea ? ` (${record.defaultArea.toLowerCase()})` : ""}. That choice is recorded with the file,
-          because a bank imported under the wrong topic is a weakness view that misleads a student about themselves.
+          {record.defaultArea ? ` (${record.defaultArea.toLowerCase()})` : ""}.
         </p>
       ) : null}
 

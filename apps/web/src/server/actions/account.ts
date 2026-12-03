@@ -5,6 +5,7 @@ import { z } from "zod";
 import { INACTIVITY_AUDIT_ACTIONS, LEAVE_KINDS, campusDay, daysInclusive } from "@recx/shared";
 import { selfClearRestriction as clearOwnRestriction } from "@recx/db/inactivity";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import {
@@ -79,6 +80,7 @@ const requestSchema = z
 export async function requestLeaveException(input: unknown): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "leave");
     const parsed = requestSchema.parse(input);
     const today = campusDay(new Date());
 
@@ -146,6 +148,7 @@ export async function requestLeaveException(input: unknown): Promise<ActionResul
 export async function cancelLeaveException(input: unknown): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "leave");
     const { leaveId } = z.object({ leaveId: z.string().min(1).max(64) }).strict().parse(input);
 
     // Ownership is a where clause. Somebody else's leave reads as not found,

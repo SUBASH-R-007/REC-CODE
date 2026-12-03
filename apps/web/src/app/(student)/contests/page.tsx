@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Trophy } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import { KIND_LABEL, PHASE_LABEL, contestHref, formatDuration, phaseTone } from "@/components/contests/model";
 import { listContests, type ContestListRow } from "@/server/queries/contests";
@@ -61,7 +61,7 @@ function Section({ title, description, rows }: { title: string; description: str
  * cohort it is for (both decided in server/queries/contests.ts).
  */
 export default async function ContestsPage() {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("contests");
   const contests = await listContests(user);
 
   const running = contests.filter((c) => c.phase === "running");
@@ -73,8 +73,7 @@ export default async function ContestsPage() {
       <header>
         <h1 className="font-display text-2xl font-bold tracking-tight text-text">Contests</h1>
         <p className="mt-2 max-w-2xl text-text-secondary">
-          Timed rounds against the rest of the college. Your rating moves only in rated contests, and only after at
-          least 30 students take part.
+          Timed rounds against the rest of the college.
         </p>
       </header>
 
@@ -83,14 +82,14 @@ export default async function ContestsPage() {
           <EmptyState
             icon={<Trophy className="h-6 w-6" aria-hidden />}
             title="No contests yet"
-            description="When your department schedules one, it will appear here with its rules before it starts."
+            description="Scheduled contests will appear here."
           />
         </div>
       ) : (
         <>
-          <Section title="Running" description="Open now. Enter the arena to solve." rows={running} />
-          <Section title="Upcoming" description="Register in advance; the problems appear when the clock starts." rows={upcoming} />
-          <Section title="Finished" description="Read the analysis, or replay one virtually against the original clock." rows={finished} />
+          <Section title="Running" description="Open now." rows={running} />
+          <Section title="Upcoming" description="Register in advance." rows={upcoming} />
+          <Section title="Finished" description="Read the analysis, or replay one virtually." rows={finished} />
         </>
       )}
     </div>

@@ -18,8 +18,8 @@ export default async function NewContestPage() {
       <header>
         <h1 className="font-display text-2xl font-bold tracking-tight text-text">New contest</h1>
         <p className="mt-2 max-w-2xl text-text-secondary">
-          It starts as a draft: invisible to students until you add its problems and publish it. Publishing fixes the
-          window, the scoring and whether it is rated.
+          Saved as a draft, hidden from students until published. The window, scoring and rating are locked once
+          published.
         </p>
         <p className="mt-2 text-sm text-text-secondary">
           <Link className="text-primary underline-offset-2 hover:underline" href="/admin/contests">

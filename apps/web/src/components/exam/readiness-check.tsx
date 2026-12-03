@@ -238,8 +238,8 @@ export function ReadinessCheck({
       <header>
         <h1 className="font-display text-2xl font-semibold text-text">Before you start</h1>
         <p className="mt-2 text-sm text-text-secondary">
-          {questionCount} {questionCount === 1 ? "question" : "questions"} · {durationMinutes} minutes. Work
-          through the checks below — it takes about two minutes — then read what is recorded and start.
+          {questionCount} {questionCount === 1 ? "question" : "questions"} · {durationMinutes} minutes. Complete
+          the checks below, then start.
         </p>
         {proctorNote ? (
           <p className="mt-3 rounded-md border border-info/40 bg-info-subtle px-3 py-2 text-sm text-info">
@@ -254,8 +254,7 @@ export function ReadinessCheck({
           against their own clock.
         */}
         <p className="mt-3 text-xs text-text-secondary">
-          Use an ordinary browser window. A private or incognito window forgets your sign-in the moment it
-          closes, and your clock would still be running.
+          Use an ordinary browser window, not a private or incognito one.
         </p>
       </header>
 
@@ -268,8 +267,8 @@ export function ReadinessCheck({
           />
           {fullscreenHeld ? (
             <p className="mt-2 text-xs text-text-secondary">
-              There is nothing to test. This window is already full screen and REC Exam Browser keeps it
-              there — this page cannot turn that off, and neither can you from here.
+              There is nothing to test: REC Exam Browser keeps this window full screen and this page cannot
+              turn that off.
             </p>
           ) : (
             <>
@@ -289,8 +288,7 @@ export function ReadinessCheck({
         <li className="rounded-lg border border-border p-4">
           <Row done={passed.paste} label={LABELS.paste} />
           <p className="mt-2 text-xs text-text-secondary">
-            Copy anything and paste it here. Pasting is allowed during the exam — it is recorded, not blocked,
-            because you will legitimately paste your own earlier code.
+            Copy anything and paste it here.
           </p>
           <textarea
             value={scratch}

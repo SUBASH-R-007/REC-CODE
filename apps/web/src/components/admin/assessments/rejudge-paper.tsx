@@ -42,19 +42,17 @@ export function RejudgePaper({
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        Every program handed in on a finished sitting goes back into the queue and is judged again against the
-        question as it stands now — <strong className="tabular-nums">{programs}</strong>{" "}
+        Judges every program from finished sittings again — <strong className="tabular-nums">{programs}</strong>{" "}
         {programs === 1 ? "program" : "programs"} of your students&apos;. Use it after fixing a question&apos;s tests;
-        marks move as the verdicts come back.
+        marks will change.
       </p>
       <p className="text-sm text-text-secondary">
-        Multiple-choice answers are not touched — they have no judge. Sittings still in progress are left alone, and
-        so is any program whose code has been purged, which keeps the verdict it already has.
+        Multiple-choice answers, sittings in progress and purged programs are left alone.
       </p>
       {released ? (
         <p className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">
-          <strong>These results are released.</strong> Candidates can already read their marks, and a rejudge can
-          change them. Withdrawing the results first means nobody reads a mark that is about to move.
+          <strong>These results are released.</strong> A rejudge can change marks candidates have already seen.
+          Consider withdrawing the results first.
         </p>
       ) : null}
       <Button variant="outline" onClick={() => setOpen(true)}>
@@ -70,9 +68,8 @@ export function RejudgePaper({
           description={
             <>
               <p>
-                {programs} {programs === 1 ? "program" : "programs"} will be queued again on the rejudge lane, which
-                is weighted so it cannot starve a live exam. Their current verdicts are replaced by whatever the
-                judge returns.
+                {programs} {programs === 1 ? "program" : "programs"} will be judged again. Their current verdicts are
+                replaced by the new ones.
               </p>
               {released ? (
                 <p className="mt-2 text-danger">

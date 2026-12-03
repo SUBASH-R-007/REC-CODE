@@ -1,6 +1,8 @@
 import { RECX_SITTING_HEADER } from "@recx/shared/exam-browser";
 import { examBrowserVersionFloor } from "@/lib/exam/containment";
 import { verifyExamBrowserRequest } from "@/lib/exam/exam-browser";
+import { requestUrlCandidates } from "@/lib/exam/request-url";
+import { env } from "@/lib/env";
 import { readJsonBody } from "@/lib/http/body";
 import {
   examBrowserSignalBatchSchema,
@@ -57,7 +59,8 @@ export async function POST(request: Request): Promise<Response> {
 
   const verdict = await verifyExamBrowserRequest({
     request,
-    absoluteUrl: request.url,
+    // The host the browser used, not the one Next rewrote it to.
+    absoluteUrl: requestUrlCandidates(request, env().APP_URL),
     // From the ATTEMPT's binding, never from the request. A signature that
     // verifies under some sitting proves a holder of some key signed it;
     // the question is whether the browser bound to this attempt did.

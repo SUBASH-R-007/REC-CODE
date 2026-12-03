@@ -39,6 +39,7 @@ export * from "./exam-mcq";
 export * from "./exam-moderation";
 export * from "./exam-result";
 export * from "./exam-randomise";
+export * from "./exam-pools";
 export * from "./paper-languages";
 export * from "./cidr";
 export * from "./seb";
@@ -47,6 +48,7 @@ export * from "./device";
 export * from "./triage";
 export * from "./roster";
 export * from "./governance";
+export * from "./student-tabs";
 export {
   functionSignatureSchema,
   FUNCTION_COMPARATORS,

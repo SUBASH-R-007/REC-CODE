@@ -47,9 +47,8 @@ export default async function MentorExperiencesPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Interview submissions</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Students&apos; accounts of interviews they sat, oldest first. Approving one publishes it anonymously and, if
-          you say which company it was, adds what they recognised to that company&apos;s &ldquo;asked at&rdquo; counts
-          on the problem catalogue. Your reason is shown to the student either way.
+          Students&apos; interview experiences, oldest first. Approving one publishes it anonymously. Your reason is
+          shown to the student.
         </p>
       </header>
 

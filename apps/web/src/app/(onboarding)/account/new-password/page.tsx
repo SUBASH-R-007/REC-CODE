@@ -39,8 +39,8 @@ export default async function NewPasswordPage() {
         </div>
         <h1 className="mt-3 font-display text-2xl font-bold tracking-tight">Set your own password</h1>
         <p className="mt-1 text-sm text-text-secondary">
-          You signed in with the password your department gave you, {user.firstName}. That one may have been given to
-          your whole class, so choose your own before you go on. Nobody else can see what you pick.
+          You signed in with the password your department gave you, {user.firstName}. Choose your own before you go
+          on.
         </p>
 
         <div className="mt-6">

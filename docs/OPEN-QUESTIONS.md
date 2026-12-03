@@ -151,11 +151,12 @@ LeetCode, GeeksforGeeks, InterviewBit or anywhere else.
 
 ### Web app
 - Sign-in `login(prev, formData)` works with and without JavaScript. Only
-  failed attempts count toward the limits (5 per account and 20 per IP hash
-  per 15 minutes; fail-open if Redis is down). *Open:* 20 per IP may be
-  reached by a whole lab behind one NAT address — revisit or allow-list campus
-  egress before exams. Any per-account limit lets someone lock a student out
-  for 15 minutes by guessing; accepted for now.
+  failed attempts count toward the limits (fail-open if Redis is down).
+  *Resolved 2026-12-02:* the strict limit is now 5 per account per hashed
+  address, with 30 per account and 100 per address, per 15 minutes. A
+  guesser fills their own bucket rather than locking the student out, and a
+  lab behind one NAT address shares only the 100. Still open: someone using
+  30 or more addresses can lock one account for 15 minutes.
 - Submission/run read APIs return 404 (not 403) to non-owners, so ids cannot
   be enumerated. In-flight caps are enforced under a per-user advisory lock.
 - Statement markdown: raw HTML is rendered as inert text; h1/h2 are demoted;
@@ -5080,3 +5081,95 @@ candidate rule for "where" is a number chosen from this one problem's data.
 The failure is conservative, so it stays until there are several problems'
 worth of real submissions to choose a rule against. `docs/COMPLEXITY.md` 6.
 
+## Question pools: several problems for one question number (2026-12-01)
+
+**What a department asked for.** "Add multiple problems to the same question
+number; each candidate gets one at random; no two candidates who sit one
+after the other get the same problem." Built as follows, and three choices in
+it are worth recording.
+
+**A pool hangs off the question, not beside it.** `AssessmentProblem` stays
+THE question: its number, points, language narrowing and moderation are
+unchanged. The other problems are `AssessmentProblemAlternative` rows under
+it. Which one a candidate got is frozen into their layout as the question's
+`problemVersionId`, the field every exam route already read. So the run,
+check, snapshot and submit routes, rejudging and moderation needed no change,
+and marking needed only one: it matched a candidate's submission to the
+question's FIRST problem, and now matches it to the one they drew
+(`questionVersionFor`). The alternative was several `AssessmentProblem` rows
+at one position. That would have turned every reader that adds up a paper's
+questions into a pool-aware one, and each reader missed would have been a
+total that was quietly wrong.
+
+**"One after the other" means start order within a hall, not seat
+adjacency.** `AssessmentAttempt.seatLabel` exists but nothing in the
+application writes it, so there is no seat to be adjacent to. The rule
+implemented is this: a candidate never draws the problem that the previous
+sitting to START in the same hall drew. In a lab that is usually the person
+who logged in just ahead, often at the next machine. A department that wants
+true seat adjacency needs seat labels to be written first. That is the open
+part.
+
+**It is a guarantee, not a tendency.** The predecessor is read, and the new
+sitting written, inside one transaction under
+`pg_advisory_xact_lock('assessment-pool:<id>')`. `createdAt` is taken from
+the database clock after the lock is held, so "the last to start" is one
+well-defined row even when candidates press Start in the same instant.
+`exam-start-pools.db.test.ts` starts eight candidates concurrently. With the
+lock removed it failed three runs out of three, so the test has teeth.
+
+The draw itself is `drawFromPool` in `@recx/shared`. It is random from the
+attempt's seed and salted, so it does not correlate with the hidden-test
+order. That makes a disputed draw re-derivable from the stored seed and the
+predecessor's layout.
+
+The database keeps a pool honest with four triggers in
+`20261201120000_question_pools`:
+
+- an alternative is a frozen revision on its question's own paper;
+- one paper holds a revision once, across both tables, so a submission can
+  never belong to two questions;
+- nothing about an alternative changes after it is written;
+- the interactive and quality-hold refusals a question has apply to its
+  alternatives too.
+
+**Authoring** happens on the existing form: add a problem at a number a coding
+question already holds, and it joins that question's pool. That used to be
+refused as "the position is taken". Removing a pooled question's first problem
+promotes the next one rather than taking the whole pool with it.
+
+## Publishing without validation, student tabs and the security pass (2026-12-02)
+
+**Skipping validation is a choice made each time, not a setting.** The
+department asked to be able to publish without validation. It is an unticked
+option on approve and on publish, and approver and publisher each choose it.
+A revision published this way runs on its declared limits times each
+language's fallback multiplier, not on measured timings, so a tight limit can
+be unfair in a slow language. *Open:* whether to revalidate such revisions
+later, when the judge has capacity, and swap in measured limits.
+
+**Hiding a section mid-contest.** Hiding Contests stops a student opening the
+contest pages. A student already registered in a running contest who submits
+from the ordinary problem page is still counted in that contest: the contest
+entry is found by problem, not by page. That was left as it is so an
+in-progress event does not break. *Open:* confirm with the department.
+
+**What the exam browser cannot prove.** A candidate can still spend their own
+launch token from the same machine with a script. No server-side check can
+tell the real app from a script that speaks its protocol without managed
+hardware. A token used from another address is audited, not refused, because
+a campus proxy can give the browser and the app different addresses. A
+KIOSK_SEB paper with no Browser Exam Key still accepts the derived Config
+Key, which anyone who knows the paper's address can compute. It is flagged on
+the admin page. *Open:* whether to require a Browser Exam Key for KIOSK_SEB.
+
+**Clock-ordering tests on Docker Desktop.** Some packages/db tests compare a
+timestamp the database fills (`CURRENT_TIMESTAMP`) with one the Windows host
+fills (`new Date()`). Docker Desktop's clock drifts against Windows by tenths
+of a second, so those CHECKs fail intermittently on this laptop. *Open:* make
+those tests take both timestamps from the database.
+
+**The mobile target-size defect.** On a 375px screen the per-question
+language checkboxes on the paper admin page are 14px and wrap 4px apart,
+which axe reports as a serious `target-size` violation. It predates this
+work. *Open:* enlarge the hit area.

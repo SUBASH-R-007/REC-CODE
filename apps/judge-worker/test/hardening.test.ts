@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   BLACKLISTED_MODULES,
   REQUIRED_SYSCTLS,
+  ROOT_ATTESTATION,
   checkHostHardening,
   evaluateHardening,
   hardeningIntake,
+  parseRootAttestation,
   sysctlPath,
   type SysctlReading,
 } from "../src/hardening";
@@ -134,5 +136,59 @@ describe("checkHostHardening (reader integration)", () => {
     });
     expect(report.ok).toBe(false);
     expect(report.failures.some((f) => f.includes("io_uring_disabled"))).toBe(true);
+  });
+});
+
+describe("checkHostHardening: root-only settings and verify-host.sh's record", () => {
+  /** Every key readable with its expected value, except the ones overridden. */
+  function reader(over: { denied?: string[]; live?: Record<string, string>; attestation?: string | null }) {
+    return async (path: string) => {
+      if (path === "/proc/modules") return "";
+      if (path === ROOT_ATTESTATION) {
+        if (over.attestation == null) throw Object.assign(new Error("no record"), { code: "ENOENT" });
+        return over.attestation;
+      }
+      const entry = REQUIRED_SYSCTLS.find((s) => sysctlPath(s.key) === path);
+      if (!entry) throw Object.assign(new Error("nope"), { code: "ENOENT" });
+      if (over.denied?.includes(entry.key)) throw Object.assign(new Error("denied"), { code: "EACCES" });
+      return over.live?.[entry.key] ?? entry.expected;
+    };
+  }
+
+  it("passes a root-only key (bpf_jit_harden is 0600 on Ubuntu 24.04) that root verified", async () => {
+    const report = await checkHostHardening(
+      reader({ denied: ["net.core.bpf_jit_harden"], attestation: "net.core.bpf_jit_harden=2\nfs.suid_dumpable=0\n" }),
+    );
+    expect(report).toEqual({ ok: true, failures: [] });
+  });
+
+  it("still fails a root-only key with no record: unverifiable is not hardened", async () => {
+    const report = await checkHostHardening(reader({ denied: ["net.core.bpf_jit_harden"], attestation: null }));
+    expect(report.ok).toBe(false);
+    expect(report.failures).toEqual([
+      "net.core.bpf_jit_harden: expected 2, unverifiable: EACCES (readable by root only on this host)",
+    ]);
+  });
+
+  it("fails a root-only key whose recorded value is wrong", async () => {
+    const report = await checkHostHardening(
+      reader({ denied: ["net.core.bpf_jit_harden"], attestation: "net.core.bpf_jit_harden=0" }),
+    );
+    expect(report.failures).toEqual(["net.core.bpf_jit_harden: expected 2, found 0"]);
+  });
+
+  it("never lets the record override a key the worker can read: drift after the root check is caught", async () => {
+    // Ubuntu's apport set fs.suid_dumpable to 2 a second after verify-host.sh had read 0.
+    const report = await checkHostHardening(
+      reader({ live: { "fs.suid_dumpable": "2" }, attestation: "fs.suid_dumpable=0" }),
+    );
+    expect(report.failures).toEqual(["fs.suid_dumpable: expected 0, found 2"]);
+  });
+
+  it("parses the record leniently: blank and malformed lines are ignored", () => {
+    expect([...parseRootAttestation("a.b=1\n\nnot a line\n=x\n c.d = |/bin/false \n")]).toEqual([
+      ["a.b", "1"],
+      ["c.d", "|/bin/false"],
+    ]);
   });
 });

@@ -79,6 +79,13 @@
 	@sse path /api/submissions/*/stream /api/runs/*/stream /api/exam/*/stream
 	handle @sse {
 		reverse_proxy web:3000 {
+			# The client address, from the socket, overwriting whatever the
+			# client sent. Caddy passes unknown request headers through, so
+			# without this a client's own X-Real-IP reaches the app, which
+			# reads it first (apps/web/src/lib/ip.ts): the hall network
+			# allowlist and every per-address limit would be the client's to
+			# choose. tests/repo/deploy-topology.test.ts checks both blocks.
+			header_up X-Real-IP {remote_host}
 			flush_interval -1
 			transport http {
 				# A verdict can legitimately take a minute on a busy judge; a
@@ -92,6 +99,8 @@
 	# ── Everything else ──────────────────────────────────────────────────
 	handle {
 		reverse_proxy web:3000 {
+			# Overwrites any client-sent X-Real-IP; see the @sse block above.
+			header_up X-Real-IP {remote_host}
 			# Compose's DNS returns both replicas; least-connections rather
 			# than round-robin because an SSE stream pins a connection for
 			# minutes and round-robin would keep handing new page loads to

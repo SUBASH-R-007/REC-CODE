@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Badge, EmptyState } from "@recx/design";
 import { LEAVE_KIND_LABEL, formatCampusTime } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { myLeaveRequests } from "@/server/queries/calendar";
 import { CancelLeaveButton, LeaveForm } from "@/components/account/leave-form";
 
@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Excused days" };
  * that is itself behind the restriction is not a route out.
  */
 export default async function AccountLeavePage() {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("leave");
   const leaves = await myLeaveRequests(user.id);
 
   const tone = (status: string) =>
@@ -38,13 +38,8 @@ export default async function AccountLeavePage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Days you were away</h1>
         <p className="max-w-2xl text-sm text-text-secondary">
-          If you were ill, bereaved, at a university exam, on a placement drive or away for the college, those days
-          should not be counted as time you simply did not practise. Tell us about them here and the placement cell
-          will excuse them.
-        </p>
-        <p className="max-w-2xl text-sm">
-          <strong>Asking is not the same as being excused.</strong> A request only counts once somebody approves it, so
-          keep practising if you can — and if you cannot, that is exactly what this form is for.
+          Ill, at an exam, on a placement drive or away for the college? Ask here and the placement cell can excuse
+          those days. <strong>A request counts only once it is approved.</strong>
         </p>
       </header>
 
@@ -58,7 +53,7 @@ export default async function AccountLeavePage() {
         {leaves.length === 0 ? (
           <EmptyState
             title="Nothing yet"
-            description="When you ask for days to be excused, they appear here with the decision."
+            description="Your requests and their decisions appear here."
           />
         ) : (
           <ul className="space-y-4">
@@ -92,9 +87,7 @@ export default async function AccountLeavePage() {
       <section className="space-y-2 border-t border-border pt-5 text-sm text-text-secondary">
         <h2 className="font-display text-base font-semibold text-text">If a request is refused</h2>
         <p className="max-w-2xl">
-          The note above says why, and it is usually something you can put right — a certificate that was not attached,
-          or dates that did not match. You can ask again. If you think the decision is wrong, the placement cell will
-          look at it again; nothing here is final and nothing here is automatic.
+          The note says why. You can ask again, or ask the placement cell to look at the decision again.
         </p>
       </section>
     </div>
