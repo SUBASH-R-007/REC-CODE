@@ -41,7 +41,7 @@ export function ContinueCard({
           Continue
         </h2>
         <p className="mt-2 text-sm text-text-secondary">
-          No problems are published yet. They appear here the moment the content team publishes them.
+          No problems are published yet. Check back soon.
         </p>
         <ButtonLink href="/problems" variant="outline" className="mt-4">
           Browse problems

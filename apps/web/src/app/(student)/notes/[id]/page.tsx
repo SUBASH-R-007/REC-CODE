@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { ButtonLink, Card } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { getCurrentUser } from "@/lib/auth/session";
 import { renderMarkdown } from "@/lib/markdown";
 import { DeleteNoteButton } from "@/components/notes/delete-note-button";
@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 /** One of the viewer's notes, rendered through the sanitised Markdown helper. */
 export default async function NotePage({ params }: Params) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("notes");
   const { id } = await params;
   const note = await getOwnNote(id, user.id);
   if (!note) notFound();

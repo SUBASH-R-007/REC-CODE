@@ -46,31 +46,33 @@ export function XpRulesForm({ initial }: { initial: XpRulesValues }) {
   const num = (key: keyof XpRulesValues) => Number(values[key]);
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setOpen(true);
-      }}
-    >
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {FIELDS.map((f) => (
-          <Field key={f.key} label={f.label} htmlFor={`${id}-${f.key}`} hint={f.hint}>
-            <Input
-              id={`${id}-${f.key}`}
-              type="number"
-              step={f.step}
-              required
-              value={values[f.key]}
-              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-            />
-          </Field>
-        ))}
-      </div>
-      <Button type="submit">
-        <Save className="h-4 w-4" aria-hidden />
-        Save XP rules
-      </Button>
+    <>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {FIELDS.map((f) => (
+            <Field key={f.key} label={f.label} htmlFor={`${id}-${f.key}`} hint={f.hint}>
+              <Input
+                id={`${id}-${f.key}`}
+                type="number"
+                step={f.step}
+                required
+                value={values[f.key]}
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+              />
+            </Field>
+          ))}
+        </div>
+        <Button type="submit">
+          <Save className="h-4 w-4" aria-hidden />
+          Save XP rules
+        </Button>
+      </form>
       {open && (
         <ReasonDialog
           open
@@ -97,6 +99,6 @@ export function XpRulesForm({ initial }: { initial: XpRulesValues }) {
           }}
         />
       )}
-    </form>
+    </>
   );
 }

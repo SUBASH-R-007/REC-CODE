@@ -1,21 +1,27 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import {
   SEB_CONFIG_KEY_HEADER,
+  SEB_REFUSAL_MESSAGES,
   SEB_REQUEST_HASH_HEADER,
   matchesAnyCidr,
-  sebUrlFor,
+  sebConfigKey,
+  sebConfigOptionsFor,
+  sebUrlCandidates,
   verifySeb,
   type ProctorMode,
+  type SebKeys,
   type SebVerdict,
 } from "@recx/shared";
 import { audit } from "@/lib/audit";
+import { SESSION_COOKIE, hashSessionToken } from "@/lib/auth/session-token";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { noteExamBrowserSeen, verifyExamBrowserRequest } from "@/lib/exam/exam-browser";
 import { EXAM_BROWSER_SETTING_KEY, versionFloorOf } from "@/lib/exam/exam-browser-setting";
 import { requestIp } from "@/lib/ip";
+import { forwardedMethod, forwardedPath, requestUrlCandidates } from "@/lib/exam/request-url";
 
 /**
  * Hall containment (Phase 6d): the network allowlist and Safe Exam Browser.
@@ -48,6 +54,13 @@ export interface ContainmentResult {
   readonly ok: boolean;
   readonly refusal?: ContainmentRefusal;
   readonly message?: string;
+  /**
+   * The browser check's own verdict behind `refusal` — `absent`,
+   * `mismatch`, `not_configured`, … — so Start can tell a candidate in an
+   * ordinary browser from one inside SEB with the wrong file, which need
+   * opposite advice.
+   */
+  readonly detail?: string;
   /**
    * Allowlist entries that are not CIDR blocks. A misconfiguration an
    * invigilator has to see, never a reason to refuse a candidate.
@@ -86,6 +99,11 @@ export async function checkContainment(args: {
   };
   /** False on the heartbeat path, so a refusal is not audited 360 times an hour. */
   readonly audited?: boolean;
+  /**
+   * Set only by `checkPageContainment`: the signed-in session rendering the
+   * page and the one the sitting is locked to. See `pageRenderVouched`.
+   */
+  readonly pageRender?: { readonly sessionId: string | null; readonly lockSessionId: string | null };
 }): Promise<ContainmentResult> {
   const mode = args.attempt.proctorMode as ProctorMode;
 
@@ -137,8 +155,8 @@ export async function checkContainment(args: {
 
   // ── Safe Exam Browser ──────────────────────────────────────────────────
   if (mode === "KIOSK_SEB") {
-    const verdict = await verifySebRequest(args.request, args.attempt.examSessionId);
-    if (!verdict.ok) {
+    const verdict = await verifySebRequest(args.request, args.attempt.examSessionId, args.attempt.assessmentId);
+    if (!verdict.ok && !pageRenderVouched(verdict.refusal, args.pageRender)) {
       if (args.audited !== false) {
         await audit({
           actorId: null,
@@ -150,7 +168,14 @@ export async function checkContainment(args: {
           metadata: { refusal: verdict.refusal, examSessionId: args.attempt.examSessionId },
         });
       }
-      return { ok: false, refusal: "seb_required", message: verdict.message, invalidCidrs, networkUnrestricted };
+      return {
+        ok: false,
+        refusal: "seb_required",
+        message: verdict.message,
+        detail: verdict.refusal,
+        invalidCidrs,
+        networkUnrestricted,
+      };
     }
   }
 
@@ -167,11 +192,13 @@ export async function checkContainment(args: {
      */
     const verdict = await verifyExamBrowserRequest({
       request: args.request,
-      absoluteUrl: args.request.url,
+      // Every spelling of the URL the browser could have signed -- never
+      // `request.url` alone, whose host Next rewrites (lib/exam/request-url.ts).
+      absoluteUrl: requestUrlCandidates(args.request, appUrl()),
       expectedSittingId: args.attempt.examBrowserSittingId ?? null,
       versionFloor: await examBrowserVersionFloor(),
     });
-    if (!verdict.ok) {
+    if (!verdict.ok && !pageRenderVouched(verdict.refusal, args.pageRender)) {
       if (args.audited !== false) {
         await audit({
           actorId: null,
@@ -187,6 +214,7 @@ export async function checkContainment(args: {
         ok: false,
         refusal: "recx_browser_required",
         message: verdict.message,
+        detail: verdict.refusal,
         invalidCidrs,
         networkUnrestricted,
       };
@@ -196,7 +224,7 @@ export async function checkContainment(args: {
      * a write per heartbeat to say "still the same version" buys a line on
      * a screen at the cost of a row lock on every sitting in the hall.
      */
-    if (args.audited !== false) await noteExamBrowserSeen(verdict.sittingId, verdict.version);
+    if (verdict.ok && args.audited !== false) await noteExamBrowserSeen(verdict.sittingId, verdict.version);
   }
 
   return ok({ invalidCidrs, networkUnrestricted });
@@ -274,20 +302,129 @@ export async function sebKeysFor(examSessionId: string | null): Promise<{ config
   return { configKey: null, browserExamKey: null };
 }
 
-/** Verify one request's SEB headers. Exported so the readiness page can report it. */
-export async function verifySebRequest(request: Request, examSessionId: string | null): Promise<SebVerdict> {
-  return verifySeb({
-    // The URL SEB hashed, which is the one it requested — with the query
-    // string dropped on both sides so a parameter the client adds cannot
-    // change the hash input.
-    absoluteUrl: sebUrlFor(request.url),
-    keys: await sebKeysFor(examSessionId),
-    presented: {
-      configKeyHash: request.headers.get(SEB_CONFIG_KEY_HEADER),
-      requestHash: request.headers.get(SEB_REQUEST_HASH_HEADER),
-    },
-    sha256,
-  });
+/**
+ * May a PAGE render be let through a browser check that came back
+ * `mismatch`?
+ *
+ * Only a page render, only a `mismatch`, and only from the session the
+ * sitting is locked to. The case it exists for: the App Router re-fetches a
+ * page as `…?_rsc=<hash>`, and Next strips that parameter — and the router
+ * headers it is a hash of — before middleware or the page can see them
+ * (lib/exam/request-url.ts). The URL the exam browser signed is therefore
+ * unknowable to a page, and every re-render of a genuine sitting
+ * "mismatched": the paper was replaced by a refusal and the candidate lost
+ * the Submit button. That is the REC Exam Browser report this fixes.
+ *
+ * Why it is safe. `mismatch` means the browser's headers WERE sent — for
+ * REC Exam Browser, naming this attempt's own sitting, inside the clock
+ * window — and only the URL they cover could not be rebuilt. The session
+ * is the sitting's lock: the one that pressed Start inside the exam
+ * browser (for REC Exam Browser, a session issued only to that window). An
+ * ordinary browser has to sign in for itself, which is a different session
+ * and is refused exactly as before. API routes never get this: they have
+ * the real URL, and verify it exactly.
+ */
+function pageRenderVouched(
+  refusal: string,
+  page: { readonly sessionId: string | null; readonly lockSessionId: string | null } | undefined,
+): boolean {
+  return (
+    refusal === "mismatch" &&
+    page !== undefined &&
+    page.sessionId !== null &&
+    page.lockSessionId !== null &&
+    page.sessionId === page.lockSessionId
+  );
+}
+
+/** `APP_URL`, or null where the environment is not loaded (unit tests). */
+function appUrl(): string | null {
+  try {
+    return env().APP_URL;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every key pair a request for this paper may legitimately carry.
+ *
+ * The keys an administrator saved, when there are any — a college that
+ * hands out its own .seb file says so by saving its key, and that wins.
+ * Otherwise the Config Key of the file THIS deployment generates for the
+ * paper (packages/shared/src/seb-config.ts), once per origin the request
+ * could have been made on, since the file names the origin it was
+ * downloaded from. Before this, a paper with no saved key refused every
+ * candidate — including every one sitting in Safe Exam Browser with the
+ * very file this product gave them.
+ */
+export async function sebKeySetsFor(args: {
+  readonly request: Request;
+  readonly examSessionId: string | null;
+  readonly assessmentId?: string | null;
+}): Promise<SebKeys[]> {
+  const saved = await sebKeysFor(args.examSessionId);
+  if (saved.configKey || saved.browserExamKey) return [saved];
+  if (!args.assessmentId) return [];
+
+  let slug: string | null = null;
+  try {
+    const paper = await db.assessment.findUnique({ where: { id: args.assessmentId }, select: { slug: true } });
+    slug = paper?.slug ?? null;
+  } catch (error) {
+    console.error("[exam] could not read the paper to derive its SEB key:", error);
+  }
+  if (!slug) return [];
+
+  const origins = new Set<string>();
+  for (const candidate of requestUrlCandidates(args.request, appUrl())) {
+    try {
+      origins.add(new URL(candidate).origin);
+    } catch {
+      // Not a URL, so not an origin a file was written for.
+    }
+  }
+  return [...origins].map((origin) => ({
+    configKey: sebConfigKey(sebConfigOptionsFor(origin, slug), sha256),
+    browserExamKey: null,
+  }));
+}
+
+/**
+ * Verify one request's SEB headers. Exported so the readiness page can
+ * report it.
+ *
+ * Tried against every key pair (`sebKeySetsFor`) and every spelling of the
+ * URL SEB hashed (`requestUrlCandidates` × `sebUrlCandidates`): the host the
+ * browser used rather than the one Next rewrote it to, and the query string
+ * kept — SEB hashes it — with the bare path still accepted.
+ */
+export async function verifySebRequest(
+  request: Request,
+  examSessionId: string | null,
+  assessmentId?: string | null,
+): Promise<SebVerdict> {
+  const keySets = await sebKeySetsFor({ request, examSessionId, assessmentId });
+  if (keySets.length === 0) {
+    return { ok: false, refusal: "not_configured", message: SEB_REFUSAL_MESSAGES.not_configured };
+  }
+  const presented = {
+    configKeyHash: request.headers.get(SEB_CONFIG_KEY_HEADER),
+    requestHash: request.headers.get(SEB_REQUEST_HASH_HEADER),
+  };
+  const urls = [...new Set(requestUrlCandidates(request, appUrl()).flatMap(sebUrlCandidates))];
+
+  let refused: SebVerdict | null = null;
+  for (const keys of keySets) {
+    for (const absoluteUrl of urls) {
+      const verdict = verifySeb({ absoluteUrl, keys, presented, sha256 });
+      if (verdict.ok) return verdict;
+      // `mismatch` outranks `absent`: headers that were sent and are wrong
+      // are the more useful thing to report.
+      if (refused === null || verdict.refusal === "mismatch") refused = verdict;
+    }
+  }
+  return refused!;
 }
 
 /**
@@ -321,9 +458,20 @@ export async function checkPageContainment(args: {
     readonly proctorMode: string;
     /** The REC Exam Browser sitting, for KIOSK_RECX. Null for every other mode. */
     readonly examBrowserSittingId?: string | null;
+    /** The signed-in session the sitting is locked to (`AssessmentAttempt.lockSessionId`). */
+    readonly lockSessionId?: string | null;
   };
 }): Promise<ContainmentResult> {
-  return checkContainment({ request: await pageRequest(args.pathname), attempt: args.attempt, audited: true });
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const session = token
+    ? await db.session.findUnique({ where: { tokenHash: hashSessionToken(token) }, select: { id: true } })
+    : null;
+  return checkContainment({
+    request: await pageRequest(args.pathname),
+    attempt: args.attempt,
+    audited: true,
+    pageRender: { sessionId: session?.id ?? null, lockSessionId: args.attempt.lockSessionId ?? null },
+  });
 }
 
 /**
@@ -341,5 +489,18 @@ export async function pageRequest(pathname: string): Promise<Request> {
   const host = incoming.get("x-forwarded-host") ?? incoming.get("host") ?? new URL(env().APP_URL).host;
   const proto =
     incoming.get("x-forwarded-proto") ?? (/^(localhost|127\.|\[::1\])/.test(host) ? "http" : "https");
-  return new Request(`${proto}://${host}${pathname}`, { headers: new Headers(incoming) });
+  /**
+   * The path WITH its query, and the method, as the middleware saw them
+   * (lib/exam/request-url.ts). Both exam browsers sign the query, and the
+   * App Router re-fetches a page as `?_rsc=…`: rebuilt from the pathname
+   * alone, that re-render failed verification and the paper was replaced by
+   * a refusal halfway through a sitting. Used only when it is a request for
+   * this very page, so one page can never be verified as another.
+   */
+  const forwarded = forwardedPath(incoming);
+  const sameRoute = forwarded !== null && (forwarded === pathname || forwarded.startsWith(`${pathname}?`));
+  return new Request(`${proto}://${host}${sameRoute ? forwarded : pathname}`, {
+    method: forwardedMethod(incoming) ?? "GET",
+    headers: new Headers(incoming),
+  });
 }

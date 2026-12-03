@@ -15,7 +15,24 @@ import { readFile } from "node:fs/promises";
  * heartbeating its failures (the web app quarantines it). Outside
  * production, RECX_DEV_ALLOW_UNHARDENED_HOST=1 lets a development box (WSL2
  * cannot be hardened) take jobs anyway, with a loud warning.
+ *
+ * Root-only settings. The worker runs as `recjudge`, and on Ubuntu 24.04's
+ * kernel net.core.bpf_jit_harden is mode 0600 — so the worker could never
+ * read it, and every production node built from infra/judge/cloud-init.yaml
+ * refused every job (found by building one, 2026-11-30). verify-host.sh,
+ * which systemd runs AS ROOT immediately before the worker
+ * (`ExecStartPre=+`), records what it verified in ROOT_ATTESTATION, a
+ * root-owned file in a root-owned directory. A key the worker cannot read
+ * itself (EACCES/EPERM) is taken from that record — still a value read and
+ * checked against the expected one, by root, seconds earlier. A key the
+ * worker CAN read is always read live, so drift after the root check (Ubuntu's
+ * apport rewrote fs.suid_dumpable and kernel.core_pattern a second after it,
+ * on the same build) is still caught. No record, or no line for the key, is
+ * still "unverifiable".
  */
+
+/** Written by infra/judge/verify-host.sh (root) after it passes; `key=value` per line. */
+export const ROOT_ATTESTATION = "/run/recjudge-host/verified-sysctls";
 
 export interface RequiredSysctl {
   key: string;
@@ -129,14 +146,41 @@ export type TextReader = (path: string) => Promise<string>;
 
 const readText: TextReader = (path) => readFile(path, "utf8");
 
+/** `key=value` lines of the root attestation; anything malformed is ignored. */
+export function parseRootAttestation(text: string): Map<string, string> {
+  const values = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    const at = line.indexOf("=");
+    if (at <= 0) continue;
+    values.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
+  }
+  return values;
+}
+
 /** Read every required key and /proc/modules, then evaluate. Never throws. */
 export async function checkHostHardening(read: TextReader = readText): Promise<HardeningReport> {
   const readings = new Map<string, SysctlReading>();
+  let attested: Map<string, string> | null = null;
   for (const { key } of REQUIRED_SYSCTLS) {
     try {
       readings.set(key, { value: await read(sysctlPath(key)) });
     } catch (error) {
-      readings.set(key, { error: errnoCode(error) });
+      const code = errnoCode(error);
+      if (code === "EACCES" || code === "EPERM") {
+        if (attested === null) {
+          try {
+            attested = parseRootAttestation(await read(ROOT_ATTESTATION));
+          } catch {
+            attested = new Map();
+          }
+        }
+        const value = attested.get(key);
+        if (value !== undefined) {
+          readings.set(key, { value });
+          continue;
+        }
+      }
+      readings.set(key, { error: code });
     }
   }
   let modules: { text: string } | { error: string };

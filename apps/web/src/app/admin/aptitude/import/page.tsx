@@ -28,7 +28,7 @@ export default async function AptitudeImportPage({ searchParams }: { searchParam
     <div className="space-y-8">
       <AdminPageHeader
         title="Import aptitude questions"
-        description="A CSV from the LMS question bank, or an export from here with your corrections. One bad row never discards the file."
+        description="Upload a CSV from the LMS question bank or an export from here. Bad rows are skipped and listed."
         back={{ href: "/admin/aptitude", label: "Aptitude bank" }}
       />
 

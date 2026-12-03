@@ -163,8 +163,9 @@ export async function applyRosterPlan(
         handle,
         role: "STUDENT" as const,
         status: "ACTIVE" as const,
-        // An account created with no password is not locked out: the sign-in
-        // page's "never set one?" link mints a one-time link to choose one.
+        // An account created with no password signs in through the LMS, or
+        // is given a temporary password from its student page (there is no
+        // emailed link: this deployment sends no mail, 2026-12-01).
         // With an initial password it must be replaced at first sign-in, and
         // the CHECK on User refuses the flag without a hash.
         passwordHash: options.initialPasswordHash ?? null,

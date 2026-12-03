@@ -1,7 +1,9 @@
 import "server-only";
 import {
+  drawnVersions,
   paperLanguageLabel,
   parseAttemptLayout,
+  questionVersionFor,
   scoreAttempt,
   type AttemptResult,
   type CodingMarkingInput,
@@ -120,6 +122,9 @@ export async function myAssessmentResult(args: {
               problemVersionId: true,
               moderation: true,
               problemVersion: { select: { title: true, problem: { select: { displayCode: true } } } },
+              // Question pools: the candidate is told about the problem
+              // THEY drew, by its own title.
+              alternatives: { select: { problemVersionId: true, problemVersion: { select: { title: true } } } },
             },
           },
           mcqs: {
@@ -161,11 +166,25 @@ export async function myAssessmentResult(args: {
   const chosen = new Map(attempt.mcqAnswers.map((a) => [a.mcqId, a.chosenIndex]));
 
   let laid: ReadonlyArray<{ mcqId: string; optionOrder: readonly number[] }> = [];
+  let drawn: Map<string, string> | null = null;
   try {
-    laid = parseAttemptLayout(attempt.layout).mcqs ?? [];
+    const parsed = parseAttemptLayout(attempt.layout);
+    laid = parsed.mcqs ?? [];
+    drawn = drawnVersions(parsed.questions);
   } catch {
     laid = [];
+    drawn = null;
   }
+  /** Which problem each coding question asked this candidate (question pools). */
+  const versionOf = (problem: (typeof paper.problems)[number]): string =>
+    questionVersionFor({ question: problem, drawn, answered: (version) => latest.has(version) });
+  const titleOf = (problem: (typeof paper.problems)[number]): string => {
+    const version = versionOf(problem);
+    return (
+      problem.alternatives.find((alternative) => alternative.problemVersionId === version)?.problemVersion.title ??
+      problem.problemVersion.title
+    );
+  };
 
   const mcqs = laid.flatMap((entry) => {
     const row = mcqById.get(entry.mcqId);
@@ -189,7 +208,7 @@ export async function myAssessmentResult(args: {
   });
 
   const coding: CodingMarkingInput[] = paper.problems.map((problem) => {
-    const submission = latest.get(problem.problemVersionId);
+    const submission = latest.get(versionOf(problem));
     return {
       questionId: problem.id,
       points: problem.points,
@@ -232,11 +251,11 @@ export async function myAssessmentResult(args: {
     })),
     ...result.coding.marks.map((mark) => {
       const problem = paper.problems.find((p) => p.id === mark.questionId);
-      const submission = problem ? latest.get(problem.problemVersionId) : undefined;
+      const submission = problem ? latest.get(versionOf(problem)) : undefined;
       return {
         kind: "coding" as const,
         position: problem?.position ?? 0,
-        label: problem ? problem.problemVersion.title : "A coding question",
+        label: problem ? titleOf(problem) : "A coding question",
         outcome: mark.outcome,
         points: mark.points,
         maxPoints: mark.maxPoints,

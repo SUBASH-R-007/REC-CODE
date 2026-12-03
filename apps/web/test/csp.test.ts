@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { themeInitScript, THEME_SCRIPT_CSP_HASH, THEME_STORAGE_KEY } from "@/lib/theme-script";
-import { buildCsp, config } from "@/middleware";
+import { NextRequest } from "next/server";
+import { buildCsp, config, middleware } from "@/middleware";
 
 function directives(csp: string): Map<string, string[]> {
   const map = new Map<string, string[]>();
@@ -100,5 +101,25 @@ describe("middleware matcher", () => {
         { type: "header", key: "purpose", value: "prefetch" },
       ]),
     );
+  });
+});
+
+describe("the request path and method reach the render", () => {
+  /**
+   * Both exam browsers sign the URL they asked for, query included, and a
+   * page render has no Request to read it from. Forwarded by the
+   * middleware and always overwritten, so a client cannot choose the URL
+   * its own request is verified against.
+   */
+  it("forwards the path with its query, and the method, over anything the client sent", () => {
+    const response = middleware(
+      new NextRequest("http://127.0.0.1:3000/assessments/a/readiness?refused=seb_required", {
+        headers: { "x-recx-request-path": "/somewhere/else", "x-recx-request-method": "DELETE" },
+      }),
+    );
+    expect(response.headers.get("x-middleware-request-x-recx-request-path")).toBe(
+      "/assessments/a/readiness?refused=seb_required",
+    );
+    expect(response.headers.get("x-middleware-request-x-recx-request-method")).toBe("GET");
   });
 });

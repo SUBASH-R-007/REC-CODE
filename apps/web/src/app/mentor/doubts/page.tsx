@@ -33,9 +33,7 @@ export default async function MentorDoubtsPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Questions</h1>
         <p className="max-w-2xl text-sm text-text-secondary">
-          Students who are stuck, oldest first. Your reply carries a TA / mentor badge. Point at the idea they are
-          missing rather than pasting the answer — the solutions half of the discussion is for people who have already
-          solved it, and a full answer here walks around that.
+          Students who are stuck, oldest first. Point them at the missing idea rather than posting the answer.
         </p>
       </header>
 

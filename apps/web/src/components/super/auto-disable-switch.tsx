@@ -66,20 +66,11 @@ export function AutoDisableSwitch({
       <div className="space-y-3 rounded-xl border border-warning/40 bg-warning-subtle p-4 text-sm">
         <h3 className="font-display text-base font-semibold">Before you turn this on</h3>
         <p>
-          With this off, the worst this policy can do to a student is pause their place on the leaderboard and their
-          contest entry — and one solved problem undoes it, with nobody&apos;s permission. With it on, an account can be
-          closed by a scheduled job at two in the morning while the person it belongs to is asleep, or in hospital, or
-          sitting an exam somewhere this platform never heard about.
+          With this off, the most the policy does is a pause that one solved problem undoes. With it on, the nightly job
+          can <strong>close</strong> a student&apos;s account without anyone checking first.
         </p>
         <p>{AUTO_DISABLE_FLOOR_REASON}</p>
-        <p>
-          The counter already excludes holidays, exam weeks, placement weeks and approved leave, and it refuses to
-          escalate anybody at all while the calendar is incomplete. None of that makes it right about a particular
-          student on a particular morning. A human reading a list of names does.
-        </p>
-        <p className="font-medium">
-          The platform works without this. Nothing in the spec, and nothing the placement cell has asked for, needs it.
-        </p>
+        <p className="font-medium">Nothing else on the platform needs this switched on.</p>
       </div>
 
       <p className="text-sm">

@@ -18,7 +18,7 @@ export function SubmissionsTab({ slug, rows, limit }: { slug: string; rows: Hist
       <EmptyState
         compact
         title="No submissions yet"
-        description="Submit your solution and every attempt will be listed here with its verdict."
+        description="Your submissions and their verdicts will be listed here."
       />
     );
   }

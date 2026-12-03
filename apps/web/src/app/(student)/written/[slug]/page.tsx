@@ -8,7 +8,7 @@ import {
   formatCampusTime,
   scoreLine,
 } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { loadPromptForStudent } from "@/server/queries/written";
 import { AnswerForm } from "@/components/written/answer-form";
 import { Rubric } from "@/components/written/rubric";
@@ -26,7 +26,7 @@ export const metadata: Metadata = { title: "Written answer" };
  * publishing it beforehand.
  */
 export default async function WrittenPromptPage({ params }: { params: Promise<{ slug: string }> }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("written");
   const { slug } = await params;
   const found = await loadPromptForStudent(user.id, slug);
   if (!found) notFound();
@@ -83,7 +83,7 @@ export default async function WrittenPromptPage({ params }: { params: Promise<{ 
           title={answer?.status === "SUBMITTED" ? "What you handed in" : "Your answer"}
           subtitle={
             answer?.status === "SUBMITTED"
-              ? "Waiting for a TA to read it. Ask them to hand it back if you need to change it."
+              ? "Waiting for a TA. To change it, ask them to hand it back."
               : undefined
           }
         />

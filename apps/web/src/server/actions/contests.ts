@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
 import { requestIpHash } from "@/lib/ip";
@@ -45,6 +46,7 @@ function audienceWhere(user: { batchYear: number | null; departmentCode: string 
 export async function registerForContest(input: ContestSlugInput): Promise<ActionResult<{ kind: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "contests");
     const parsed = slugSchema.parse(input);
 
     if (user.status === "SOFT_RESTRICTED") {
@@ -93,6 +95,7 @@ export async function registerForContest(input: ContestSlugInput): Promise<Actio
 export async function startVirtualContest(input: ContestSlugInput): Promise<ActionResult<{ startsAt: Date }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "contests");
     const parsed = slugSchema.parse(input);
 
     const contest = await db.contest.findFirst({

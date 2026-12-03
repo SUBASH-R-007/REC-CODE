@@ -20,6 +20,8 @@ const h = vi.hoisted(() => {
   };
   type Where = { problemVersionId?: string; tier?: { in: number[] } };
   const db = {
+    // No live sitting holds this problem (lib/exam/live-sitting.ts).
+    assessmentAttempt: { findFirst: async () => null },
     problem: { findUnique: vi.fn(async () => rows.problem) },
     userProblemStatus: { findUnique: vi.fn(async () => rows.status) },
     problemActivity: { findUnique: vi.fn(async () => rows.activity) },

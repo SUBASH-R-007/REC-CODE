@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { runAction, type ActionResult } from "@/lib/errors";
 import { advanceSection, saveAnswer, serveIndex } from "@/lib/aptitude/sitting";
 import { finaliseMock } from "@recx/db/mock";
@@ -38,6 +39,7 @@ const startSchema = z.object({ slug: z.string().trim().min(3).max(60) }).strict(
 export async function startMock(input: unknown): Promise<ActionResult<{ attemptId: string; resumed: boolean }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const { slug } = startSchema.parse(input);
     const started = await startOrResumeMock({ userId: user.id, slug, now: new Date() });
     revalidatePath(`/aptitude/mock/${slug}`);
@@ -50,6 +52,7 @@ const serveSchema = z.object({ attemptId, index: z.number().int().min(0).max(199
 export async function serveMockQuestion(input: unknown): Promise<ActionResult<{ highWaterIndex: number }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const parsed = serveSchema.parse(input);
     return serveIndex({ ...parsed, userId: user.id });
   }, "serveMockQuestion");
@@ -72,6 +75,7 @@ const answerSchema = z
 export async function saveMockAnswer(input: unknown): Promise<ActionResult<{ saved: true; index: number }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const parsed = answerSchema.parse(input);
     return saveAnswer({ ...parsed, userId: user.id }, new Date());
   }, "saveMockAnswer");
@@ -84,6 +88,7 @@ export async function advanceMockSection(
 ): Promise<ActionResult<{ position: number; finished: boolean }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const parsed = advanceSchema.parse(input);
     const moved = await advanceSection({ attemptId: parsed.attemptId, userId: user.id, now: new Date() });
     revalidatePath(`/aptitude/mock/attempt/${parsed.attemptId}`);
@@ -94,6 +99,7 @@ export async function advanceMockSection(
 export async function finaliseMockAttempt(input: unknown): Promise<ActionResult<{ attemptId: string; percent: number }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const parsed = advanceSchema.parse(input);
     const result = await finaliseMock(db, {
       attemptId: parsed.attemptId,
@@ -129,6 +135,7 @@ const practiceSchema = z
 export async function answerPractice(input: unknown): Promise<ActionResult<Awaited<ReturnType<typeof answerPracticeQuestion>>>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const parsed = practiceSchema.parse(input);
     return answerPracticeQuestion({ ...parsed, userId: user.id, at: new Date() });
   }, "answerPractice");
@@ -138,7 +145,8 @@ const servedSchema = z.object({ questionId }).strict();
 
 export async function recordPracticeQuestionServed(input: unknown): Promise<ActionResult<{ recorded: true }>> {
   return runAction(async () => {
-    await requireActionUser();
+    const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const parsed = servedSchema.parse(input);
     await recordPracticeServed(parsed.questionId, new Date());
     return { recorded: true as const };

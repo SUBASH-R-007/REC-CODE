@@ -104,14 +104,15 @@ const ROUTE_EXEMPT_PREFIXES = [
    */
   "apps/web/src/app/api/vitals/",
   /**
-   * Phase 11a: forgot-password and reset-password. There is no actor to
-   * authenticate — one is asked for by somebody who cannot sign in, and the
-   * other IS the credential. What stands in for a guard is the same-origin
-   * check, the body cap, a rate limit on the hashed identifier and the
-   * hashed address, and an answer that is identical whether or not the
-   * account exists (apps/web/test/password-reset.test.ts).
+   * 2026-12-01: change-password, from the sign-in page, and Phase 11a's
+   * reset-password (now dormant: no link can be issued without mail). There
+   * is no actor to authenticate: the current password, or the link, IS the
+   * credential. What stands in for a guard is the same-origin check, the
+   * body cap, sign-in's rate limits, and an answer that is identical
+   * whether or not the account exists (apps/web/test/change-password-public.test.ts,
+   * apps/web/test/password-reset.test.ts).
    */
-  "apps/web/src/app/api/auth/forgot-password/",
+  "apps/web/src/app/api/auth/change-password/",
   "apps/web/src/app/api/auth/reset-password/",
   /**
    * Phase 14b: REC Exam Browser spends its launch token here. There is no

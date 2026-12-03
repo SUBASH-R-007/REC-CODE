@@ -91,13 +91,11 @@ export default async function AttemptAuditPage({
       </div>
 
       <p className="rounded-lg border border-border p-3 text-sm text-text-secondary">
-        These are signals, not findings. A dropped connection is never a finding; a paste of sample input or of the
-        candidate&apos;s own earlier code is normal; developer tools, a second screen and an automation hint are
-        context only. Nothing here penalises anybody by itself — the band, the points and the verdict are on the{" "}
+        These are signals, not findings, and penalise nobody by themselves. Decisions are made on the{" "}
         <Link className="underline" href="/admin/integrity">
           integrity review
         </Link>
-        , where a person decides.
+        .
       </p>
 
       <Card>
@@ -106,7 +104,7 @@ export default async function AttemptAuditPage({
           {audit.byKind.length === 0 ? (
             <EmptyState
               title="Nothing was recorded"
-              description="This sitting produced no proctoring signals at all. On an ADVISORY paper sat in one window, that is the ordinary case."
+              description="This sitting produced no proctoring signals."
             />
           ) : (
             <ul className="flex flex-wrap gap-2">
@@ -128,11 +126,8 @@ export default async function AttemptAuditPage({
           />
           <CardBody>
             <p className="mb-3 text-sm text-text-secondary">
-              The exam page runs in a window the candidate can put their own JavaScript into, so its account of its own
-              focus, full-screen state and monitor count can be edited or silenced. The exam browser signs with a key
-              the page never sees. Where the two agree, that is ordinary. Where the browser saw something the page did
-              not report, the page&rsquo;s instrumentation did not report it — which is worth asking about, and is not
-              by itself an answer.
+              The exam browser&rsquo;s signed record is harder to tamper with than the page&rsquo;s. A mismatch is worth
+              asking about, not an answer by itself.
             </p>
             <div role="region" tabIndex={0} aria-label="What each witness saw" className="overflow-x-auto rounded-xl border border-border">
               <table className="w-full min-w-[28rem] text-left text-sm">
@@ -172,8 +167,7 @@ export default async function AttemptAuditPage({
               </table>
             </div>
             <p className="mt-3 text-xs text-muted">
-              Counted differently on purpose: only the page&rsquo;s signals move the focus-warning counters above, so a
-              second witness cannot halve a candidate&rsquo;s allowance. Nothing here decides anything — a person does.
+              Only the page&rsquo;s signals count towards the focus warnings above.
             </p>
           </CardBody>
         </Card>
@@ -188,8 +182,7 @@ export default async function AttemptAuditPage({
           <CardBody>
             {audit.truncated ? (
               <p className="mb-3 rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">
-                Showing the first {AUDIT_EVENT_LIMIT}. This sitting stored more than that — said out loud rather than
-                silently cut, because a truncated list that looked complete would be the worst kind of evidence.
+                Showing the first {AUDIT_EVENT_LIMIT}; this sitting recorded more.
               </p>
             ) : null}
             <div role="region" tabIndex={0} aria-label="Recorded signals" className="overflow-x-auto rounded-xl border border-border">

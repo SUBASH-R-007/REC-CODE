@@ -51,9 +51,12 @@ function arg(name) {
 }
 const flag = (name) => process.argv.includes(name);
 
-// The build is served from .next (next.config.ts defaults distDir to it;
-// RECX_DIST_DIR is for running a second dev server beside a production one).
-const nextDir = resolve(webDir, ".next");
+// The build is read from next.config.ts's distDir: .next, or RECX_DIST_DIR
+// when that is set (a second build beside a running server, e.g.
+// `RECX_DIST_DIR=.next-prod-check`). served-html.mjs serves the same one,
+// since next() loads next.config.ts with the same environment.
+const distDir = process.env.RECX_DIST_DIR ?? ".next";
+const nextDir = resolve(webDir, distDir);
 const budgets = JSON.parse(readFileSync(join(webDir, "size-budgets.json"), "utf8"));
 const verbose = flag("--verbose");
 
@@ -63,7 +66,7 @@ function fail(message) {
 }
 
 if (!existsSync(join(nextDir, "BUILD_ID"))) {
-  fail("no production build in apps/web/.next (BUILD_ID missing) — run `next build` first.");
+  fail(`no production build in apps/web/${distDir} (BUILD_ID missing) — run \`next build\` first.`);
 }
 const readJson = (file) => JSON.parse(readFileSync(join(nextDir, file), "utf8"));
 const buildManifest = readJson("build-manifest.json");

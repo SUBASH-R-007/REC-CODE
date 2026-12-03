@@ -105,8 +105,7 @@ export default async function MenteePage({ params }: { params: Promise<{ menteeI
           <section className="space-y-3">
             <h2 className="font-display text-lg font-semibold">Breadth, topic by topic</h2>
             <p className="max-w-2xl text-sm text-text-secondary">
-              Unassisted solves per topic — the counts the breadth MINIMUM was taken over. The lowest one is what the
-              student&rsquo;s own page names as holding them back, so this is the list to open the conversation with.
+              Unassisted solves per topic. The lowest is what holds the student back.
             </p>
             <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
               {TOPICS.map((topic) => (
@@ -124,8 +123,7 @@ export default async function MenteePage({ params }: { params: Promise<{ menteeI
       )}
 
       <p className="max-w-2xl border-t border-border pt-5 text-xs text-muted">
-        This page shows coverage and activity. It deliberately does not show their code, their drafts, their private
-        notes or anything about proctoring — none of that would help the conversation, and all of it is theirs.
+        This page does not show the student&apos;s code, drafts, private notes or proctoring data.
       </p>
     </div>
   );

@@ -2,6 +2,7 @@ import { Prisma } from "@recx/db";
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { hitRateLimit } from "@/lib/rate-limit";
+import { hiddenSectionsFor } from "@/lib/student-tabs";
 import { escapeLikePattern, searchParamsSchema } from "@/app/api/search/query";
 import {
   SEARCH_RESULT_LIMIT,
@@ -59,6 +60,9 @@ export async function GET(request: Request): Promise<Response> {
       { status: 429, headers: { ...NO_STORE, "retry-after": String(Math.ceil(limited.retryAfterMs / 1000)) } },
     );
   }
+
+  // Problems hidden from students (/super/settings/tabs): nothing to find.
+  if ((await hiddenSectionsFor(user)).includes("problems")) return json({ results: [] } satisfies SearchResponse);
 
   const escaped = escapeLikePattern(q);
   const contains = `%${escaped}%`;

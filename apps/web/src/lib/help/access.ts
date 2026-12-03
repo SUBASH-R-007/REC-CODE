@@ -9,6 +9,7 @@ import {
   type HelpContext,
 } from "@recx/shared";
 import { db } from "@/lib/db";
+import { problemInLiveSitting } from "@/lib/exam/live-sitting";
 
 /**
  * THE help chokepoint. Every hint and editorial read or reveal — the panels,
@@ -18,7 +19,10 @@ import { db } from "@/lib/db";
  * CONTEST and ASSESSMENT get nothing, unconditionally.
  *
  * The context is always decided on the server (today the practice workspace
- * is PRACTICE); it is never taken from client input.
+ * is PRACTICE); it is never taken from client input. And a PRACTICE caller
+ * is overruled here: while the student is sitting a paper that contains the
+ * problem (lib/exam/live-sitting.ts), the problem is ASSESSMENT for them,
+ * because the same problem stays in the practice catalogue.
  */
 
 /**
@@ -59,7 +63,7 @@ export async function getHelpState(
   options: { now?: Date } = {},
 ): Promise<HelpState | null> {
   const key = { userId_problemId: { userId, problemId } };
-  const [problem, status, activity] = await Promise.all([
+  const [problem, status, activity, sitting] = await Promise.all([
     db.problem.findUnique({
       where: { id: problemId },
       select: { id: true, status: true, liveVersionId: true, editorialVisibleAt: true },
@@ -69,8 +73,11 @@ export async function getHelpState(
       select: { status: true, attempts: true, failedAttempts: true, assisted: true },
     }),
     db.problemActivity.findUnique({ where: key, select: { activeSeconds: true } }),
+    context === "PRACTICE" ? problemInLiveSitting(userId, problemId) : Promise.resolve(false),
   ]);
   if (!problem || problem.status !== "PUBLISHED" || !problem.liveVersionId) return null;
+  // The strictest context wins: a problem on a paper being sat gets no help.
+  const effective: HelpContext = sitting ? "ASSESSMENT" : context;
 
   const now = options.now ?? new Date();
   const attempts = status?.attempts ?? 0;
@@ -83,7 +90,7 @@ export async function getHelpState(
   return {
     problemId: problem.id,
     liveVersionId: problem.liveVersionId,
-    context,
+    context: effective,
     attempts,
     failedAttempts,
     solved,
@@ -91,7 +98,7 @@ export async function getHelpState(
     activeSeconds,
     editorialVisibleAt,
     now,
-    access: helpAccess({ context, attempts, failedAttempts, activeSeconds, solved, editorialVisibleAt, now }),
+    access: helpAccess({ context: effective, attempts, failedAttempts, activeSeconds, solved, editorialVisibleAt, now }),
   };
 }
 

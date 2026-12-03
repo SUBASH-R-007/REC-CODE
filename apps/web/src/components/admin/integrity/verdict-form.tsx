@@ -87,7 +87,7 @@ export function VerdictForm({
           maxLength={4_000}
           required
           rows={4}
-          placeholder="The snapshot timeline grows steadily over fifty minutes with failed runs in between; the single paste was 60 characters of sample input."
+          placeholder="What you saw in the record, and why it does or does not matter."
           className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         />
         <span className="mt-1 block text-xs text-text-secondary tabular-nums">

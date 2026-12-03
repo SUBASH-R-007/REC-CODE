@@ -56,9 +56,8 @@ export default async function HeatmapPage({
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Topic weakness by section</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          How many students in each section have fewer than {map.perTopicTarget} unassisted solves on each topic — the
-          PRODUCT tier&rsquo;s per-topic target. Unassisted means without a hint or an editorial, which is the only
-          count that tells you whether somebody could do it alone.
+          How many students in each section have fewer than {map.perTopicTarget} unassisted solves (no hint or
+          editorial) on each topic.
         </p>
         <p className="text-xs text-muted">
           From the run of {formatCampusDay(computedOn)}, over {describeCohort(filter)}.
@@ -139,10 +138,8 @@ export default async function HeatmapPage({
       )}
 
       <p className="max-w-3xl text-xs text-muted">
-        The TOP tier asks for {TIER_TARGETS.TOP.perTopic} unassisted solves per topic rather than{" "}
-        {TIER_TARGETS.PRODUCT.perTopic}, so the same grid read at interview depth is harsher everywhere. Neither
-        number is a pass mark: breadth is the LOWEST of the fourteen, so the thinnest column is what a student&rsquo;s
-        own page names as holding them back.
+        The top tier asks for {TIER_TARGETS.TOP.perTopic} unassisted solves per topic rather than{" "}
+        {TIER_TARGETS.PRODUCT.perTopic}. Neither is a pass mark.
       </p>
     </div>
   );

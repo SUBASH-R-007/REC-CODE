@@ -71,10 +71,24 @@ export default async function ValidatePage({ params, searchParams }: Props) {
         <CardBody className="space-y-4">
           <div role="status" aria-live="polite" className="space-y-2 text-sm">
             {readiness.frozen ? (
-              <p className="flex items-center gap-2 font-medium text-success">
-                <CheckCircle2 className="h-4 w-4" aria-hidden />
-                {live ? `Published revision ${readiness.revision}.` : `Revision ${readiness.revision} was published and has since been superseded or retired.`}
-              </p>
+              <>
+                <p className="flex items-center gap-2 font-medium text-success">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden />
+                  {live ? `Published revision ${readiness.revision}.` : `Revision ${readiness.revision} was published and has since been superseded or retired.`}
+                </p>
+                {readiness.publishedWithoutValidation && (
+                  <p className="flex items-center gap-2 font-medium text-warning">
+                    <CircleAlert className="h-4 w-4" aria-hidden />
+                    Published without validation: its time limits are the fallback limits, not measured ones.
+                  </p>
+                )}
+                {readiness.publishedWithoutReview && (
+                  <p className="flex items-center gap-2 font-medium text-warning">
+                    <CircleAlert className="h-4 w-4" aria-hidden />
+                    Published without a second admin&apos;s review.
+                  </p>
+                )}
+              </>
             ) : (
               <>
                 <p className="flex items-center gap-2 font-medium text-text">
@@ -82,6 +96,12 @@ export default async function ValidatePage({ params, searchParams }: Props) {
                   {PHASE_TEXT[v.phase] ?? v.phase}
                   {v.pending > 0 ? ` ${v.pending} run(s) pending.` : ""}
                 </p>
+                {readiness.approvedWithoutValidation && (
+                  <p className="flex items-center gap-2 text-warning">
+                    <CircleAlert className="h-4 w-4" aria-hidden />
+                    Approved without validation.
+                  </p>
+                )}
                 {readiness.blockers.length === 0 ? (
                   <p className="flex items-center gap-2 text-success">
                     <CheckCircle2 className="h-4 w-4" aria-hidden />
@@ -114,16 +134,17 @@ export default async function ValidatePage({ params, searchParams }: Props) {
               versionId={readiness.versionId}
               canValidate={!readiness.frozen}
               publishable={readiness.publishable}
+              canSkipValidation={readiness.publishableWithoutValidation}
               expectedProblemVersion={readiness.problemVersion}
             />
           )}
           {!readiness.frozen && !readiness.approved && (
             <p className="text-sm text-text-secondary">
-              Approval happens on the{" "}
+              {readiness.canPublishWithoutReview ? "New problem: publish it now, without review, from the " : "Approval happens on the "}
               <Link href={`/admin/problems/${problem.id}${rev !== null ? `?rev=${rev}` : ""}`} className="text-primary hover:underline">
                 problem page
               </Link>
-              : a second admin approves once validation is complete.
+              {readiness.canPublishWithoutReview ? "." : ": a second admin approves it."}
             </p>
           )}
         </CardBody>

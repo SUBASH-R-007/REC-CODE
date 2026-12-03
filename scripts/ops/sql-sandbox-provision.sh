@@ -10,7 +10,17 @@
 #
 # What it makes, and why each line is here:
 #
-#   recx_sql_student   the role a student's statement runs as. NOINHERIT,
+#   recx_sql_judge     the role the judge connects as (its "owner" URL). NOT
+#                      a superuser: CREATEROLE and the sandbox database, so
+#                      it can make each case's two throwaway roles and its
+#                      schema, and drop them (apps/sql-judge/src/sandbox.ts).
+#                      The author's setup runs as the case's own role, never
+#                      as this one. The bootstrap superuser (recx_sql_owner,
+#                      POSTGRES_USER) is used only by this script; the judge
+#                      refuses a superuser owner at boot. PostgreSQL 16+.
+#   recx_sql_student   the template a case's connections are made from (its
+#                      host, port, database and TLS settings), held by the
+#                      boot checks to the same rules as a case's role. NOINHERIT,
 #                      member of nothing, LOGIN only. No CREATE anywhere,
 #                      no TEMPORARY, and nothing on schema public — every
 #                      table it may read is granted per case by the owner
@@ -38,6 +48,7 @@ set -euo pipefail
 SECRETS_DIR="${RECX_SECRETS_DIR:-/run/recx/secrets}"
 SANDBOX_DB="${RECX_SANDBOX_DB:-recx_sql_sandbox}"
 OWNER="${RECX_SANDBOX_OWNER:-recx_sql_owner}"
+JUDGE="${RECX_SANDBOX_JUDGE:-recx_sql_judge}"
 STUDENT="${RECX_SANDBOX_STUDENT:-recx_sql_student}"
 HOST="${RECX_SANDBOX_HOST:-sandbox-db}"
 PORT="${RECX_SANDBOX_PORT:-5432}"
@@ -64,6 +75,13 @@ if [ -s "$student_url_file" ]; then
   student_password="$(sed -E 's|.*://[^:]+:([^@]+)@.*|\1|' "$student_url_file")"
 else
   student_password="$(head -c 24 /dev/urandom | base64 | tr -d '=+/' | cut -c1-32)"
+fi
+# The same for the judge's role: kept when the owner URL already names it. An
+# owner URL that still names the bootstrap superuser is replaced.
+if [ -s "$owner_url_file" ] && grep -q "://${JUDGE}:" "$owner_url_file"; then
+  judge_password="$(sed -E 's|.*://[^:]+:([^@]+)@.*|\1|' "$owner_url_file")"
+else
+  judge_password="$(head -c 24 /dev/urandom | base64 | tr -d '=+/' | cut -c1-32)"
 fi
 
 psql_as_owner() {
@@ -98,13 +116,27 @@ GRANT CONNECT ON DATABASE "${SANDBOX_DB}" TO "${STUDENT}";
 -- already refuses; revoking it means the refusal does not depend on that.
 REVOKE TEMPORARY ON DATABASE "${SANDBOX_DB}" FROM "${STUDENT}";
 
+-- The judge's own role: makes and drops each case's roles and schema, and is
+-- not a superuser. Owning the database gives it CREATE (for a case's schema)
+-- and the right to grant CONNECT to a case's roles.
+DO \$\$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${JUDGE}') THEN
+    EXECUTE format('ALTER ROLE %I LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS PASSWORD %L', '${JUDGE}', \$pw\$${judge_password}\$pw\$);
+  ELSE
+    EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS PASSWORD %L', '${JUDGE}', \$pw\$${judge_password}\$pw\$);
+  END IF;
+END
+\$\$;
+ALTER DATABASE "${SANDBOX_DB}" OWNER TO "${JUDGE}";
+
 COMMIT;
 SQL
 
-printf 'postgresql://%s:%s@%s:%s/%s' "$OWNER" "$owner_password" "$HOST" "$PORT" "$SANDBOX_DB" > "$owner_url_file"
+printf 'postgresql://%s:%s@%s:%s/%s' "$JUDGE" "$judge_password" "$HOST" "$PORT" "$SANDBOX_DB" > "$owner_url_file"
 printf 'postgresql://%s:%s@%s:%s/%s' "$STUDENT" "$student_password" "$HOST" "$PORT" "$SANDBOX_DB" > "$student_url_file"
 chmod 0600 "$owner_url_file" "$student_url_file"
 
-echo "sandbox ready: ${SANDBOX_DB} on ${HOST}:${PORT}, roles ${OWNER} and ${STUDENT}"
+echo "sandbox ready: ${SANDBOX_DB} on ${HOST}:${PORT}, judge role ${JUDGE} and student role ${STUDENT}"
 echo "wrote ${owner_url_file} and ${student_url_file} (0600). Neither password was printed."
 echo "the judge verifies the rest at boot: no application table, student unprivileged, self-check green."

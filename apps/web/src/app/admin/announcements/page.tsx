@@ -19,7 +19,7 @@ export default async function AdminAnnouncementsPage() {
     <>
       <AdminPageHeader
         title="Announcements"
-        description="Plain-text notices for your students: a notification, plus a dashboard banner until it ends or is archived."
+        description="Notices for your students, shown as a notification and a dashboard banner."
         actions={<ButtonLink href="/admin/announcements/new">New announcement</ButtonLink>}
       />
       <Card className="overflow-hidden">

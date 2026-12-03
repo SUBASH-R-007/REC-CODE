@@ -7,7 +7,13 @@
  * that adds the page. A group with no items is not rendered, and
  * test/shell-nav.test.ts fails if any href here has no page.tsx — the shell
  * never shows a dead link.
+ *
+ * A super-admin may hide some sections from students (/super/settings/tabs,
+ * registry in @recx/shared/student-tabs). The shell passes the hidden route
+ * prefixes to the helpers at the bottom; an empty list changes nothing.
  */
+
+import { hrefUnder } from "@recx/shared/student-tabs";
 
 export type NavIconKey =
   | "dashboard"
@@ -63,7 +69,7 @@ const SHEETS = item("/sheets", "Sheets", "sheets", "Curated problem sheets for p
 const LEARN = item("/learn", "Learn", "learn", "Guided topic tracks");
 // Phase 12c. In PRACTICE rather than ME, because revising is practice — and
 // a student who has to go looking for it under their own profile will not.
-const REVISION = item("/revision", "Revision", "revision", "Problems you solved, coming back on a spaced schedule");
+const REVISION = item("/revision", "Revision", "revision", "Solved problems, due for another go");
 const CONTESTS = item("/contests", "Contests", "contests", "Timed rounds, standings and your rating");
 const LEADERBOARD = item("/leaderboard", "Leaderboard", "leaderboard", "Weekly, monthly and all-time XP rankings");
 const PROFILE = item("/profile", "Profile", "profile", "Your progress, badges and settings");
@@ -74,7 +80,7 @@ const LEAVE = item(
   "/account/leave",
   "Excused days",
   "leave",
-  "Tell us about days you were ill or away, so they are not counted as time you did not practise",
+  "Ask for days you were ill or away to be excused",
 );
 
 export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
@@ -104,13 +110,13 @@ export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
         "/assessments",
         "Assessments",
         "assessments",
-        "Papers your department has set: what is coming, and your result once it is released",
+        "Tests your department has set, and your results",
       ),
       item(
         "/aptitude",
         "Aptitude",
         "aptitude",
-        "Quantitative, logical and verbal practice, and full mocks with worked explanations",
+        "Quantitative, logical and verbal practice, and full mocks",
       ),
       // Phase 9c. In ASSESS rather than ME, because readiness is a measure
       // of preparation and belongs beside the things that measure it — and
@@ -122,7 +128,7 @@ export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
         "/mock-interviews",
         "Mock interviews",
         "mock",
-        "Book half an hour with a TA, and read what they wrote afterwards",
+        "Book half an hour with a TA",
       ),
       // Phase 12e. Beside Readiness, because both answer "what should I do
       // before the drive" — and this one answers it with what companies
@@ -131,7 +137,7 @@ export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
         "/interviews",
         "Interviews",
         "interviews",
-        "What companies actually asked, reported by students here",
+        "What companies actually asked",
       ),
       // Phase 12i. After Interviews and before Readiness: the archive says
       // which rounds companies run, and this is where a student practises
@@ -140,13 +146,13 @@ export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
         "/written",
         "Written",
         "written",
-        "Design and written questions, marked by a TA against a published rubric",
+        "Design and written questions, marked by a TA",
       ),
       item(
         "/placement",
         "Readiness",
         "placement",
-        "How much of the placement preparation you have covered, and the most useful thing to do next",
+        "Your placement preparation, and what to do next",
       ),
     ]),
   },
@@ -183,4 +189,23 @@ export function isNavActive(pathname: string | null, entry: Pick<ShellNavItem, "
   const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
   if (path === entry.href) return true;
   return entry.match === "prefix" && path.startsWith(`${entry.href}/`);
+}
+
+/** Is `href` inside one of the hidden route prefixes? */
+export function isHiddenHref(href: string, hiddenPrefixes: readonly string[]): boolean {
+  return hiddenPrefixes.some((prefix) => hrefUnder(href, prefix));
+}
+
+/** The navigation a viewer sees once hidden sections are taken out (empty groups dropped). */
+export function navFor(hiddenPrefixes: readonly string[] = []): {
+  groups: ShellNavGroup[];
+  mobile: ShellNavItem[];
+  all: ShellNavItem[];
+} {
+  const keep = (entry: ShellNavItem) => !isHiddenHref(entry.href, hiddenPrefixes);
+  return {
+    groups: visibleGroups(NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter(keep) }))),
+    mobile: MOBILE_NAV.filter(keep),
+    all: allNavItems().filter(keep),
+  };
 }

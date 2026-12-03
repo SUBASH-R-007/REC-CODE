@@ -150,8 +150,7 @@ export function DeviceCheck({
       ) : (
         <>
           <p className="mt-2 text-xs text-text-secondary">
-            This assessment is bound to a device your department enrolled for you. Checking it now means there
-            is still time to sort out a problem — your clock has not started.
+            This assessment needs the device your department registered for you. Your clock has not started.
           </p>
           <button
             type="button"

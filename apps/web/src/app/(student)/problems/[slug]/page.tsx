@@ -3,10 +3,10 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
-import { DifficultyBadge, Skeleton, SolveStatus } from "@recx/design";
+import { ChevronLeft, Lock } from "lucide-react";
+import { DifficultyBadge, EmptyState, Skeleton, SolveStatus } from "@recx/design";
 import { aiUsable, getAiRuntime } from "@/lib/ai/settings";
-import { requireUser } from "@/lib/auth/guards";
+import { hiddenSectionsFor, requireStudentSectionPage } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { LANGUAGE_COOKIE } from "@/lib/drafts/keys";
 import { pickInitialLanguage } from "@/lib/drafts/merge";
@@ -14,6 +14,7 @@ import { loadServerDrafts } from "@/lib/drafts/server";
 import { slugSchema } from "@/lib/judge/submit-schema";
 import { CountsForContestChip } from "@/components/contests/counts-for-chip";
 import { findLiveContestEntry } from "@/lib/contests/entry";
+import { IN_SITTING_MESSAGE, problemInLiveSitting } from "@/lib/exam/live-sitting";
 import { getProblemWorkspace } from "@/server/queries/problems";
 import { HISTORY_LIMIT, recentSubmissions } from "@/server/queries/submissions";
 import { ActivityTracker } from "@/components/help/activity-tracker";
@@ -62,13 +63,34 @@ function PanelSkeleton() {
  * help chokepoint (their panels stream in under Suspense).
  */
 export default async function ProblemPage({ params }: Params) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("problems");
   const { slug } = await params;
   const problem = await load(slug);
   if (!problem) notFound();
 
+  /**
+   * A problem on a paper this student is sitting stays in the catalogue, so
+   * the workspace refuses it until the paper ends: no editor, no history,
+   * no help (lib/exam/live-sitting.ts). Submit, Run and the help chokepoint
+   * refuse on their own as well; this is what the student sees.
+   */
+  if (await problemInLiveSitting(user.id, problem.id)) {
+    return (
+      <EmptyState
+        icon={<Lock aria-hidden="true" />}
+        title="Not available during your paper"
+        description={IN_SITTING_MESSAGE}
+        action={
+          <Link href="/assessments" className="text-sm font-medium text-primary hover:underline">
+            Go to assessments
+          </Link>
+        }
+      />
+    );
+  }
+
   const key = { userId: user.id, problemId: problem.id };
-  const [history, serverDrafts, bookmark, progress, cookieStore, aiRuntime, contestEntry, myReports] = await Promise.all([
+  const [history, serverDrafts, bookmark, progress, cookieStore, aiRuntime, contestEntry, myReports, hidden] = await Promise.all([
     recentSubmissions(user.id, problem.id),
     loadServerDrafts(user.id, problem.id),
     db.bookmark.findUnique({ where: { userId_problemId: key }, select: { problemId: true } }),
@@ -90,6 +112,8 @@ export default async function ProblemPage({ params }: Params) {
      * suggestion to stop trying.
      */
     myReportsFor(user.id, problem.id),
+    // Sections a super-admin switched off for students: no bookmark toggle or contest chip for them.
+    hiddenSectionsFor(user),
   ]);
   // Whether the Assistant tab exists at all. The setting read is cache()d
   // per request, so asking here and again inside the panel is one query.
@@ -125,14 +149,16 @@ export default async function ProblemPage({ params }: Params) {
         </h1>
         <DifficultyBadge difficulty={problem.difficulty} />
         <SolveStatus status={solve} />
-        {contestEntry ? <CountsForContestChip entry={contestEntry} /> : null}
+        {contestEntry && !hidden.includes("contests") ? <CountsForContestChip entry={contestEntry} /> : null}
       </div>
-      <BookmarkButton
-        problemId={problem.id}
-        bookmarked={bookmark !== null}
-        label={problem.title}
-        className="h-(--ws-ctl)! w-(--ws-ctl)!"
-      />
+      {hidden.includes("bookmarks") ? null : (
+        <BookmarkButton
+          problemId={problem.id}
+          bookmarked={bookmark !== null}
+          label={problem.title}
+          className="h-(--ws-ctl)! w-(--ws-ctl)!"
+        />
+      )}
     </>
   );
 

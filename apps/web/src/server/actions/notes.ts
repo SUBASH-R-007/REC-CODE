@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { NotFoundError, RateLimitError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
@@ -57,6 +58,7 @@ function revalidateNotes(id?: string) {
 export async function createNote(input: NoteInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "notes");
     const data = noteInputSchema.parse(input);
     await spendWriteBudget(user.id);
 
@@ -79,6 +81,7 @@ export async function createNote(input: NoteInput): Promise<ActionResult<{ id: s
 export async function updateNote(input: NoteUpdateInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "notes");
     const data = noteUpdateSchema.parse(input);
     await spendWriteBudget(user.id);
 
@@ -102,6 +105,7 @@ export async function updateNote(input: NoteUpdateInput): Promise<ActionResult<{
 export async function deleteNote(input: { id: string }): Promise<ActionResult<null>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "notes");
     const id = noteIdSchema.parse(input?.id);
     const { count } = await db.note.deleteMany({ where: { id, userId: user.id } });
     if (count === 0) throw new NotFoundError("That note was not found. It may already be deleted.");
@@ -115,6 +119,7 @@ export async function deleteNote(input: { id: string }): Promise<ActionResult<nu
 export async function previewNote(input: { contentMd: string }): Promise<ActionResult<{ html: string }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "notes");
     const { contentMd } = notePreviewSchema.parse(input);
     await spendWriteBudget(user.id);
     return { html: renderMarkdown(contentMd) };

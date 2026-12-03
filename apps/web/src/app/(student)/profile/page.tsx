@@ -121,13 +121,13 @@ export default async function ProfilePage() {
         </Card>
         <div className="grid content-start gap-4">
           <Card>
-            <CardHeader title="On your own vs assisted" subtitle="An honest view of how you solve" />
+            <CardHeader title="On your own vs assisted" />
             <CardBody>
               <AssistedSplit assisted={profile.assisted.assisted} unassisted={profile.assisted.unassisted} />
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Languages" subtitle="Languages of your first accepted solutions" />
+            <CardHeader title="Languages" subtitle="Of your first accepted solutions" />
             <CardBody>
               <LanguageSplit languages={profile.languages} />
             </CardBody>
@@ -137,7 +137,7 @@ export default async function ProfilePage() {
         <Card className="min-w-0 lg:col-span-3">
           <CardHeader
             title="Time to solve"
-            subtitle="Your active time to a first accepted solution, next to the median of everyone who solved it"
+            subtitle="Your time to a first accepted solution, against everyone's median"
           />
           <CardBody>
             <TimeToSolveTable rows={profile.timeToSolve} />

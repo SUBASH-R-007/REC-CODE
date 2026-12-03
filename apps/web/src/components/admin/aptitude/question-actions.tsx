@@ -95,7 +95,7 @@ export function QuestionActions({
             event.preventDefault();
             run(
               () => retireAptitudeQuestion({ questionId, reason }),
-              "Retired. It will not be served again, and it is not deleted — answer rows reference it and past results stay honest.",
+              "Retired. It will not be served again; past results are kept.",
             );
           }}
         >

@@ -11,6 +11,7 @@ import {
   createAssessment,
   removeAssessmentMcq,
   removeAssessmentProblem,
+  removeAssessmentProblemAlternative,
   scheduleExamSession,
   setAssessmentStatus,
 } from "@/server/actions/admin-assessments";
@@ -28,7 +29,7 @@ const MODE_LABEL: Record<string, string> = {
   REMOTE_MONITORED: "Remote monitored — a registered device, sat anywhere",
   KIOSK_SEB: "Kiosk (Safe Exam Browser) — the kiosk build, verified per request",
   KIOSK_RECX:
-    "Kiosk (REC Exam Browser) — our own, verified per request against a key minted for one sitting rather than a file shared with everybody",
+    "Kiosk (REC Exam Browser) — our own app, with a key per sitting",
   LAB_SUPERVISED: "Lab supervised — a college hall, on the hall's network",
 };
 
@@ -130,8 +131,7 @@ export function CreateAssessmentForm() {
       <fieldset className="rounded-xl border border-border bg-elevated p-4">
         <legend className="px-1 text-sm font-semibold text-text">How closely it is watched</legend>
         <p className="mb-3 text-xs text-text-secondary">
-          An assessment is always proctored — a contest or a practice problem is the place for a sitting nobody
-          watches. Only a lab-supervised result may ever feed placement eligibility.
+          Only a lab-supervised result can count towards placement eligibility.
         </p>
         <div className="space-y-2">
           {ASSESSMENT_PROCTOR_MODES.map((value) => (
@@ -276,7 +276,12 @@ export function AddQuestionForm({ assessmentId, nextPosition }: { assessmentId: 
             setError(result.error);
             return;
           }
-          toast(`Question ${result.data.position} pinned at revision ${result.data.revision}.`, "success");
+          toast(
+            result.data.pooled
+              ? `Added to question ${result.data.position}'s pool at revision ${result.data.revision}: each candidate gets one of its ${result.data.poolSize} problems, worth the question's ${result.data.points} point${result.data.points === 1 ? "" : "s"}.`
+              : `Question ${result.data.position} pinned at revision ${result.data.revision}.`,
+            "success",
+          );
           router.refresh();
         })
       }
@@ -294,6 +299,12 @@ export function AddQuestionForm({ assessmentId, nextPosition }: { assessmentId: 
         {!pending && <ListPlus className="h-4 w-4" aria-hidden />}
         Add
       </Button>
+      {/* Question pools: said where the author types the number, because
+          reusing a number is the whole gesture. */}
+      <p className="w-full text-xs text-text-secondary">
+        To give candidates different problems for one question, add another problem at the same number. Each candidate
+        gets one at random.
+      </p>
       {error ? <p role="alert" className="w-full text-sm text-danger">{error}</p> : null}
     </form>
   );
@@ -414,7 +425,45 @@ export function RemoveQuestionButton({ assessmentProblemId }: { assessmentProble
       onClick={() =>
         start(async () => {
           const result = await removeAssessmentProblem({ assessmentProblemId });
-          toast(result.ok ? `Question ${result.data.position} removed.` : result.error, result.ok ? "success" : "error");
+          toast(
+            !result.ok
+              ? result.error
+              : result.data.promoted
+                ? `Problem removed. The next problem in question ${result.data.position}'s pool takes its place.`
+                : `Question ${result.data.position} removed.`,
+            result.ok ? "success" : "error",
+          );
+          router.refresh();
+        })
+      }
+    >
+      {!pending && <Trash2 className="h-3.5 w-3.5" aria-hidden />}
+      Remove
+    </Button>
+  );
+}
+
+/** Take one problem out of a question's pool (question pools). */
+export function RemoveAlternativeButton({ alternativeId }: { alternativeId: string }) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [pending, start] = useTransition();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      loading={pending}
+      onClick={() =>
+        start(async () => {
+          const result = await removeAssessmentProblemAlternative({ alternativeId });
+          toast(
+            !result.ok
+              ? result.error
+              : result.data.poolSize > 1
+                ? `Removed from question ${result.data.position}'s pool, which now has ${result.data.poolSize} problems.`
+                : `Removed. Question ${result.data.position} is an ordinary question again.`,
+            result.ok ? "success" : "error",
+          );
           router.refresh();
         })
       }
@@ -485,7 +534,7 @@ export function ScheduleHallForm({ assessmentId, needsAllowlist }: { assessmentI
         htmlFor="allowedCidrs"
         hint={
           needsAllowlist
-            ? "CIDR blocks, one per line or comma-separated. For a lab sitting this allowlist IS the enforcement: a machine that leaves the hall network is refused on its next heartbeat."
+            ? "CIDR blocks, one per line or comma-separated. Machines outside these networks are refused."
             : "CIDR blocks, one per line. Leave blank to accept any network."
         }
       >

@@ -34,12 +34,12 @@ const GROUPS = [
   {
     key: "upcoming" as const,
     title: "Coming up",
-    blurb: "Not open yet. The window below is when you may sit it.",
+    blurb: "Not open yet.",
   },
   {
     key: "past" as const,
     title: "Finished and closed",
-    blurb: "Nothing to do here. A released result is a link on the row.",
+    blurb: "Released results are linked on each row.",
   },
 ];
 
@@ -54,7 +54,7 @@ export default async function AssessmentsPage() {
         <div className="mt-6">
           <EmptyState
             title="No assessments yet"
-            description="Tests set for your batch, department and section appear here. Your department will tell you when one is scheduled."
+            description="Tests set for you will appear here."
           />
         </div>
       </div>
@@ -64,9 +64,7 @@ export default async function AssessmentsPage() {
   return (
     <div className="p-6">
       <h1 className="font-display text-2xl font-semibold text-text">Assessments</h1>
-      <p className="mt-1 text-sm text-text-secondary">
-        Tests set for you, and what you can do about each one.
-      </p>
+      <p className="mt-1 text-sm text-text-secondary">Tests set for you.</p>
 
       {GROUPS.map((group) => {
         const rows = assessments.filter((a) => a.group === group.key);

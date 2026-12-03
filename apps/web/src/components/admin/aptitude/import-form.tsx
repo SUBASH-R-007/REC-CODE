@@ -75,23 +75,20 @@ export function AptitudeImportForm() {
       <div className="space-y-3 rounded-md border border-border p-4">
         <h2 className="text-sm font-semibold">What the file looks like</h2>
         <p className="text-sm text-text-secondary">
-          The columns are the LMS question bank&apos;s own, in its order, so a file exported from there imports here
-          unchanged. Options are separated by a pipe, so a comma inside an option needs no quoting, and the correct
-          answer is an option number starting at 1 or a letter starting at A.
+          The LMS question bank&apos;s columns, in order. Separate options with a pipe (|); the answer is an option
+          number from 1 or a letter from A.
         </p>
         <p className="font-mono text-xs break-all text-muted">{LMS_CSV_COLUMNS.join(",")}</p>
         <p className="text-sm text-text-secondary">
-          Five more columns are optional, for what this product has and the LMS does not. A passage question needs its
-          shared text in <code>passage</code>, repeated on every question of the group — the importer makes one passage
-          per distinct text.
+          Optional extra columns. For a passage question, repeat the shared text in <code>passage</code> on every
+          question of the group.
         </p>
         <p className="font-mono text-xs break-all text-muted">
           {APTITUDE_CSV_COLUMNS.slice(LMS_CSV_COLUMNS.length).join(",")}
         </p>
         <p className="text-sm text-text-secondary">
-          Up to {APTITUDE_IMPORT_LIMITS.maxRows} rows and {APTITUDE_IMPORT_LIMITS.maxBytes / 1024 / 1024} MB. One bad
-          row never discards the file: every other row still lands, and the next page lists each line with every reason
-          it failed.
+          Up to {APTITUDE_IMPORT_LIMITS.maxRows} rows and {APTITUDE_IMPORT_LIMITS.maxBytes / 1024 / 1024} MB. Bad rows
+          are skipped and listed on the next page.
         </p>
       </div>
 

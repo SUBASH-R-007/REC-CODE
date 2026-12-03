@@ -163,6 +163,21 @@ export default defineConfig({
       fullyParallel: false,
     },
     /**
+     * Question pools: an ADVISORY paper whose question 1 is a pool of two
+     * problems, sat by two candidates one after the other -- the authoring
+     * page shows the pool, each candidate reads one problem of it, the two
+     * differ, and each staff script names the drawn problem. Needs a second
+     * PUBLISHED problem (E2E_POOL_PROBLEM, default handle-maker). No judge.
+     * NOT in any gate: it needs a live stack. Run it by name,
+     * `--project=pools`.
+     */
+    {
+      name: "pools",
+      testMatch: /question-pools-journey\.spec\.ts$/,
+      outputDir: "./test-results/pools",
+      fullyParallel: false,
+    },
+    /**
      * Phase 12p: the problem kinds of 12k-12n read in a browser as a
      * student - the debugging counter between keystrokes, the SQL grammar
      * under 768 px, and a SQL question opened from a running contest's

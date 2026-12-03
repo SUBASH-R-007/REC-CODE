@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MOCK_CLOCK_LIMITS } from "@recx/shared";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { AppError } from "@/lib/errors";
 import { readClock } from "@/lib/aptitude/sitting";
 import { hitRateLimit } from "@/lib/rate-limit";
@@ -37,6 +38,7 @@ export async function GET(
 ): Promise<Response> {
   try {
     const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
     const { attemptId } = paramsSchema.parse(await context.params);
 
     // Generous relative to the five-second cadence, so a reload or a second

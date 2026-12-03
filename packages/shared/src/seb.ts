@@ -123,13 +123,15 @@ function normalise(hash: string | null): string | null {
 }
 
 /**
- * The URL SEB hashes: the absolute request URL, with no query string and no
- * fragment.
+ * The request URL with the query string and the fragment dropped.
  *
- * SEB hashes the URL the browser requested. A query string the client can
- * add would let it change the hash input at will, so it is dropped on both
- * sides — which also means a cache-busting parameter or a tracking parameter
- * appended by anything in the path cannot break a candidate's exam.
+ * This was documented as "the URL SEB hashes", and it is not: SEB for
+ * Windows hashes `request.Url` with only the fragment removed
+ * (`url.Split('#')[0]` in its KeyGenerator), query string kept. Any page
+ * fetched with a query — the readiness page after a refusal, every App
+ * Router re-render (`?_rsc=…`) — was therefore refused as a mismatch. It
+ * stays as the second of `sebUrlCandidates`, so nothing that verified
+ * before stops verifying.
  */
 export function sebUrlFor(url: string): string {
   try {
@@ -175,4 +177,23 @@ export function parseSebKey(input: string | null | undefined): { ok: true; key: 
 /** The PlatformSetting key the pair is stored under. */
 export function sebSettingKey(examSessionId: string | null): string {
   return examSessionId === null ? "seb" : `seb:${examSessionId}`;
+}
+
+/**
+ * Every spelling of a request URL SEB may have hashed: the URL as SEB
+ * requested it (fragment dropped, query kept — what SEB actually hashes),
+ * then the same without its query. Each is still checked against a key, so
+ * accepting either lets nobody without one through.
+ */
+export function sebUrlCandidates(url: string): string[] {
+  let full = url;
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    full = parsed.toString();
+  } catch {
+    full = url.split("#")[0] ?? url;
+  }
+  const bare = sebUrlFor(url);
+  return full === bare ? [full] : [full, bare];
 }

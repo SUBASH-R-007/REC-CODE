@@ -16,11 +16,14 @@ import { requireUser } from "@/lib/auth/guards";
 import { CollegeLogo } from "@/components/brand/college-logo";
 import { LaunchExamBrowser } from "@/components/exam/launch-exam-browser";
 import { db } from "@/lib/db";
+import { renderMarkdown } from "@/lib/markdown";
 import { pageRequest } from "@/lib/exam/containment";
+import { SEB_CONFIG_TOKEN_PARAM, sebConfigToken } from "@/lib/exam/seb-config-link";
 import { acceptedLanguagesFor } from "@/lib/exam/language";
 import { START_REFUSAL_MESSAGES, type StartRefusal } from "@/lib/exam/start";
 import { consentContact, hasConsented } from "@/lib/exam/consent";
 import { ReadinessCheck } from "@/components/exam/readiness-check";
+import { SebWorkerReset } from "@/components/exam/seb-worker-reset";
 
 export const dynamic = "force-dynamic";
 
@@ -34,8 +37,10 @@ export const metadata: Metadata = {
  *
  * It is in the `(exam)` group — no sidebar, no leaderboard, no way out —
  * because a candidate is already in exam conditions when they reach it. It is
- * NOT an exam path for the service worker, which is correct: no sitting
- * exists yet and there is nothing stale to serve.
+ * an exam path for the service worker too (components/pwa/sw-routes.ts):
+ * not because anything stale could be served, but because Safe Exam Browser
+ * adds its key headers only to requests the browser window makes, and a
+ * worker's own fetch of this page arrived without them.
  *
  * Nothing here creates an attempt. The clock starts when the candidate
  * presses start on the arena page, not when they test their wifi.
@@ -100,9 +105,9 @@ export default async function ReadinessPage({
     assessment.proctorMode === "LAB_SUPERVISED"
       ? "This assessment is sat in a supervised lab. Your invigilator will seat you before you start."
       : assessment.proctorMode === "KIOSK_SEB"
-        ? "This assessment runs in Safe Exam Browser. Start it from the kiosk build, not from an ordinary browser."
+        ? "This assessment runs in Safe Exam Browser."
         : assessment.proctorMode === "KIOSK_RECX"
-          ? "This assessment runs in REC Exam Browser. Launch it from here, not from an ordinary browser."
+          ? "This assessment runs in REC Exam Browser."
           : null;
 
   /**
@@ -170,6 +175,14 @@ export default async function ReadinessPage({
   const inSeb =
     here.headers.get(SEB_CONFIG_KEY_HEADER) !== null || here.headers.get(SEB_REQUEST_HASH_HEADER) !== null;
   const sebOk = !kiosk || inSeb;
+  /**
+   * SEB by its user agent, but without its keys: a service worker answered
+   * this request (SEB signs only the window's own requests). This build
+   * never lets one answer here, but a worker an older build installed in
+   * SEB's profile still does on the first load, so the page removes it and
+   * reloads once (`SebWorkerReset`).
+   */
+  const sebWithoutKeys = kiosk && !inSeb && /\bSEB\//.test(here.headers.get("user-agent") ?? "");
 
   /**
    * REC Exam Browser, the same shape and for the same reason (Phase 14e).
@@ -229,8 +242,9 @@ export default async function ReadinessPage({
         ) : null}
         <div
           className="prose-exam mt-4 text-sm leading-relaxed text-text-secondary"
-          // The instructions are sanitised when the assessment is saved.
-          dangerouslySetInnerHTML={{ __html: assessment.instructions }}
+          // Stored as the author typed them (Markdown, unsanitised); rendered
+          // through the same allow-list as every other author text.
+          dangerouslySetInnerHTML={{ __html: renderMarkdown(assessment.instructions) }}
         />
         {acceptedLabels.length > 0 ? (
           <p className="mt-3 text-sm text-text">
@@ -240,8 +254,7 @@ export default async function ReadinessPage({
               </>
             ) : (
               <>
-                You may answer the programs in <strong>{acceptedLabels.join(", ")}</strong>, and choose per question
-                once you have started.
+                You may answer the programs in <strong>{acceptedLabels.join(", ")}</strong>, chosen per question.
               </>
             )}
           </p>
@@ -258,8 +271,8 @@ export default async function ReadinessPage({
           <div className="rounded-xl border border-warning/40 bg-warning-subtle p-4 text-sm">
             <h3 className="font-display text-base font-semibold">This paper is sat in REC Exam Browser</h3>
             <p className="mt-2">
-              Launching it opens a window of its own with no address bar and no tabs, on this paper and nothing else.
-              It closes when you hand in, and installs nothing that keeps running afterwards.
+              It opens this paper in a window of its own, with no address bar or tabs, and closes when you hand in.
+              Nothing keeps running afterwards.
             </p>
           </div>
           <LaunchExamBrowser slug={slug} />
@@ -283,9 +296,15 @@ export default async function ReadinessPage({
             <h3 className="font-display text-base font-semibold">This paper is sat in Safe Exam Browser</h3>
             <p className="mt-2">{SEB_REFUSAL_MESSAGES.absent}</p>
           </div>
+          {sebWithoutKeys ? <SebWorkerReset /> : null}
           <div className="flex flex-wrap items-center gap-3">
             <a
-              href={sebLaunchUrl(`${origin}/api/exam/seb-config/${slug}`)}
+              /* Safe Exam Browser fetches this itself, without this page's
+                 cookies, so the link carries a signed token instead of
+                 relying on the session (lib/exam/seb-config-link.ts). */
+              href={sebLaunchUrl(
+                `${origin}/api/exam/seb-config/${slug}?${SEB_CONFIG_TOKEN_PARAM}=${encodeURIComponent(sebConfigToken(slug))}`,
+              )}
               className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Open in Safe Exam Browser
@@ -298,9 +317,8 @@ export default async function ReadinessPage({
             </a>
           </div>
           <p className="text-xs text-muted">
-            The first link hands the settings straight to Safe Exam Browser. If nothing happens, it is not installed on
-            this machine — download the file and open it with Safe Exam Browser, or ask your invigilator. Your
-            attempts are untouched either way; nothing has started.
+            If nothing happens, Safe Exam Browser is not installed here — download the file and open it with Safe Exam
+            Browser, or ask your invigilator. Nothing has started yet.
           </p>
         </div>
       ) : over ? (

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { patternCoverFor } from "@/server/queries/aptitude";
 import { PatternNotice } from "@/components/aptitude/pattern-notice";
 import { StartMockButton } from "@/components/aptitude/start-mock-button";
@@ -27,7 +27,7 @@ const minutes = (seconds: number) => Math.round(seconds / 60);
  * cannot make sense of.
  */
 export default async function MockCoverPage({ params }: { params: Promise<{ slug: string }> }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("aptitude");
   const { slug } = await params;
   const pattern = await patternCoverFor(slug, user.id);
   if (!pattern) notFound();
@@ -60,21 +60,18 @@ export default async function MockCoverPage({ params }: { params: Promise<{ slug
             {minutes(pattern.totalTimeSec)} minutes in all. Each section has its own clock.
           </li>
           <li>
-            You clear the mock by clearing <strong>every</strong> section&apos;s cutoff. A high total does not make up
-            for a section you missed — that is how the real round works, and a mock that averaged them would tell you
-            the opposite of the truth.
+            You clear the mock by clearing <strong>every</strong> section&apos;s cutoff, not by a high total.
           </li>
           {anyNegative ? (
             <li className="text-warning">
-              Wrong answers lose marks in some sections. Leaving a question blank costs you nothing at all.
+              Wrong answers lose marks in some sections. Leaving a question blank costs nothing.
             </li>
           ) : (
-            <li>Wrong answers do not lose marks. There is no reason not to attempt everything.</li>
+            <li>Wrong answers do not lose marks.</li>
           )}
           {anyNoBack ? (
             <li>
-              Some sections do not let you return to an earlier question. They are marked below, and in those sections
-              there is no Previous control.
+              Some sections do not let you go back to an earlier question. They are marked below.
             </li>
           ) : null}
           <li>A section you leave is closed for good. Its clock does not come back.</li>

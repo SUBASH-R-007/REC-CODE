@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { StudyPlanKind } from "@recx/db";
+import type { StudyPlanKind, User } from "@recx/db";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { NotFoundError, runAction, type ActionResult } from "@/lib/errors";
 import { PLAN_KINDS } from "@/components/plans/kinds";
@@ -58,12 +59,17 @@ function revalidatePlan(kind: StudyPlanKind, slug: string) {
   revalidatePath(`${base}/${slug}`);
 }
 
-async function enroll(userId: string, planId: string): Promise<EnrollmentState> {
+/** A sheet belongs to the Sheets section and a track to Learn; either can be hidden from students. */
+const sectionOf = (kind: StudyPlanKind) => (kind === "SHEET" ? "sheets" : "learn");
+
+async function enroll(user: User, planId: string): Promise<EnrollmentState> {
+  const userId = user.id;
   const plan = await db.studyPlan.findFirst({
     where: { id: planId, published: true },
     select: { id: true, slug: true, kind: true },
   });
   if (!plan) throw new NotFoundError("That study plan is not available.");
+  await assertStudentSection(user, sectionOf(plan.kind));
 
   // One statement: count the plan's items and the viewer's solved ones, and
   // create (or refresh) the enrolment with those counters. An aggregate with
@@ -88,7 +94,8 @@ async function enroll(userId: string, planId: string): Promise<EnrollmentState> 
 }
 
 async function leave(userId: string, planId: string): Promise<EnrollmentState> {
-  // Leaving is allowed even if the plan has since been unpublished.
+  // Leaving is allowed even if the plan has since been unpublished, or its
+  // section hidden from students: it only removes the student's own row.
   await db.studyPlanEnrollment.deleteMany({ where: { userId, planId } });
   const plan = await db.studyPlan.findUnique({ where: { id: planId }, select: { slug: true, kind: true } });
   if (plan) revalidatePlan(plan.kind, plan.slug);
@@ -99,7 +106,7 @@ export async function enrollInPlan(input: PlanEnrollmentInput): Promise<ActionRe
   return runAction(async () => {
     const user = await requireActionUser();
     const { planId } = planInputSchema.parse(input);
-    return enroll(user.id, planId);
+    return enroll(user, planId);
   }, "enrollInPlan");
 }
 
@@ -122,6 +129,6 @@ export async function changeEnrollment(
       planId: formData.get("planId"),
       intent: formData.get("intent"),
     });
-    return intent === "enroll" ? enroll(user.id, planId) : leave(user.id, planId);
+    return intent === "enroll" ? enroll(user, planId) : leave(user.id, planId);
   }, "changeEnrollment");
 }

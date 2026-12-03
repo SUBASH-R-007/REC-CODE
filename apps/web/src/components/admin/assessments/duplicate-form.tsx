@@ -92,21 +92,18 @@ export function DuplicateAssessmentForm({
 
       <ul className="list-disc space-y-1 pl-5 text-xs text-text-secondary">
         <li>
-          The copy is a <strong>draft</strong>. Publishing it, and opening it for candidates, stay decisions somebody
-          makes.
+          The copy is a <strong>draft</strong>.
         </li>
         <li>
           {halls > 0
-            ? `The ${halls} ${halls === 1 ? "hall" : "halls"} are not copied: a hall is a room, a clock and a network allowlist, and an inherited allowlist is a lab door left open.`
-            : "Halls are not copied: a hall is a room, a clock and a network allowlist, so the copy gets its own."}
+            ? `The ${halls} ${halls === 1 ? "hall" : "halls"} are not copied; schedule new ones.`
+            : "Halls are not copied."}
         </li>
         <li>
-          Safe Exam Browser keys are not copied — a secret for one paper should not arrive somewhere nobody chose to
-          put it.
+          Safe Exam Browser keys are not copied.
         </li>
         <li>
-          Nothing a sitting produced comes with it: no attempts, no marks, and no question left awarded or withdrawn
-          by a decision about the first cohort.
+          No attempts, marks or moderation decisions are copied.
         </li>
       </ul>
 

@@ -1,0 +1,25 @@
+# Installed by deploy/single-host/prepare-host.sh (which fills in @REPO@).
+# One backup SET — the database and the test data together — with
+# scripts/ops/backup.sh, verified straight away with verify-backup.sh, and
+# the sets older than RECX_BACKUP_KEEP_DAYS removed only after a new one
+# verified. docs/DEPLOYMENT.md §8.
+[Unit]
+Description=REC Code backup set (database + test data)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=RECX_BACKUP_DIR=/srv/recx/backups
+Environment=TESTDATA_DIR=/srv/recx/testdata
+Environment=RECX_BACKUP_KEEP_DAYS=14
+ExecStart=/bin/bash -c 'set -euo pipefail; \
+  export DATABASE_URL_DIRECT="$(cat /etc/recx/secrets/database_url_host)"; \
+  export PATH="/usr/lib/postgresql/17/bin:$PATH"; \
+  out="$(@REPO@/scripts/ops/backup.sh --out "$RECX_BACKUP_DIR" --label nightly)"; \
+  printf "%%s\n" "$out"; \
+  set_dir="$(printf "%%s\n" "$out" | sed -n "s/^backup set: //p")"; \
+  @REPO@/scripts/ops/verify-backup.sh "$set_dir"; \
+  find "$RECX_BACKUP_DIR" -maxdepth 1 -name "recx-backup-*" -type d -mtime +"$RECX_BACKUP_KEEP_DAYS" -exec rm -rf {} +'
+Nice=10
+IOSchedulingClass=idle

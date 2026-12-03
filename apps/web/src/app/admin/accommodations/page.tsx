@@ -35,7 +35,7 @@ export default async function AdminAccommodationsPage({ searchParams }: { search
     <>
       <AdminPageHeader
         title="Accommodations"
-        description="Request one from a student's page. A super-admin approves it, with an end date; approved terms never change — a change is a new request that replaces them."
+        description="Request one from a student's page. A super-admin approves it; to change approved terms, make a new request."
       />
       <nav aria-label="Filter by status" className="mb-4">
         <ul className="flex flex-wrap gap-2">

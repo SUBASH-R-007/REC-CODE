@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireActionRole } from "@/lib/auth/guards";
 import { audit } from "@/lib/audit";
 import {
+  approveSchema,
   commentSchema,
   createProblemSchema,
   idSchema,
@@ -43,11 +44,13 @@ import { renderMarkdown } from "@/lib/markdown";
  *   submitForReview          problem.review.submitted           NORMAL (originality attestation required)
  *   withdrawFromReview       problem.review.withdrawn           NORMAL
  *   returnToDraft            problem.review.returned            NORMAL
- *   approveVersion           problem.review.approved            SENSITIVE (approver ≠ creator, editor, submitter)
+ *   approveVersion           problem.review.approved            SENSITIVE (approver ≠ creator, editor, submitter;
+ *                                                                validationSkipped: true when approved without validation)
  *   revokeVersionApproval    problem.review.approval_revoked    SENSITIVE
  *   startProblemValidation   problem.validation.started         NORMAL
  *   refreshValidation        — (idempotent advance + re-dispatch)
- *   publishProblemVersion    problem.published                  SENSITIVE
+ *   publishProblemVersion    problem.published                  SENSITIVE (validationSkipped: true when published without validation;
+ *                                                                reviewSkipped: true when a new problem is published without review)
  *   validateImportedDrafts   problem.validation.started (per version)
  *   previewStatement         — (pure render)
  *
@@ -161,12 +164,17 @@ export async function returnToDraft(input: { versionId: string; comment: string 
   }, "returnToDraft");
 }
 
-export async function approveVersion(input: { versionId: string; comment?: string }): Promise<ActionResult<{ revision: number }>> {
+export async function approveVersion(input: {
+  versionId: string;
+  comment?: string;
+  /** "Approve without validation": explicit, never the default. */
+  skipValidation?: boolean;
+}): Promise<ActionResult<{ revision: number }>> {
   return runAction(async () => {
     const actor = await requireActionRole(...STAFF);
-    const data = versionIdSchema.extend({ comment: commentSchema.optional() }).parse(input);
+    const data = approveSchema.parse(input);
     const out = await approve(
-      { versionId: data.versionId, comment: data.comment || null },
+      { versionId: data.versionId, comment: data.comment || null, ...(data.skipValidation ? { skipValidation: true } : {}) },
       { actorId: actor.id, via: "admin", ipHash: await requestIpHash() },
     );
     revalidateProblem(out.problemId);
@@ -218,10 +226,18 @@ export async function refreshValidation(input: { versionId: string }): Promise<A
  * required (the Problem.version the form was rendered with): a stale form
  * can never publish over a newer revision. Of two concurrent publishes
  * exactly one succeeds; the other gets the conflict message.
+ * skipValidation ("Publish without validation") waives the validation
+ * blockers only; it is explicit and never the default. skipReview ("Publish
+ * now", with attestOriginal) waives the second admin's approval for a
+ * problem that has never been published; a live problem's new revision
+ * still needs it.
  */
 export async function publishProblemVersion(input: {
   versionId: string;
   expectedProblemVersion: number;
+  skipValidation?: boolean;
+  skipReview?: boolean;
+  attestOriginal?: boolean;
 }): Promise<ActionResult<{ problemId: string; revision: number }>> {
   return runAction(async () => {
     const actor = await requireActionRole(...STAFF);
@@ -231,6 +247,8 @@ export async function publishProblemVersion(input: {
       via: "admin",
       expectedProblemVersion: data.expectedProblemVersion,
       requireApproval: true,
+      ...(data.skipValidation ? { skipValidation: true } : {}),
+      ...(data.skipReview ? { skipReview: true, attestedOriginal: data.attestOriginal === true } : {}),
       ipHash: await requestIpHash(),
     });
     if (!result.ok) {

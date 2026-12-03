@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { History, Loader2, NotebookPen, Search, X } from "lucide-react";
 import { DifficultyBadge, SolveStatus, cn } from "@recx/design";
-import { allNavItems, type NavIconKey } from "@/components/shell/nav";
+import { isHiddenHref, navFor, type NavIconKey } from "@/components/shell/nav";
 import { NavIcon } from "@/components/shell/nav-icon";
 import { parseSearchResponse, type SearchResult } from "@/components/shell/search-result";
 
@@ -85,7 +85,18 @@ function ItemGlyph({ icon }: { icon?: ItemIcon }) {
 
 const optionId = (index: number) => `recx-palette-option-${index}`;
 
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+const NONE: readonly string[] = [];
+
+export function CommandPalette({
+  open,
+  onOpenChange,
+  hidden = NONE,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Route prefixes of sections switched off for this viewer: no page, action or recent entry inside them is offered. */
+  hidden?: readonly string[];
+}) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -159,7 +170,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   }, [open, trimmed]);
 
   const groups = useMemo<PaletteGroup[]>(() => {
-    const pages: PaletteItem[] = allNavItems().map((n) => ({
+    const visible = (item: { href: string }) => !isHiddenHref(item.href, hidden);
+    const actions = ACTIONS.filter(visible);
+    const pages: PaletteItem[] = navFor(hidden).all.map((n) => ({
       key: `page-${n.href}`,
       label: n.label,
       sublabel: n.description,
@@ -169,14 +182,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
     if (trimmed.length === 0) {
       const list: PaletteGroup[] = [];
-      if (recents.length > 0) {
+      if (recents.some(visible)) {
         list.push({
           id: "recent",
           label: "Recent",
-          items: recents.map((r) => ({ key: `recent-${r.href}`, label: r.label, href: r.href, icon: "recent" })),
+          items: recents.filter(visible).map((r) => ({ key: `recent-${r.href}`, label: r.label, href: r.href, icon: "recent" })),
         });
       }
-      list.push({ id: "actions", label: "Actions", items: [...ACTIONS] });
+      if (actions.length > 0) list.push({ id: "actions", label: "Actions", items: actions });
       list.push({ id: "pages", label: "Go to", items: pages });
       return list;
     }
@@ -195,12 +208,12 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         })),
       });
     }
-    const matches = [...ACTIONS, ...pages].filter(
+    const matches = [...actions, ...pages].filter(
       (p) => p.label.toLowerCase().includes(needle) || (p.sublabel ?? "").toLowerCase().includes(needle),
     );
     if (matches.length > 0) list.push({ id: "pages", label: "Pages and actions", items: matches });
     return list;
-  }, [trimmed, recents, results]);
+  }, [trimmed, recents, results, hidden]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const offsets = useMemo(() => {
