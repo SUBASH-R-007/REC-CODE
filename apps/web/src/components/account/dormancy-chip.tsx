@@ -19,7 +19,7 @@ import type { DormancyChip as Chip } from "@recx/shared";
  * It is shown only once something is actually counting: a chip reading "0 of
  * 10" on a student's first morning is a threat rather than information.
  */
-export function DormancyChip({ chip }: { chip: Chip }) {
+export function DormancyChip({ chip, leave = true }: { chip: Chip; /** Whether /account/leave is visible to the viewer. */ leave?: boolean }) {
   if (!chip.show) return null;
 
   const Icon = chip.tone === "danger" ? TriangleAlert : chip.tone === "warning" ? CircleAlert : CalendarHeart;
@@ -37,10 +37,14 @@ export function DormancyChip({ chip }: { chip: Chip }) {
           <Link href="/account/reactivate" className="text-primary underline">
             {chip.tone === "danger" ? "Put it back now" : "What this means"}
           </Link>
-          {" · "}
-          <Link href="/account/leave" className="text-primary underline">
-            I was ill or away
-          </Link>
+          {leave ? (
+            <>
+              {" · "}
+              <Link href="/account/leave" className="text-primary underline">
+                I was ill or away
+              </Link>
+            </>
+          ) : null}
         </p>
       </div>
     </div>

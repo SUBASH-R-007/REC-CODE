@@ -248,6 +248,23 @@ describe("allowed paths", () => {
       ipHash: "iphash",
     });
 
+    // "Publish without validation" is explicit: it reaches the library only when asked for, and never as a default.
+    vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: true, problemId: "p1", versionId: "v1", revision: 3, validationSkipped: true });
+    expect(await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7, skipValidation: true })).toMatchObject({ ok: true });
+    expect(validation.publishVersion).toHaveBeenLastCalledWith("v1", {
+      actorId: "admin-2",
+      via: "admin",
+      expectedProblemVersion: 7,
+      requireApproval: true,
+      skipValidation: true,
+      ipHash: "iphash",
+    });
+    const notBoolean = (await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7, skipValidation: "yes" } as never)) as {
+      ok: boolean;
+    };
+    expect(notBoolean.ok).toBe(false);
+    expect(validation.publishVersion).toHaveBeenCalledTimes(2);
+
     vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: false, reason: "CONFLICT", message: validation.PUBLISH_CONFLICT_MESSAGE });
     expect(await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7 })).toEqual({
       ok: false,
@@ -257,6 +274,32 @@ describe("allowed paths", () => {
     vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: false, reason: "BLOCKED", blockers: ["first reason", "second reason"] });
     const blocked = (await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7 })) as { ok: false; error: string };
     expect(blocked.error).toBe("Publishing is blocked: first reason (+1 more — see the validation report)");
+  });
+
+  it('"Publish now" (skipReview) needs the originality attestation and reaches the library only when asked for', async () => {
+    h.user.current = { id: "admin-2", role: "ADMIN" };
+    const unattested = (await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 0, skipReview: true })) as {
+      ok: false;
+      error: string;
+    };
+    expect(unattested.ok).toBe(false);
+    expect(unattested.error).toMatch(/originally authored/);
+    expect(validation.publishVersion).not.toHaveBeenCalled();
+
+    vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: true, problemId: "p1", versionId: "v1", revision: 1, reviewSkipped: true });
+    expect(
+      await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 0, skipReview: true, attestOriginal: true, skipValidation: true }),
+    ).toEqual({ ok: true, data: { problemId: "p1", revision: 1 } });
+    expect(validation.publishVersion).toHaveBeenLastCalledWith("v1", {
+      actorId: "admin-2",
+      via: "admin",
+      expectedProblemVersion: 0,
+      requireApproval: true,
+      skipValidation: true,
+      skipReview: true,
+      attestedOriginal: true,
+      ipHash: "iphash",
+    });
   });
 
   it("submitting for review requires the originality attestation", async () => {

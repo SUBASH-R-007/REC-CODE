@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { greetingForHour, pluralize } from "@recx/design";
+import type { StudentSectionKey } from "@recx/shared";
 import { requireUser } from "@/lib/auth/guards";
+import { hiddenSectionsFor } from "@/lib/student-tabs";
 import { getDashboard } from "@/server/queries/dashboard";
 import { myStanding } from "@/server/queries/account";
 import { DormancyChip } from "@/components/account/dormancy-chip";
@@ -25,7 +27,7 @@ export const metadata: Metadata = { title: "Dashboard" };
 export default async function DashboardPage() {
   const user = await requireUser();
   const now = new Date();
-  const [data, announcements, standing, revision] = await Promise.all([
+  const [data, announcements, standing, revision, hidden] = await Promise.all([
     getDashboard(user.id, now),
     getActiveAnnouncements(user.id, now),
     // Phase 8e. Its own read rather than a field on the dashboard model: the
@@ -36,7 +38,10 @@ export default async function DashboardPage() {
     // Phase 12c. A schedule nobody is reminded of is a schedule nobody
     // keeps, and this is the page a student actually opens.
     loadRevisionQueue(user.id, now),
+    // Sections a super-admin switched off for students: their tiles and links are left out.
+    hiddenSectionsFor(user),
   ]);
+  const shows = (key: StudentSectionKey) => !hidden.includes(key);
 
   const summary =
     data.solvedTotal === 0
@@ -56,14 +61,17 @@ export default async function DashboardPage() {
           that the restriction explanation sits ahead of the page's content in
           DOM order, so a screen-reader user meets it first. It is also never
           a toast — a message that disappears is not an explanation. */}
-      <DormancyChip chip={standing.chip} />
+      <DormancyChip chip={standing.chip} leave={shows("leave")} />
 
       <AnnouncementBanner announcements={announcements} />
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <ContinueCard recommendation={data.recommendation} className="lg:col-span-2" />
-        <DailyChallengeCard daily={data.daily} />
-      </div>
+      {/* Problems hidden: no practice to continue, no daily problem, no submissions to open. */}
+      {shows("problems") ? (
+        <div className="grid gap-5 lg:grid-cols-3">
+          <ContinueCard recommendation={data.recommendation} className="lg:col-span-2" />
+          <DailyChallengeCard daily={data.daily} />
+        </div>
+      ) : null}
 
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         <WeeklyGoalCard weekly={data.weekly} />
@@ -71,14 +79,20 @@ export default async function DashboardPage() {
         <LevelCard level={data.level} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <RecentSubmissionsCard rows={data.recent} now={now} className="lg:col-span-2" />
-        <StudyPlansCard plans={data.plans} />
-      </div>
+      {shows("problems") ? (
+        <div className="grid gap-5 lg:grid-cols-3">
+          <RecentSubmissionsCard rows={data.recent} now={now} className="lg:col-span-2" />
+          {shows("sheets") || shows("learn") ? (
+            <StudyPlansCard plans={data.plans} sheets={shows("sheets")} learn={shows("learn")} />
+          ) : null}
+        </div>
+      ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <RevisionCard queue={revision} className="lg:col-span-2" />
-      </div>
+      {shows("revision") ? (
+        <div className="grid gap-5 lg:grid-cols-3">
+          <RevisionCard queue={revision} className="lg:col-span-2" />
+        </div>
+      ) : null}
     </div>
   );
 }

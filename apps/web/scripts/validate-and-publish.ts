@@ -2,7 +2,7 @@
  * Validate a problem's DRAFT revision on the judge fleet, then publish it.
  *
  *   cd apps/web
- *   npx tsx --conditions=react-server scripts/validate-and-publish.ts <slug> [--new-revision] [--restart] [--approve] [--timeout-min=10]
+ *   npx tsx --conditions=react-server scripts/validate-and-publish.ts <slug> [--new-revision] [--restart] [--approve] [--skip-validation] [--timeout-min=10]
  *
  *   --new-revision   clone the live version into a new DRAFT revision first
  *                    (every child: tests by blob reference, subtasks,
@@ -15,6 +15,12 @@
  *                    via "cli:<operator>". Without it an unapproved revision
  *                    is validated but publishing is blocked until a second
  *                    admin approves it in /admin/problems.
+ *   --skip-validation  publish WITHOUT validation: start and wait for
+ *                    nothing, waive the validation blockers (with --approve,
+ *                    the approval waives them too) and fall back to the
+ *                    declared base limit × each language's fallback
+ *                    multiplier. Content errors, approval and a retired
+ *                    problem still block. Audited with validationSkipped.
  *   --timeout-min=N  how long to wait for the judges (default 10)
  *
  * Validation (src/lib/judge/validation.ts) runs every model solution at the
@@ -40,7 +46,7 @@ import { fileURLToPath } from "node:url";
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const USAGE =
   "Usage (from apps/web):\n" +
-  "  npx tsx --conditions=react-server scripts/validate-and-publish.ts <slug> [--new-revision] [--restart] [--approve] [--timeout-min=10]";
+  "  npx tsx --conditions=react-server scripts/validate-and-publish.ts <slug> [--new-revision] [--restart] [--approve] [--skip-validation] [--timeout-min=10]";
 
 function fail(message: string, code = 1): never {
   console.error(message);
@@ -62,10 +68,11 @@ interface Args {
   newRevision: boolean;
   restart: boolean;
   approve: boolean;
+  skipValidation: boolean;
   timeoutMs: number;
 }
 
-const FLAGS = new Set(["--new-revision", "--restart", "--approve"]);
+const FLAGS = new Set(["--new-revision", "--restart", "--approve", "--skip-validation"]);
 
 function parseArgs(argv: string[]): Args {
   const positional = argv.filter((a) => !a.startsWith("--"));
@@ -84,6 +91,7 @@ function parseArgs(argv: string[]): Args {
     newRevision: flags.includes("--new-revision"),
     restart: flags.includes("--restart"),
     approve: flags.includes("--approve"),
+    skipValidation: flags.includes("--skip-validation"),
     timeoutMs: timeoutMin * 60_000,
   };
 }
@@ -140,61 +148,68 @@ async function main() {
   );
 
   let status = await validation.getValidationStatus(versionId);
-  const running = status.phase === "STAGE1_RUNNING" || status.phase === "STAGE2_RUNNING" || status.phase === "STAGE2_NEEDED";
-  if (args.restart || status.phase === "NOT_STARTED" || status.phase === "STAGE1_FAILED" || (status.phase === "COMPLETE" && !status.publishable)) {
-    try {
-      const started = await validation.startValidation(versionId, { requestedById: null, via });
-      console.log(
-        `${args.slug} r${draft.revision}: validation started — ${started.runIds.length} model solution run(s)` +
-          (started.cancelled ? `, ${started.cancelled} earlier run(s) cancelled` : ""),
-      );
-      for (const note of started.notes) console.log(`  note: ${note}`);
-    } catch (error) {
-      if (error instanceof validation.ValidationSetupError) fail(`${args.slug}: ${error.message}`);
-      throw error;
-    }
-  } else if (running) {
-    console.log(`${args.slug} r${draft.revision}: validation already in progress (${status.phase}); waiting.`);
-  }
-
-  const waited = await wait.waitForValidation(versionId, {
-    timeoutMs: args.timeoutMs,
-    onPhase: (s) => console.log(`  ${new Date().toISOString()}  ${s.phase}${s.pending ? ` (${s.pending} pending)` : ""}`),
-  });
-  status = waited.status;
-  if (waited.timedOut) {
-    fail(
-      `${args.slug}: timed out waiting for the judges (is a judge node up and serving the REJUDGE lane?). ` +
-        "Validation continues in the background; run this script again to resume.",
-      2,
-    );
-  }
-
-  const runs = await db.validationRun.findMany({
-    where: { problemVersionId: versionId, judgeSeq: status.judgeSeq },
-    orderBy: { createdAt: "desc" },
-    distinct: ["referenceSolutionId"],
-    select: {
-      language: true,
-      verdict: true,
-      outcome: true,
-      measuredMs: true,
-      referenceSolution: { select: { label: true, expectedVerdict: true } },
-    },
-  });
-  console.log("Reference solutions:");
-  for (const r of runs) {
+  if (args.skipValidation) {
     console.log(
-      `  ${r.outcome.padEnd(10)} ${r.language.padEnd(8)} expected ${r.referenceSolution.expectedVerdict.padEnd(4)} ` +
-        `got ${(r.verdict ?? "—").padEnd(7)} ${r.measuredMs ?? "—"} ms  ${r.referenceSolution.label ?? ""}`,
+      `${args.slug} r${draft.revision}: --skip-validation: validation is ${status.publishable ? "complete" : `not complete (${status.phase})`}; ` +
+        "publishing without it (limits fall back to the base limit × each language's fallback multiplier).",
     );
-  }
-  for (const note of status.notes) console.log(`  note: ${note}`);
+  } else {
+    const running = status.phase === "STAGE1_RUNNING" || status.phase === "STAGE2_RUNNING" || status.phase === "STAGE2_NEEDED";
+    if (args.restart || status.phase === "NOT_STARTED" || status.phase === "STAGE1_FAILED" || (status.phase === "COMPLETE" && !status.publishable)) {
+      try {
+        const started = await validation.startValidation(versionId, { requestedById: null, via });
+        console.log(
+          `${args.slug} r${draft.revision}: validation started — ${started.runIds.length} model solution run(s)` +
+            (started.cancelled ? `, ${started.cancelled} earlier run(s) cancelled` : ""),
+        );
+        for (const note of started.notes) console.log(`  note: ${note}`);
+      } catch (error) {
+        if (error instanceof validation.ValidationSetupError) fail(`${args.slug}: ${error.message}`);
+        throw error;
+      }
+    } else if (running) {
+      console.log(`${args.slug} r${draft.revision}: validation already in progress (${status.phase}); waiting.`);
+    }
 
-  if (!status.publishable) {
-    console.error(`${args.slug} r${draft.revision}: publishing is blocked:`);
-    for (const blocker of status.blockers) console.error(`  - ${blocker}`);
-    process.exit(1);
+    const waited = await wait.waitForValidation(versionId, {
+      timeoutMs: args.timeoutMs,
+      onPhase: (s) => console.log(`  ${new Date().toISOString()}  ${s.phase}${s.pending ? ` (${s.pending} pending)` : ""}`),
+    });
+    status = waited.status;
+    if (waited.timedOut) {
+      fail(
+        `${args.slug}: timed out waiting for the judges (is a judge node up and serving the REJUDGE lane?). ` +
+          "Validation continues in the background; run this script again to resume.",
+        2,
+      );
+    }
+
+    const runs = await db.validationRun.findMany({
+      where: { problemVersionId: versionId, judgeSeq: status.judgeSeq },
+      orderBy: { createdAt: "desc" },
+      distinct: ["referenceSolutionId"],
+      select: {
+        language: true,
+        verdict: true,
+        outcome: true,
+        measuredMs: true,
+        referenceSolution: { select: { label: true, expectedVerdict: true } },
+      },
+    });
+    console.log("Reference solutions:");
+    for (const r of runs) {
+      console.log(
+        `  ${r.outcome.padEnd(10)} ${r.language.padEnd(8)} expected ${r.referenceSolution.expectedVerdict.padEnd(4)} ` +
+          `got ${(r.verdict ?? "—").padEnd(7)} ${r.measuredMs ?? "—"} ms  ${r.referenceSolution.label ?? ""}`,
+      );
+    }
+    for (const note of status.notes) console.log(`  note: ${note}`);
+
+    if (!status.publishable) {
+      console.error(`${args.slug} r${draft.revision}: publishing is blocked:`);
+      for (const blocker of status.blockers) console.error(`  - ${blocker}`);
+      process.exit(1);
+    }
   }
 
   if (args.approve) {
@@ -217,8 +232,11 @@ async function main() {
         console.log(`${args.slug} r${draft.revision}: submitted for review (operator).`);
       }
       if (!state.approvedAt) {
-        await review.approveVersion({ versionId, comment: `Operator approval (${via}).` }, actor);
-        console.log(`${args.slug} r${draft.revision}: approved (operator).`);
+        await review.approveVersion(
+          { versionId, comment: `Operator approval (${via}).`, ...(args.skipValidation ? { skipValidation: true } : {}) },
+          actor,
+        );
+        console.log(`${args.slug} r${draft.revision}: approved (operator${args.skipValidation ? ", without validation" : ""}).`);
       }
     } catch (error) {
       if (error instanceof errors.AppError) fail(`${args.slug}: ${error.message}`);
@@ -226,7 +244,7 @@ async function main() {
     }
   }
 
-  const published = await validation.publishVersion(versionId, { actorId: null, via });
+  const published = await validation.publishVersion(versionId, { actorId: null, via, ...(args.skipValidation ? { skipValidation: true } : {}) });
   if (!published.ok) {
     if (published.reason === "BLOCKED") {
       console.error(`${args.slug}: publishing is blocked:`);
@@ -244,7 +262,9 @@ async function main() {
     orderBy: { language: "asc" },
     select: { language: true, timeLimitMs: true, memoryLimitKb: true, measuredModelMs: true },
   });
-  console.log(`${args.slug}: published revision ${published.revision}. Per-language limits:`);
+  console.log(
+    `${args.slug}: published revision ${published.revision}${published.validationSkipped ? " WITHOUT validation" : ""}. Per-language limits:`,
+  );
   for (const l of limits) {
     const basis = l.measuredModelMs === null ? "fallback multiplier" : `model ${l.measuredModelMs} ms`;
     console.log(`  ${l.language.padEnd(8)} ${String(l.timeLimitMs).padStart(5)} ms  ${l.memoryLimitKb} KB  (${basis})`);

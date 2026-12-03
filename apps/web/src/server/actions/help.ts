@@ -2,6 +2,7 @@
 
 import { requireActionUser } from "@/lib/auth/guards";
 import { runAction, type ActionResult } from "@/lib/errors";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { WORKSPACE_HELP_CONTEXT } from "@/lib/help/access";
 import { revealHintFor, viewEditorialFor, type RevealedEditorial, type RevealedHint } from "@/lib/help/reveal";
 import type { RevealHintInput, ViewEditorialInput } from "@/lib/help/schema";
@@ -16,6 +17,7 @@ import type { RevealHintInput, ViewEditorialInput } from "@/lib/help/schema";
 export async function revealHint(input: RevealHintInput): Promise<ActionResult<RevealedHint>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     return revealHintFor(user.id, input, WORKSPACE_HELP_CONTEXT);
   }, "revealHint");
 }
@@ -23,6 +25,7 @@ export async function revealHint(input: RevealHintInput): Promise<ActionResult<R
 export async function viewEditorial(input: ViewEditorialInput): Promise<ActionResult<RevealedEditorial>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     return viewEditorialFor(user.id, input, WORKSPACE_HELP_CONTEXT);
   }, "viewEditorial");
 }

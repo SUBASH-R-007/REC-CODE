@@ -38,8 +38,7 @@ export default async function NewProblemPage() {
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">New problem</h1>
         <p className="mt-1 text-sm text-text-secondary">
-          Every problem is originally authored. No GPU, machine-learning, multi-process or distributed problems, and nothing
-          over 15 s or 1 GB — see docs/AUTHORING.md.
+          Original problems only, within 15 s and 1 GB.
         </p>
       </div>
       <Card className="p-5">

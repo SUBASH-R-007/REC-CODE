@@ -19,6 +19,8 @@ import {
   formatDateTime,
 } from "@/components/admin/admin-ui";
 import { SignOutEverywhereButton } from "@/components/admin/students/sign-out-button";
+import { TemporaryPasswordButton } from "@/components/admin/students/temporary-password-button";
+import { PASSWORD_MIN_LENGTH } from "@/lib/auth/password";
 
 export const metadata: Metadata = { title: "Student" };
 
@@ -52,7 +54,12 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
             <AccountStatusBadge status={student.status} />
           </span>
         }
-        actions={<SignOutEverywhereButton userId={student.scopedId} name={name} />}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <TemporaryPasswordButton userId={student.scopedId} name={name} minLength={PASSWORD_MIN_LENGTH} />
+            <SignOutEverywhereButton userId={student.scopedId} name={name} />
+          </div>
+        }
       />
 
       <div className="grid gap-6 lg:grid-cols-3">

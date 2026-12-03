@@ -12,6 +12,7 @@ const {
   generationOf,
   stageOf,
   summarizeValidation,
+  usableStage1RunIds,
   validationOutcome,
 } = await import("@/lib/judge/validation");
 type ReferenceState = import("@/lib/judge/validation").ReferenceState;
@@ -256,6 +257,43 @@ describe("derived language limits", () => {
       measurements: [],
     });
     expect(query.map((r) => r.language)).toEqual(["sql17"]);
+  });
+
+  it("publishing without validation: limits come only from a stage 1 that fully matched, else every language falls back", () => {
+    // Stage 1 matched (stage 2 or later): its timings are usable, as on the default path.
+    const matched = summarizeValidation(complete());
+    expect(matched.phase).toBe("COMPLETE");
+    expect(usableStage1RunIds(matched)).toEqual(matched.stage1RunIds);
+    const needed = complete();
+    needed[2] = ref("cpp20", "TLE", null);
+    const stage2 = summarizeValidation(needed);
+    expect(stage2.phase).toBe("STAGE2_NEEDED");
+    expect(usableStage1RunIds(stage2)).toHaveLength(2);
+
+    // Not started, still running, or failed: no usable timings. A failed
+    // model (a TLE measured at the CPU ceiling) must never set a limit.
+    const failed = summarizeValidation([ref("cpp20", "AC", run({ outcome: "MISMATCHED", verdict: "TLE", measuredMs: 10_000 }))]);
+    expect(failed.phase).toBe("STAGE1_FAILED");
+    expect(failed.stage1RunIds).toHaveLength(1);
+    expect(usableStage1RunIds(failed)).toEqual([]);
+    const running = summarizeValidation([ref("cpp20", "AC", run({ status: "JUDGING", outcome: "PENDING", verdict: null }))]);
+    expect(usableStage1RunIds(running)).toEqual([]);
+    expect(usableStage1RunIds(summarizeValidation([ref("cpp20", "AC", null)]))).toEqual([]);
+
+    // With no measurements every answerable language still gets a row: the
+    // declared base limit and its own fallback multiplier.
+    const rows = deriveLanguageLimits({ baseMs: 1500, memoryLimitKb: 131_072, languages, ioMode: "STDIN", measurements: [] });
+    expect(rows.map((r) => r.language)).toEqual(["cpp20", "java21", "py312"]);
+    for (const row of rows) {
+      const lang = LANGUAGE_CATALOG[row.language as "cpp20" | "java21" | "py312"];
+      expect(row).toEqual({
+        language: row.language,
+        timeLimitMs: deriveTimeLimitMs({ baseMs: 1500, measuredModelMs: null, multiplier: lang.fallbackMultiplier, extraMs: lang.fallbackExtraMs }),
+        memoryLimitKb: 131_072,
+        measuredModelMs: null,
+        measuredOnGeneration: null,
+      });
+    }
   });
 
   it("records where a measurement was taken", () => {

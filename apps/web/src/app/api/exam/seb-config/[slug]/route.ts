@@ -1,7 +1,9 @@
-import { buildSebConfig } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
-import { AppError } from "@/lib/errors";
+import { buildSebConfig, sebConfigOptionsFor } from "@recx/shared";
+import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { env } from "@/lib/env";
+import { requestOrigin } from "@/lib/exam/request-url";
+import { SEB_CONFIG_TOKEN_PARAM, sebConfigTokenValid } from "@/lib/exam/seb-config-link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,27 +25,40 @@ export const dynamic = "force-dynamic";
  * deployment's start URL, served so that one link on the readiness page
  * opens Safe Exam Browser on the right exam.
  *
- * Signed in, because the file names the paper and a college's own exam
- * timetable is not public. Not scoped any harder than that on purpose: it
- * carries no questions, no answers and no keys — the settings SEB needs
- * and nothing else — and a candidate who cannot sit the paper gains
- * nothing by holding it.
+ * Who may have it: a signed-in session (the "Download the .seb file"
+ * link), or a request carrying the readiness page's signed link token
+ * (`?t=`, lib/exam/seb-config-link.ts) — which is the only way the "Open in
+ * Safe Exam Browser" link can work, because SEB fetches the file itself
+ * with no cookies. Before the token, that fetch was redirected to the
+ * sign-in page and SEB received HTML instead of settings. Anything else gets
+ * a plain 401 rather than a redirect: a client that downloads configuration
+ * should never be handed a web page and asked to make sense of it.
+ *
+ * Not scoped any harder than that on purpose: it carries no questions, no
+ * answers and no keys — the settings SEB needs and nothing else — and a
+ * candidate who cannot sit the paper gains nothing by holding it.
  *
  * Offered for any paper rather than only a kiosk one: an invigilator
  * testing a hall before the day needs the file before the mode is final,
  * and a paper that is not KIOSK_SEB simply never checks the keys.
  */
 export async function GET(request: Request, context: { params: Promise<{ slug: string }> }): Promise<Response> {
-  try {
-    await requireUser();
-  } catch (error) {
-    if (error instanceof AppError) {
-      return Response.json({ error: error.message }, { status: error.status, headers: { "cache-control": "no-store" } });
-    }
-    throw error;
+  const { slug } = await context.params;
+  const url = new URL(request.url);
+  const token = url.searchParams.get(SEB_CONFIG_TOKEN_PARAM);
+  const allowed = token !== null ? sebConfigTokenValid(slug, token) : (await getCurrentUser()) !== null;
+  if (!allowed) {
+    return Response.json(
+      {
+        error:
+          token !== null
+            ? "This exam link has expired. Reload the readiness page and open Safe Exam Browser from there again."
+            : "Sign in to download this exam file.",
+      },
+      { status: 401, headers: { "cache-control": "no-store" } },
+    );
   }
 
-  const { slug } = await context.params;
   const paper = await db.assessment.findUnique({
     where: { slug },
     select: { slug: true, status: true },
@@ -53,17 +68,15 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   }
 
   /**
-   * Built from the host the browser asked for, not from `APP_URL`: SEB
-   * will hash the URL it requests, and a configuration that sends
-   * candidates to a different hostname than the one they reached us on is
-   * a configuration whose key can never match.
+   * Built from the host the browser asked for, not from `APP_URL` — and
+   * not from `request.url` either, whose host Next rewrites (a request to
+   * `127.0.0.1` arrives as `localhost`; lib/exam/request-url.ts). SEB
+   * hashes the URLs it requests, and the server derives this file's Config
+   * Key from the same origin (`sebKeySetsFor`), so the file must name the
+   * host the candidate actually reached.
    */
-  const origin = new URL(request.url).origin;
-  const config = buildSebConfig({
-    startUrl: `${origin}/assessments/${paper.slug}/readiness`,
-    quitUrl: `${origin}/assessments`,
-    allowedOrigin: origin,
-  });
+  const origin = requestOrigin(request, env().APP_URL);
+  const config = buildSebConfig(sebConfigOptionsFor(origin, paper.slug));
 
   return new Response(config, {
     headers: {

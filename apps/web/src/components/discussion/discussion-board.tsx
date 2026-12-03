@@ -58,7 +58,7 @@ function Doubts({ panel }: { panel: DiscussionPanel }) {
         </Button>
       </div>
       <p className="text-sm text-text-secondary">
-        Open to everyone, solved or not. A TA or mentor answers, and so can you on your own question.
+        Open to everyone, solved or not. A TA or mentor will answer.
       </p>
 
       {panel.doubts.length === 0 ? (
@@ -217,7 +217,7 @@ function AskDialog({ problemId, onClose }: { problemId: string; onClose: () => v
         <Field
           label="Tell them what you have tried"
           htmlFor="doubt-body"
-          hint="Markdown. The more of your own thinking you show, the better the answer."
+          hint="Markdown. Show what you have tried."
         >
           <Textarea
             id="doubt-body"

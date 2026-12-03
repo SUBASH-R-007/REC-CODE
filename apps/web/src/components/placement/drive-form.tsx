@@ -93,7 +93,7 @@ export function DriveForm() {
       <Field
         label="Readiness bar, as a % of what was measurable"
         htmlFor="drive-threshold"
-        hint="Optional. A percentage of each student's own measurable weight, never of 100 — leave it empty for a drive with no readiness bar."
+        hint="Optional. Leave empty for no readiness bar."
       >
         <Input
           id="drive-threshold"

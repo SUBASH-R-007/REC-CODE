@@ -58,10 +58,8 @@ export function ExamBrowserDownloadsForm({ enabled, status }: { enabled: boolean
       </div>
 
       <p className="text-sm text-text-secondary">
-        With this on, <span className="font-mono">/exam-browser</span> offers the installer for each platform a build
-        has been published for. The page is public and so is the download, deliberately: a candidate setting up a
-        laptop the evening before has often not signed in on it, and an installer behind a sign-in is one they fetch
-        from somewhere else instead.
+        With this on, the public <span className="font-mono">/exam-browser</span> page offers the installers to anyone,
+        signed in or not.
       </p>
 
       {status.kind === "ready" ? (
@@ -70,15 +68,12 @@ export function ExamBrowserDownloadsForm({ enabled, status }: { enabled: boolean
         </p>
       ) : status.kind === "not_configured" ? (
         <p className="text-xs text-warning">
-          No installer directory is configured on this deployment (<span className="font-mono">
-            EXAM_BROWSER_DOWNLOAD_DIR
-          </span>), so nothing would be offered even with this on. See{" "}
-          <span className="font-mono">deploy/exam-browser/README.md</span>.
+          No installer directory is configured (<span className="font-mono">EXAM_BROWSER_DOWNLOAD_DIR</span>), so
+          nothing would be offered even with this on.
         </p>
       ) : (
         <p className="text-xs text-warning">
-          The directory is configured but holds no build the manifest names, so nothing would be offered even with
-          this on.
+          The installer directory holds no build, so nothing would be offered even with this on.
         </p>
       )}
 

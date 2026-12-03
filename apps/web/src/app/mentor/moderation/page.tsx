@@ -32,8 +32,7 @@ export default async function ModerationPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Moderation</h1>
         <p className="max-w-2xl text-sm text-text-secondary">
-          Posts and questions students have reported. Hiding a post needs a reason, and the author is shown it —
-          nothing here deletes anything, so a decision can always be looked at again.
+          Reported posts and questions. Hiding one needs a reason, which the author sees. Nothing is deleted.
         </p>
       </header>
 

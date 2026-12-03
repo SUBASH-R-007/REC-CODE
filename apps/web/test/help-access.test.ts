@@ -18,8 +18,11 @@ const h = vi.hoisted(() => {
     },
     status: null as null | { status: "ATTEMPTED" | "SOLVED"; attempts: number; failedAttempts: number },
     activity: null as null | { activeSeconds: number },
+    /** A live attempt on a paper holding this problem (lib/exam/live-sitting.ts), or null. */
+    sitting: null as null | { id: string },
   };
   const db = {
+    assessmentAttempt: { findFirst: vi.fn(async (_args?: unknown) => rows.sitting) },
     problem: { findUnique: vi.fn(async () => rows.problem) },
     userProblemStatus: { findUnique: vi.fn(async () => rows.status) },
     problemActivity: { findUnique: vi.fn(async () => rows.activity) },
@@ -46,6 +49,7 @@ beforeEach(() => {
   h.rows.problem = publishedProblem();
   h.rows.status = null;
   h.rows.activity = null;
+  h.rows.sitting = null;
 });
 
 /**
@@ -142,6 +146,42 @@ describe("getHelpState — the chokepoint matrix", () => {
     const state = await getHelpState(USER, PROBLEM, "MOCK_INTERVIEW" as HelpContext, { now: NOW });
     expect(state?.access.maxHintTier).toBe(0);
     expect(state?.access.editorial).toBe(false);
+  });
+});
+
+describe("getHelpState — a problem on a paper the student is sitting", () => {
+  it("is ASSESSMENT for them, so a PRACTICE caller gets nothing even with every condition met", async () => {
+    // The problem stays in the practice catalogue while it is on a paper, so
+    // the workspace's PRACTICE context must be overruled from the rows.
+    h.rows.status = { status: "SOLVED", attempts: 9, failedAttempts: 9 };
+    h.rows.activity = { activeSeconds: 3 * 3600 };
+    h.rows.sitting = { id: "att_1" };
+    const state = await getHelpState(USER, PROBLEM, WORKSPACE_HELP_CONTEXT, { now: NOW });
+    expect(state?.context).toBe("ASSESSMENT");
+    expect(state!.access).toMatchObject({ maxHintTier: 0, editorial: false });
+    expect(helpClosed(state!)).toBe(true);
+    expect(editorialAllowed(state!)).toBe(false);
+  });
+
+  it("asks about live attempts only, on any question or pool alternative of the paper", async () => {
+    await getHelpState(USER, PROBLEM, WORKSPACE_HELP_CONTEXT, { now: NOW });
+    const where = (h.db.assessmentAttempt.findFirst.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    expect(where).toMatchObject({
+      userId: USER,
+      status: { in: ["IN_PROGRESS", "DISCONNECTED"] },
+      assessment: {
+        OR: [
+          { problems: { some: { problemVersion: { problemId: PROBLEM } } } },
+          { poolEntries: { some: { problemVersion: { problemId: PROBLEM } } } },
+        ],
+      },
+    });
+  });
+
+  it("leaves practice alone when no live sitting holds the problem", async () => {
+    const state = await getHelpState(USER, PROBLEM, WORKSPACE_HELP_CONTEXT, { now: NOW });
+    expect(state?.context).toBe("PRACTICE");
+    expect(state!.access.maxHintTier).toBe(1);
   });
 });
 

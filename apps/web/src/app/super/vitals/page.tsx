@@ -67,13 +67,13 @@ export default async function SuperVitalsPage({
     <div className="space-y-6">
       <PageHeader
         title="Field vitals"
-        description="What real browsers measured, per route per day. One page load in four reports; there is no user id in any of it."
+        description="Page speed measured in real browsers, per route per day. Anonymous."
       />
 
       <Card>
         <CardHeader
           title={`${day}${cohort ? ` · batch ${cohort}` : " · everybody"}`}
-          subtitle={`${reading.samples} sample${reading.samples === 1 ? "" : "s"} read. The p75 is shown as the bucket it falls in, which is how the data is stored.`}
+          subtitle={`${reading.samples} sample${reading.samples === 1 ? "" : "s"}. p75 is shown as its bucket.`}
           action={cohort ? <Badge>batch {cohort}</Badge> : <Badge tone="success">all batches</Badge>}
         />
         <CardBody className="space-y-4">
@@ -82,8 +82,7 @@ export default async function SuperVitalsPage({
               tone="warning"
               title={cohort ? `No reports from batch ${cohort} on ${day}` : `No reports on ${day}`}
             >
-              One page load in four reports, and a histogram expires five weeks after its last write. A quiet day, a
-              day before this deployment was used, or a Redis that was restarted all look like this.
+              Only some page loads report, and data expires after five weeks.
             </Notice>
           ) : null}
 
@@ -159,24 +158,19 @@ export default async function SuperVitalsPage({
         <CardBody>
           <ul className="list-disc space-y-1 pl-5 text-sm text-text-secondary">
             <li>
-              A cohort here is a <strong>batch year</strong> and nothing else — the same definition the placement
-              percentiles use. It answers &quot;is this year&apos;s intake seeing it, or everybody?&quot;
+              A cohort here is a <strong>batch year</strong> only.
             </li>
             <li>
-              It cannot answer &quot;is it one lab?&quot;. That needs a location, and nothing in this platform
-              collects one.
+              No location is collected, so it cannot single out one lab.
             </li>
             <li>
-              There is no user id in any of it, so &quot;which students see a slow editor&quot; stays unanswerable
-              by design (<code className="font-mono text-xs">docs/SECURITY.md</code> §7).
+              There is no user id, so it cannot say which students are affected.
             </li>
             <li>
-              Every metric is attributed to the route the document was <em>loaded</em> with, so a client-side
-              navigation&apos;s layout shift lands on the page the visit started from.
+              Metrics count against the page the visit <em>started</em> on.
             </li>
             <li>
-              {Math.round(VITALS_SAMPLE_RATE * 100)}% of page loads report, and a day&apos;s histogram expires five
-              weeks after its last write.
+              {Math.round(VITALS_SAMPLE_RATE * 100)}% of page loads report; data expires after five weeks.
             </li>
           </ul>
         </CardBody>

@@ -38,7 +38,7 @@ export function LeaveForm() {
       }
       setMessage({
         tone: "ok",
-        text: "Asked. It is in the queue for the placement cell — nothing is excused until they approve it.",
+        text: "Sent. The placement cell will decide.",
       });
       setReason("");
       setStartDate("");
@@ -78,7 +78,7 @@ export function LeaveForm() {
         <Field
           label="Last day away"
           htmlFor="leave-end"
-          hint="Both days included. Dates in the past are expected — you will usually be asking after the event."
+          hint="Both days included. Past dates are fine."
         >
           <Input
             id="leave-end"
@@ -93,7 +93,7 @@ export function LeaveForm() {
       <Field
         label="What happened"
         htmlFor="leave-reason"
-        hint="A sentence or two is enough. Say where any certificate is, if you have one — it is read by a person, not a form."
+        hint="A sentence or two. Say where any certificate is."
       >
         <Textarea
           id="leave-reason"

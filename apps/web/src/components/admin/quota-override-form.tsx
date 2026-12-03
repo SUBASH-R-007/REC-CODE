@@ -71,8 +71,7 @@ export function QuotaOverrideForm({
       }}
     >
       <p id={`${id}-about`} className="text-sm text-text-secondary">
-        Leave a cap empty to keep the default. The newest active override for a student replaces any older one; saving
-        with every cap empty puts the student back on the defaults.
+        Leave a cap empty to keep the default. Saving replaces any earlier override; all empty restores the defaults.
       </p>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Roll number" htmlFor={`${id}-college`}>

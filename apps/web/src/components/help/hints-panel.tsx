@@ -37,8 +37,7 @@ export async function HintsPanel({
         <>
           <div className="space-y-1 text-sm text-text-secondary">
             <p>
-              Hint 1 is open from the start. Later hints unlock after failed submissions or minutes of active work on
-              this problem.
+              Later hints unlock after failed submissions or time spent on the problem.
             </p>
             <p>{view.progress}</p>
           </div>

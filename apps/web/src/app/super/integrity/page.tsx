@@ -39,11 +39,8 @@ export default async function SuperIntegrityPage() {
         title="Integrity calibration"
         description={
           <>
-            Every threshold in this system was engineering judgement with no calibration data behind it. This page is
-            the only way anyone finds out whether they were right. A signal whose flags keep getting cleared is
-            stopping honest students: at {RETUNE_TRIGGER_MINIMUM} or more decided flags and a clear rate of{" "}
-            {Math.round(RETUNE_TRIGGER_RATE * 100)}% or higher, its threshold should move. That is the documented
-            trigger, not a suggestion.
+            How often each signal&apos;s flags are cleared. At {RETUNE_TRIGGER_MINIMUM} or more decided flags and a
+            clear rate of {Math.round(RETUNE_TRIGGER_RATE * 100)}% or higher, retune its threshold.
           </>
         }
       />
@@ -65,9 +62,8 @@ export default async function SuperIntegrityPage() {
 
       {report.totals.autoCleared > 0 ? (
         <p className="mt-4 rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-sm text-warning">
-          {report.totals.autoCleared} flag(s) published themselves because nobody reviewed them in time. That is the
-          design working — the cost of a slow queue falls on the institution, not on a student&apos;s placement — but a
-          rising number here is a staffing problem, and the students it affects never hear about it.
+          {report.totals.autoCleared} flag(s) were cleared automatically because nobody reviewed them in time. A rising
+          number means the review queue needs more staff.
         </p>
       ) : null}
 
@@ -123,9 +119,8 @@ export default async function SuperIntegrityPage() {
       </section>
 
       <p className="mt-6 text-xs text-text-secondary">
-        Low-band flags are bulk-cleared with a mandatory {Math.round(report.lowBandSampleRate * 100)}% random human
-        sample. The sample is what stops the band that holds most flags from never being read by anybody — and it is
-        where most of the numbers above come from.
+        Low-band flags are bulk-cleared, with a {Math.round(report.lowBandSampleRate * 100)}% random sample reviewed
+        by a person.
       </p>
     </div>
   );

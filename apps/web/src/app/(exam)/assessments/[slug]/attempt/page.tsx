@@ -82,6 +82,23 @@ export default async function AttemptPage({ params }: { params: Promise<{ slug: 
       assessmentId: assessment.id,
       examSessionId: live.examSessionId,
       proctorMode: assessment.proctorMode,
+      /**
+       * The sitting this attempt is sat under, read off the attempt as
+       * `guardAttempt` does for every route. Left out, a KIOSK_RECX paper
+       * had no expected sitting here, so the page refused the very browser
+       * that had just started it (`unknown_sitting`) and the candidate
+       * could never see a question.
+       */
+      examBrowserSittingId: live.examBrowserSittingId,
+      /**
+       * The session that started the sitting. A re-render the router makes
+       * (`?_rsc=…`) carries a URL no page can rebuild, so the exam
+       * browser's signature cannot be checked against it; from this
+       * session, and only this one, such a render is let through
+       * (`pageRenderVouched` in containment.ts). Before, every re-render of
+       * a genuine sitting replaced the paper with a refusal.
+       */
+      lockSessionId: live.lockSessionId,
     },
   });
   if (!containment.ok) {

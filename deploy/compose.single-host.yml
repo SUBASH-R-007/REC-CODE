@@ -1,0 +1,317 @@
+# REC Code — everything on ONE machine (a single Linux server, e.g. 64 GB).
+#
+#   docker compose -f deploy/compose.single-host.yml --env-file /etc/recx/single-host.env up -d
+#
+# The college's first deployment is one server, not the four host roles the
+# other compose files describe. This file is that server's application side:
+# Caddy, two web replicas, the scheduler, Postgres and Redis, in one project.
+# The guide is docs/DEPLOYMENT.md; the sizing behind every number below is
+# docs/CAPACITY.md.
+#
+# ── The judge is NOT in this file, and is not a container ──────────────────
+# Student code runs in a KVM virtual machine on the same server, built from
+# infra/judge/cloud-init.yaml by deploy/single-host/judge-vm.sh. The rule the
+# multi-host topology exists for still holds: the thing running untrusted code
+# does not share a kernel, a filesystem or a credential with the thing holding
+# the data. A VM has its own kernel, which is also what lets it pass the
+# worker's host-hardening check — a container on this host could not.
+#
+# The VM reaches exactly two things here, both on the libvirt bridge address
+# (RECX_JUDGE_BRIDGE_IP, normally 192.168.122.1) and nothing else:
+#   * Caddy on 443, under the public hostname (the VM's /etc/hosts maps it);
+#   * Redis on 6379, published on the bridge address only, with a password.
+# infra/judge/nftables.conf allows the VM those two and NTP, and nothing more.
+#
+# ── What differs from compose.app.yml + compose.db.yml, and why ────────────
+# * Test data is a local directory (TESTDATA_DRIVER=local), not MinIO: one
+#   machine has one disk, and scripts/ops/backup.sh captures a local store
+#   together with the database as one set. MinIO would be a second store to
+#   back up with nothing to gain on one host.
+# * No WAL archiving and no pgBackRest container. compose.db.yml archives WAL
+#   through `pgbackrest archive-push` INSIDE the Postgres container, which the
+#   stock postgres image does not contain — every archive attempt would fail
+#   and Postgres would keep WAL until the disk filled. Backups here are
+#   scripts/ops/backup.sh on a nightly timer (RPO 24 h, plus a set before
+#   every migration and every contest); docs/DEPLOYMENT.md §8 says how to add
+#   point-in-time recovery later.
+# * Postgres is published on the host's LOOPBACK only (127.0.0.1), for the
+#   backup timer, migrations and the bootstrap scripts. Nothing on the network
+#   can reach it.
+# * Redis has a password, because the judge VM reaches it across a bridge
+#   rather than over a private Docker network.
+# * Every service has a memory limit, so the judge VM keeps the RAM it was
+#   sized with (docs/DEPLOYMENT.md §2).
+#
+# ── Not run here on production hardware ────────────────────────────────────
+# Started on a development laptop under Docker Desktop with RECX_PUBLIC_HOST
+# set to localhost (docs/RUNBOOK.md §3 has the row): every service healthy,
+# migrations applied through the tools image, a super-admin bootstrapped and
+# signed in; and with a judge VM built by judge-vm.sh under nested KVM, which
+# registered ONLINE and hardened against this stack and judged a validation
+# run. Not run here on a real server, with a real certificate or with a
+# full-size judge — the RUNBOOK rows say what would have to be true.
+#
+# ── Images are pinned by DIGEST ────────────────────────────────────────────
+# As in every file under deploy/: each image comes from a required variable,
+# so compose refuses to start rather than pulling a tag that has moved.
+#
+# ── Secrets ────────────────────────────────────────────────────────────────
+# Files under RECX_CREDENTIALS_DIR (default /etc/recx/secrets), written once by
+# deploy/single-host/make-secrets.sh. The DIRECTORY is root-only (0700), so
+# no other account on the server can reach them; the files are 0444, because
+# outside Swarm a compose secret is a bind mount that keeps its permissions
+# and each container reads its own as its own user (postgres 999, node 1000).
+# A container sees only the secrets it lists. Nothing in this file names a
+# value.
+
+# Not `recx`: that is the development compose.yaml's project name, and both
+# have services called postgres and redis and a volume called pgdata — on a
+# machine with both, one project's `up` would adopt the other's containers
+# and its database volume.
+name: recx-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  # ── The public edge ─────────────────────────────────────────────────────
+  # The same Caddyfile as the multi-host app host. Its site address and ACME
+  # contact are read from the container's environment, so they are passed
+  # here explicitly.
+  caddy:
+    image: ${RECX_CADDY_IMAGE:?set to caddy:2.8-alpine@sha256:... — docs/DEPLOYMENT.md §4 resolves the digest}
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      RECX_PUBLIC_HOST: ${RECX_PUBLIC_HOST:?the public hostname, e.g. code.rajalakshmi.edu.in}
+      RECX_ACME_EMAIL: ${RECX_ACME_EMAIL:?an address for certificate expiry notices}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 512m
+    networks: [edge, app]
+    logging: *logging
+
+  # ── The web app, two replicas ───────────────────────────────────────────
+  web:
+    image: ${RECX_WEB_IMAGE:?set to the application image@sha256:... — docs/DEPLOYMENT.md §4}
+    restart: unless-stopped
+    deploy:
+      replicas: 2
+    command: ["node", "apps/web/server.js"]
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      APP_URL: ${RECX_APP_URL:?the public origin, e.g. https://code.rajalakshmi.edu.in}
+      # Caddy sets X-Real-IP from the socket address (src/lib/ip.ts).
+      TRUST_PROXY: "true"
+      TESTDATA_DRIVER: local
+      TESTDATA_DIR: /srv/testdata
+      DATABASE_URL_FILE: /run/secrets/database_url
+      REDIS_URL_FILE: /run/secrets/redis_url
+      IP_HASH_PEPPER_FILE: /run/secrets/ip_hash_pepper
+      EXPORT_SIGNING_SECRET_FILE: /run/secrets/export_signing_secret
+      EXAM_BROWSER_SECRET_FILE: /run/secrets/exam_browser_secret
+      METRICS_TOKEN_FILE: /run/secrets/metrics_token
+      TOTP_ENCRYPTION_KEY_FILE: /run/secrets/totp_encryption_key
+      # Published REC Exam Browser installers (deploy/exam-browser/README.md).
+      EXAM_BROWSER_DOWNLOAD_DIR: /srv/exam-browser
+      # The AI helper stays off without a key. To enable it, put the key in
+      # RECX_CREDENTIALS_DIR/ai_api_key and uncomment this line and the two
+      # matching `ai_api_key` lines below (docs/RUNBOOK.md §2.16).
+      #   AI_API_KEY_FILE: /run/secrets/ai_api_key
+    volumes:
+      # Both replicas share one store; the image's `node` user (uid 1000)
+      # owns it (docs/DEPLOYMENT.md §5).
+      - ${RECX_TESTDATA_DIR:-/srv/recx/testdata}:/srv/testdata
+      - ${RECX_EXAM_BROWSER_DIR:-/srv/recx/exam-browser}:/srv/exam-browser:ro
+    secrets:
+      - database_url
+      - redis_url
+      - ip_hash_pepper
+      - export_signing_secret
+      - exam_browser_secret
+      - metrics_token
+      - totp_encryption_key
+      #  - ai_api_key
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 2g
+    networks: [app, data]
+    logging: *logging
+
+  # ── The scheduler: exactly one ──────────────────────────────────────────
+  scheduler:
+    image: ${RECX_WEB_IMAGE:?set to the application image@sha256:... — docs/DEPLOYMENT.md §4}
+    restart: unless-stopped
+    command: ["node", "apps/scheduler/dist/main.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_DIRECT_FILE: /run/secrets/database_url_direct
+      REDIS_URL_FILE: /run/secrets/redis_url
+      METRICS_PORT: "9101"
+      # `disabled` until a relay exists: password-reset and one-time sign-in
+      # links then go nowhere, and /super/settings/integrations says so. To
+      # send mail, set RECX_MAIL_TRANSPORT=smtp in the env file and uncomment
+      # the SMTP_URL_FILE line and the two `smtp_url` lines below.
+      MAIL_TRANSPORT: ${RECX_MAIL_TRANSPORT:-disabled}
+      #   SMTP_URL_FILE: /run/secrets/smtp_url
+      #   MAIL_FROM: ${RECX_MAIL_FROM}
+    secrets:
+      - database_url_direct
+      - redis_url
+      #  - smtp_url
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 1g
+    networks: [app, data]
+    logging: *logging
+
+  # ── Redis: transport, reachable by the judge VM ─────────────────────────
+  # AOF everysec as on the app host. The password is read from the secret
+  # file into a config file only the redis user can read, so it appears in
+  # neither `docker inspect` nor the process list; the image's own entrypoint
+  # then drops from root to the redis user as it always does.
+  redis:
+    image: ${RECX_REDIS_IMAGE:?set to redis:7.4-alpine@sha256:... — docs/DEPLOYMENT.md §4}
+    restart: unless-stopped
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        umask 077 &&
+        printf 'requirepass %s\n' "$$(cat /run/secrets/redis_password)" > /tmp/auth.conf &&
+        chown redis:redis /tmp/auth.conf &&
+        exec docker-entrypoint.sh redis-server /tmp/auth.conf
+        --appendonly yes --appendfsync everysec --maxmemory-policy noeviction
+    secrets:
+      - redis_password
+    ports:
+      # The libvirt bridge address ONLY: the judge VM is the one outside
+      # client. Never 0.0.0.0 — a bare "6379:6379" would put the queue on
+      # every interface the server has.
+      - "${RECX_JUDGE_BRIDGE_IP:?the host's address on the judge VM bridge, normally 192.168.122.1}:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      # REDISCLI_AUTH rather than -a, so the password is not in the process list.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 2g
+    networks: [app]
+    logging: *logging
+
+  # ── Postgres 17: truth ──────────────────────────────────────────────────
+  postgres:
+    image: ${RECX_POSTGRES_IMAGE:?set to postgres:17.6-bookworm@sha256:... — docs/DEPLOYMENT.md §4}
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      POSTGRES_DB: recx
+      POSTGRES_USER: recx
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    secrets:
+      - postgres_password
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements,auto_explain
+      - -c
+      - log_min_duration_statement=500ms
+      - -c
+      - auto_explain.log_min_duration=2s
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - track_io_timing=on
+      # Two web pools of 15 (connection_limit in database_url), the
+      # scheduler, the backup timer and an operator with psql.
+      - -c
+      - max_connections=100
+      # Sized for the 10 GB this container is allowed (mem_limit below).
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - effective_cache_size=6GB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - work_mem=16MB
+    ports:
+      # The host's loopback only, for backups, migrations and the bootstrap
+      # scripts (docs/DEPLOYMENT.md §6). Not reachable from the network.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recx -d recx"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 10g
+    networks: [data]
+    logging: *logging
+
+networks:
+  # Caddy and the internet.
+  edge:
+  # Caddy ↔ web ↔ scheduler ↔ Redis.
+  app:
+  # web and scheduler ↔ Postgres.
+  data:
+
+volumes:
+  caddy-data:
+  caddy-config:
+  redis-data:
+  pgdata:
+
+secrets:
+  postgres_password:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/postgres_password
+  database_url:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/database_url
+  database_url_direct:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/database_url_direct
+  redis_password:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/redis_password
+  redis_url:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/redis_url
+  ip_hash_pepper:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/ip_hash_pepper
+  export_signing_secret:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/export_signing_secret
+  exam_browser_secret:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/exam_browser_secret
+  metrics_token:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/metrics_token
+  totp_encryption_key:
+    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/totp_encryption_key
+  #  smtp_url:
+  #    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/smtp_url
+  #  ai_api_key:
+  #    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/ai_api_key

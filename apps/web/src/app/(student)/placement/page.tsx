@@ -12,7 +12,7 @@ import {
   TOPICS,
   formatCampusDay,
 } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { headlineAction, myExportLinks, myMentor, myReadiness } from "@/server/queries/readiness";
 import { env } from "@/lib/env";
 import { ExportLinks } from "@/components/placement/export-links";
@@ -47,7 +47,7 @@ export const metadata: Metadata = { title: "Placement readiness" };
  * `serverRendered` list.
  */
 export default async function PlacementPage() {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("placement");
   const [readiness, mentor, links] = await Promise.all([
     myReadiness(user.id),
     myMentor(user.id),
@@ -120,8 +120,7 @@ export default async function PlacementPage() {
                 */}
                 <p className="font-display text-lg font-semibold">{headline.action.sentence}</p>
                 <p className="text-sm text-text-secondary">
-                  Towards {headline.tier.label}. Nothing here is a deadline — it is simply where the next hour buys
-                  you the most.
+                  Towards {headline.tier.label}. Not a deadline — just where your next hour counts most.
                 </p>
                 <p className="text-sm">
                   <Link href="/problems" className="text-primary underline">
@@ -134,12 +133,11 @@ export default async function PlacementPage() {
 
           {readiness.stale ? (
             <p className="rounded-lg border border-warning/25 bg-warning-subtle p-3 text-sm">
-              These figures were worked out on {formatCampusDay(readiness.computedOn)} and have not been updated
-              since. Anything you have done after that day is not in them yet.
+              Last worked out on {formatCampusDay(readiness.computedOn)}. Anything you did after that is not counted yet.
             </p>
           ) : (
             <p className="text-xs text-muted">
-              Worked out on {formatCampusDay(readiness.computedOn)}, from everything up to that day.
+              Worked out on {formatCampusDay(readiness.computedOn)}.
             </p>
           )}
 
@@ -152,9 +150,7 @@ export default async function PlacementPage() {
           <section className="space-y-3">
             <h2 className="font-display text-lg font-semibold">Breadth, topic by topic</h2>
             <p className="max-w-2xl text-sm text-text-secondary">
-              Breadth is the LOWEST of these fourteen, not the average. That is deliberate: 200 array problems and no
-              graphs looks strong on an average and fails a real interview on the first graph question. These count
-              only solves you reached without a hint or an editorial.
+              Breadth is your lowest topic, not the average. Only solves without a hint or editorial count.
             </p>
             <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
               {TOPICS.map((topic) => (
@@ -181,8 +177,8 @@ export default async function PlacementPage() {
                 <MentorBadge />
               </h2>
               <p className="max-w-2xl text-sm text-text-secondary">
-                Since {formatCampusDay(mentor.since)}. They are somebody to plan with — nothing about this is a mark
-                against you, and nothing about it is on any record a recruiter sees.
+                Since {formatCampusDay(mentor.since)}. Someone to plan with — not a mark against you, and recruiters
+                never see it.
               </p>
               <div className="grid gap-5 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -234,7 +230,7 @@ export default async function PlacementPage() {
             <p className="max-w-2xl">
               {readiness.cohortRankable
                 ? `The aptitude, verbal and rating parts compare you with the ${readiness.cohortSize} students in your batch.`
-                : `Your batch has ${readiness.cohortSize} students on the platform, which is fewer than the ${MIN_PERCENTILE_COHORT} needed to compare anybody without effectively naming them — so those parts are shown as not measured rather than ranked.`}
+                : `Your batch has ${readiness.cohortSize} students on the platform, fewer than the ${MIN_PERCENTILE_COHORT} needed for a fair comparison, so those parts are not measured.`}
             </p>
           </section>
         </>

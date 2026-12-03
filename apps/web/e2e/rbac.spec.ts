@@ -65,6 +65,7 @@ const SUPER_PATHS = [
   "/super/settings/branding",
   "/super/settings/policy",
   "/super/settings/judge",
+  "/super/settings/tabs",
   "/super/settings/integrations",
   "/super/audit",
   "/super/impersonate",

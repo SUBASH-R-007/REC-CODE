@@ -114,7 +114,7 @@ export interface ExamQuestionView {
   readonly title: string;
   readonly statementHtml: string;
   readonly points: number;
-  readonly samples: ReadonlyArray<{ readonly input: string; readonly output: string }>;
+  readonly samples: ReadonlyArray<{ readonly input: string; readonly output: string; readonly index?: number }>;
   /**
    * The starter code for every language this paper accepts (Phase 13a),
    * keyed by toolchain key. Switching language mid-sitting swaps the
@@ -410,8 +410,16 @@ export function ExamSession({
    * the only moment the button has to lock itself against a second click
    * — after that the route's own in-flight budget refuses one.
    */
-  const [runId, setRunId] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
+  /**
+   * What the console shows: the last sample run, or the last "Submit code"
+   * check against every test. One console for both, so a candidate reads
+   * the newest result in one place and the two can never be mistaken for
+   * each other — its header says which it is.
+   */
+  const [job, setJob] = useState<{ readonly kind: "run" | "submission"; readonly id: string } | null>(null);
+  const [sending, setSending] = useState<"run" | "submission" | null>(null);
+  const running = sending === "run";
+  const checking = sending === "submission";
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
 
@@ -512,50 +520,71 @@ export function ExamSession({
    * So the timeline a reviewer reads shows what was in the editor when it
    * was run, and the work is stored before the judge is involved.
    */
-  const runSamples = useCallback(async () => {
-    const id = questionIdRef.current;
-    const source = sourcesRef.current[id];
-    if (!id || source === undefined || source.trim() === "") return;
-    const language = langsRef.current[id] ?? questions.find((q) => q.questionId === id)?.languageKey ?? "cpp20";
-    setRunning(true);
-    setConsoleOpen(true);
-    try {
-      const response = await fetch(`/api/exam/${attemptId}/run`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ questionId: id, language, source, atMs: atMs() }),
-      });
-      if (response.status === 409) {
-        const body = (await response.json().catch(() => ({}))) as { revokeReason?: string };
-        if (body.revokeReason) {
+  const judge = useCallback(
+    async (kind: "run" | "submission") => {
+      const id = questionIdRef.current;
+      const source = sourcesRef.current[id];
+      if (!id || source === undefined || source.trim() === "") return;
+      const language = langsRef.current[id] ?? questions.find((q) => q.questionId === id)?.languageKey ?? "cpp20";
+      const what = kind === "run" ? "run" : "submission";
+      setSending(kind);
+      setConsoleOpen(true);
+      try {
+        const response = await fetch(`/api/exam/${attemptId}/${kind === "run" ? "run" : "check"}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ questionId: id, language, source, atMs: atMs() }),
+        });
+        /**
+         * Read ONCE. This used to read the body for `revokeReason` on a 409
+         * and then read it again for the error, which always came back
+         * empty -- so a 409 the route explained ("nothing to run on this
+         * question") reached the candidate as "could not be started".
+         */
+        const body = (await response.json().catch(() => ({}))) as {
+          runId?: string;
+          submissionId?: string;
+          error?: string;
+          revokeReason?: string;
+        };
+        if (response.status === 409 && body.revokeReason) {
           setRevoked(body.revokeReason);
           return;
         }
+        const jobId = kind === "run" ? body.runId : body.submissionId;
+        if (!response.ok || !jobId) {
+          // The route's own sentence, not a guess: it refuses for reasons a
+          // candidate can act on (one already going, no samples, the wrong
+          // language, the check budget), and inventing one would send them
+          // looking in the wrong place.
+          setRunError(body.error ?? `That ${what} could not be started.`);
+          return;
+        }
+        setRunError(null);
+        setJob({ kind, id: jobId });
+        // A run or a check IS a save, as far as the pill is concerned: the
+        // route wrote the snapshot before it queued anything.
+        await markSynced(attemptId, id, source);
+        dirty.current = false;
+        lastSavedAt.current = Date.now();
+        setSave({ kind: "saved", secondsAgo: 0 });
+      } catch {
+        setRunError(`That ${what} could not be started. Check your connection.`);
+      } finally {
+        setSending(null);
       }
-      const body = (await response.json().catch(() => ({}))) as { runId?: string; error?: string };
-      if (!response.ok || !body.runId) {
-        // The route's own sentence, not a guess: it refuses for reasons a
-        // candidate can act on (a run already going, no samples, the
-        // wrong language), and inventing one would send them looking in
-        // the wrong place.
-        setRunError(body.error ?? "That run could not be started.");
-        return;
-      }
-      setRunError(null);
-      setRunId(body.runId);
-      // A run IS a save, as far as the pill is concerned: the route wrote
-      // the snapshot before it queued anything.
-      await markSynced(attemptId, id, source);
-      dirty.current = false;
-      lastSavedAt.current = Date.now();
-      setSave({ kind: "saved", secondsAgo: 0 });
-    } catch {
-      setRunError("That run could not be started. Check your connection.");
-    } finally {
-      setRunning(false);
-    }
-  }, [attemptId, atMs, questions]);
+    },
+    [attemptId, atMs, questions],
+  );
+  const runSamples = useCallback(() => judge("run"), [judge]);
+  /**
+   * "Submit code": this answer against EVERY test, hidden ones included
+   * (`/api/exam/[attemptId]/check`). A check, not a hand-in — the paper is
+   * still handed in with Submit test, and marked on what is in the editor
+   * then. What comes back is verdicts and counts, never a hidden test.
+   */
+  const checkCode = useCallback(() => judge("submission"), [judge]);
 
   /**
    * Record one multiple-choice answer (Phase 12r).
@@ -1199,11 +1228,18 @@ export function ExamSession({
         ) : null}
       </div>
 
-      {item?.kind === "code" && question && question.samples.length > 0 ? (
+      {/* Wherever there is something to run or to check: the console used
+          to need samples, and a question with none but with hidden tests
+          can still be checked. */}
+      {item?.kind === "code" && question && question.kind !== "ANSWER" && (question.samples.length > 0 || job !== null) ? (
         <ExamConsole
-          runId={runId}
-          sending={running}
-          sampleCount={question.samples.length}
+          job={job}
+          sending={sending}
+          sampleIndexes={
+            job?.kind === "submission"
+              ? question.samples.map((sample, i) => sample.index ?? i)
+              : question.samples.map((_, i) => i)
+          }
           open={consoleOpen}
           onToggle={() => setConsoleOpen((was) => !was)}
           error={runError}
@@ -1268,6 +1304,14 @@ export function ExamSession({
             : undefined
         }
         running={running}
+        /*
+          "Submit code", beside Run: every test, hidden ones included, as a
+          check. Not on an output-only question, where checking the answer
+          against the expected one would be the mark itself; the route
+          refuses that too.
+        */
+        onCheck={item?.kind === "code" && question && question.kind !== "ANSWER" ? () => void checkCode() : undefined}
+        checking={checking}
         onSubmit={() => void submit()}
         answered={counts.answered}
         total={counts.total}

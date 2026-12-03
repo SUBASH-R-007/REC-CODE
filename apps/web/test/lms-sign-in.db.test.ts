@@ -31,6 +31,8 @@ vi.hoisted(() => {
     process.env.DATABASE_URL =
       process.env.RECX_TEST_DATABASE_URL ?? "postgresql://recx:recx-dev-only@127.0.0.1:5433/recx_test";
     process.env.IP_HASH_PEPPER ??= "lms-sign-in-test-pepper";
+    // A key this test invents, so a confirmed second factor is demanded.
+    process.env.TOTP_ENCRYPTION_KEY ??= Buffer.alloc(32, 17).toString("base64");
   }
 });
 
@@ -124,6 +126,8 @@ describe.skipIf(!ENABLED)("signing in with an LMS subject, against recx_test", (
     await db.auditLog.deleteMany({ where: { targetUserId: { in: userIds } } });
     await db.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
     await db.session.deleteMany({ where: { userId: { in: userIds } } });
+    await db.secondFactorChallenge.deleteMany({ where: { userId: { in: userIds } } });
+    await db.totpCredential.deleteMany({ where: { userId: { in: userIds } } });
     await db.user.deleteMany({ where: { id: { in: userIds } } });
   }, 60_000);
 
@@ -260,6 +264,25 @@ describe.skipIf(!ENABLED)("signing in with an LMS subject, against recx_test", (
     // too, and the destination is the role's, never the door's.
     const account = await rosterAccount("staff", { role: "ADMIN" });
     expect(await signInWithLmsSubject(account.lmsUserId!)).toEqual({ ok: true, home: "/admin" });
+  }, 60_000);
+
+  it.each(["ADMIN", "SUPER_ADMIN"] as const)("asks an enrolled %s for its code: the LMS is one factor, and it makes no session", async (role) => {
+    // A student promoted to admin keeps their lmsUserId. With a confirmed
+    // second factor they must be asked for it here exactly as at the
+    // password door, or LMS credentials alone would be an admin session.
+    const account = await rosterAccount(`enrolled-${role.toLowerCase()}`, { role });
+    await db.totpCredential.create({ data: { userId: account.id, secretCipher: "x".repeat(64), confirmedAt: new Date() } });
+    cookieJar = new Map();
+    calls.length = 0;
+
+    expect(await signInWithLmsSubject(account.lmsUserId!)).toEqual({ ok: true, secondFactor: true, home: "/second-factor" });
+    expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
+    expect(calls).toEqual([]);
+    expect(await db.secondFactorChallenge.count({ where: { userId: account.id } })).toBe(1);
+    expect(cookieJar.has("recx_2fa")).toBe(true);
+    const rows = await auditFor(account.id);
+    expect(rows.map((r) => r.action)).toEqual(["auth.second_factor_required"]);
+    expect(rows[0]!.metadata).toMatchObject({ via: "lms" });
   }, 60_000);
 
   it("ignores mustChangePassword: this person did not use a password", async () => {

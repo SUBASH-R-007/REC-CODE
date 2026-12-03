@@ -28,60 +28,62 @@ export function PiiExportForm({ columns }: { columns: readonly string[] }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setOpen(true);
-      }}
-    >
-      <fieldset>
-        <legend className="mb-1.5 text-sm font-medium">Columns</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          {columns.map((c) => (
-            <label key={c} className="inline-flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={chosen.includes(c)}
-                onChange={() => setChosen((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]))}
-              />
-              {c}
-            </label>
-          ))}
+    <>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Columns</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {columns.map((c) => (
+              <label key={c} className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(c)}
+                  onChange={() => setChosen((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]))}
+                />
+                {c}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Role" htmlFor={`${id}-role`}>
+            <Select id={`${id}-role`} value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="">Any</option>
+              <option value="STUDENT">Student</option>
+              <option value="TA_MENTOR">TA / mentor</option>
+              <option value="ADMIN">Admin</option>
+              <option value="PLACEMENT_OFFICER">Placement officer</option>
+              <option value="SUPER_ADMIN">Super-admin</option>
+            </Select>
+          </Field>
+          <Field label="Status" htmlFor={`${id}-status`}>
+            <Select id={`${id}-status`} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Any</option>
+              <option value="ACTIVE">Active</option>
+              <option value="SOFT_RESTRICTED">Soft-restricted</option>
+              <option value="DISABLED">Disabled</option>
+              <option value="GRADUATED">Graduated</option>
+              <option value="ARCHIVED">Archived</option>
+            </Select>
+          </Field>
+          <Field label="Batch" htmlFor={`${id}-batch`}>
+            <Input id={`${id}-batch`} value={batch} onChange={(e) => setBatch(e.target.value)} inputMode="numeric" maxLength={4} />
+          </Field>
+          <Field label="Department" htmlFor={`${id}-dept`}>
+            <Input id={`${id}-dept`} value={dept} onChange={(e) => setDept(e.target.value)} maxLength={16} />
+          </Field>
         </div>
-      </fieldset>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Role" htmlFor={`${id}-role`}>
-          <Select id={`${id}-role`} value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="">Any</option>
-            <option value="STUDENT">Student</option>
-            <option value="TA_MENTOR">TA / mentor</option>
-            <option value="ADMIN">Admin</option>
-            <option value="PLACEMENT_OFFICER">Placement officer</option>
-            <option value="SUPER_ADMIN">Super-admin</option>
-          </Select>
-        </Field>
-        <Field label="Status" htmlFor={`${id}-status`}>
-          <Select id={`${id}-status`} value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Any</option>
-            <option value="ACTIVE">Active</option>
-            <option value="SOFT_RESTRICTED">Soft-restricted</option>
-            <option value="DISABLED">Disabled</option>
-            <option value="GRADUATED">Graduated</option>
-            <option value="ARCHIVED">Archived</option>
-          </Select>
-        </Field>
-        <Field label="Batch" htmlFor={`${id}-batch`}>
-          <Input id={`${id}-batch`} value={batch} onChange={(e) => setBatch(e.target.value)} inputMode="numeric" maxLength={4} />
-        </Field>
-        <Field label="Department" htmlFor={`${id}-dept`}>
-          <Input id={`${id}-dept`} value={dept} onChange={(e) => setDept(e.target.value)} maxLength={16} />
-        </Field>
-      </div>
-      <Button type="submit" variant="outline" disabled={chosen.length === 0}>
-        <FileDown className="h-4 w-4" aria-hidden />
-        Request export
-      </Button>
+        <Button type="submit" variant="outline" disabled={chosen.length === 0}>
+          <FileDown className="h-4 w-4" aria-hidden />
+          Request export
+        </Button>
+      </form>
       {open && (
         <ReasonDialog
           open
@@ -115,6 +117,6 @@ export function PiiExportForm({ columns }: { columns: readonly string[] }) {
           }}
         />
       )}
-    </form>
+    </>
   );
 }

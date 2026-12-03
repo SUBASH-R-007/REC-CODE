@@ -65,7 +65,7 @@ export function RosterCommitForm({
           <Field
             label={`Initial password for the ${creates} new ${creates === 1 ? "account" : "accounts"} (optional)`}
             htmlFor="initialPassword"
-            hint={`At least ${minLength} characters, with a letter and a number. Each student is made to replace it the first time they sign in. Leave it blank and they choose their own through “Forgot your password, or never set one?”.`}
+            hint={`At least ${minLength} characters, with a letter and a number. Students must change it at first sign-in. Leave blank to use REC Learning sign-in.`}
           >
             <Input
               id="initialPassword"

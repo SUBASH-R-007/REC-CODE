@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { REQUEST_METHOD_HEADER, REQUEST_PATH_HEADER } from "@/lib/exam/request-url-headers";
 import { THEME_SCRIPT_CSP_HASH } from "@/lib/theme-script";
 
 /**
@@ -18,10 +19,21 @@ import { THEME_SCRIPT_CSP_HASH } from "@/lib/theme-script";
  * layout reads headers(), so every page does.
  */
 export function middleware(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
+  /**
+   * The request's own path, query and method, for a page render that has
+   * no `Request` (lib/exam/request-url.ts). Both exam browsers sign the URL
+   * they asked for, query included, and a page verified against its bare
+   * path refused any request that had one. Always SET, so a client cannot
+   * supply its own.
+   */
+  const raw = new URL(request.url);
+  requestHeaders.set(REQUEST_PATH_HEADER, raw.pathname + raw.search);
+  requestHeaders.set(REQUEST_METHOD_HEADER, request.method);
+
   const nonce = createNonce();
   const csp = buildCsp(nonce, { dev: process.env.NODE_ENV !== "production" });
 
-  const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("content-security-policy", csp);
 

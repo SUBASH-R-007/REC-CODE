@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { headers } from "next/headers";
 import { env } from "@/lib/env";
 
@@ -22,17 +23,22 @@ export function hashUserAgent(userAgent: string): string {
 /**
  * Best-effort client IP for the current request. Forwarding headers are
  * client-controlled unless a trusted reverse proxy overwrites them, so they
- * are read only when TRUST_PROXY=true (Caddy sets X-Real-IP from the socket
- * address and appends X-Forwarded-For). Without a proxy there is no reliable
- * IP at this layer and null is returned.
+ * are read only when TRUST_PROXY=true. deploy/Caddyfile overwrites
+ * X-Real-IP with the socket address in every reverse_proxy block
+ * (`header_up X-Real-IP {remote_host}` — Caddy passes an unknown request
+ * header through untouched otherwise) and, with no trusted_proxies, replaces
+ * X-Forwarded-For with that same address; tests/repo/deploy-topology.test.ts
+ * holds the Caddyfile to it. A value that is not an IP address is nobody's
+ * address and reads as none. Without a proxy there is no reliable IP at this
+ * layer and null is returned.
  */
 export async function requestIp(): Promise<string | null> {
   if (!env().TRUST_PROXY) return null;
   const h = await headers();
-  const realIp = h.get("x-real-ip");
-  if (realIp) return realIp.trim();
-  const xff = h.get("x-forwarded-for");
-  return xff ? xff.split(",")[0]!.trim() : null;
+  const realIp = h.get("x-real-ip")?.trim();
+  if (realIp) return isIP(realIp) ? realIp : null;
+  const xff = h.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return xff && isIP(xff) ? xff : null;
 }
 
 export async function requestIpHash(): Promise<string | null> {

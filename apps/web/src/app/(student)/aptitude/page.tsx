@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, EmptyState } from "@recx/design";
 import { Calculator } from "lucide-react";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { patternCardsFor, topicProgressFor, topicsByArea } from "@/server/queries/aptitude";
 import { PatternNotice } from "@/components/aptitude/pattern-notice";
 
@@ -29,7 +29,7 @@ const minutes = (seconds: number) => Math.round(seconds / 60);
  * verdict on themselves.
  */
 export default async function AptitudePage() {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("aptitude");
   const [progress, patterns] = await Promise.all([topicProgressFor(user.id), patternCardsFor(user.id)]);
   const areas = topicsByArea(progress);
   const attempted = progress.filter((row) => row.attempted > 0).length;
@@ -39,8 +39,7 @@ export default async function AptitudePage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Aptitude</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Quantitative, logical and verbal practice, and full mocks against the shapes real recruiter rounds use.
-          Every question has a worked explanation — if you get one wrong, you get the working, not a tick.
+          Quantitative, logical and verbal practice, and full mocks. Every question has a worked explanation.
         </p>
         {attempted > 0 ? (
           <p className="text-sm text-text-secondary">
@@ -107,7 +106,7 @@ export default async function AptitudePage() {
                     is the only number a student is told about the room. */}
                 {pattern.bestPercent !== null && !pattern.cohortIsMeaningful ? (
                   <p className="text-xs text-muted">
-                    Not enough people have sat this yet for a comparison to mean anything.
+                    Too few attempts yet for a comparison.
                   </p>
                 ) : null}
               </li>
@@ -122,7 +121,7 @@ export default async function AptitudePage() {
           <EmptyState
             icon={<Calculator aria-hidden="true" />}
             title="No questions yet"
-            description="The aptitude bank is still being written. Nothing you did caused this, and the placement cell knows."
+            description="Questions are still being added. Check back soon."
           />
         ) : (
           <div className="grid gap-6 lg:grid-cols-3">

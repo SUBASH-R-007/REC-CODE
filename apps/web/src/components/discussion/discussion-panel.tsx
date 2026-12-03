@@ -54,8 +54,7 @@ export async function DiscussionPanel({
           Discussion
         </h2>
         <p className="mt-1 text-sm text-text-secondary">
-          Ask a question whenever you are stuck. Solutions and tips open once you have solved it, so nothing here
-          spoils the problem before you have had a go.
+          Ask whenever you are stuck. Solutions open once you have solved it.
         </p>
       </div>
 

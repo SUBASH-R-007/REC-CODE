@@ -102,11 +102,22 @@ const portIndex = argv.findIndex((arg) => arg === "--port" || arg === "-p");
  */
 const port = portIndex === -1 ? (process.env.PORT ?? "3000") : (argv[portIndex + 1] ?? "3000");
 
-if (!existsSync(path.join(WEB_DIR, ".next", "BUILD_ID"))) {
+/**
+ * The build directory, read the way `apps/web/next.config.ts` reads it. Set
+ * RECX_DIST_DIR for both the build and this script to keep a production build
+ * beside a running dev server, which owns `.next`:
+ *
+ *   RECX_DIST_DIR=.next-prod npx pnpm@9.15.9 --filter @recx/web build
+ *   RECX_DIST_DIR=.next-prod node scripts/dev/start-prod.mjs --port 3100
+ */
+const distDir = process.env.RECX_DIST_DIR ?? ".next";
+
+if (!existsSync(path.join(WEB_DIR, distDir, "BUILD_ID"))) {
   console.error(
-    "No production build found (apps/web/.next/BUILD_ID is missing).\n" +
-      "Run `npx pnpm@9.15.9 --filter @recx/web build` first.\n" +
-      "Note that `next dev` overwrites apps/web/.next, so a dev server since the last build means rebuilding.",
+    `No production build found (apps/web/${distDir}/BUILD_ID is missing).\n` +
+      "Run `npx pnpm@9.15.9 --filter @recx/web build` first, with the same RECX_DIST_DIR.\n" +
+      "Note that `next dev` overwrites apps/web/.next, so a dev server since the last build means rebuilding\n" +
+      "— or build into another directory with RECX_DIST_DIR (see above).",
   );
   process.exit(1);
 }
@@ -138,6 +149,15 @@ if (!environment.EXPORT_SIGNING_SECRET || environment.EXPORT_SIGNING_SECRET.star
     "EXPORT_SIGNING_SECRET must be a real secret of 32+ characters; the development default is refused in production.\n" +
       "      Generate one into apps/web/.env.local (gitignored, value never printed):\n" +
       "      node -e \"const c=require('crypto'),f=require('fs');f.appendFileSync('apps/web/.env.local','\\nEXPORT_SIGNING_SECRET='+c.randomBytes(48).toString('base64url')+'\\n')\"",
+  );
+}
+// The same refusal in lib/env.ts, for the key every sitting key is derived
+// from. Unchecked here, the server would start and then answer 500.
+if (!environment.EXAM_BROWSER_SECRET || environment.EXAM_BROWSER_SECRET.startsWith("dev-only-")) {
+  problems.push(
+    "EXAM_BROWSER_SECRET must be a real secret of 32+ characters; the development default is refused in production.\n" +
+      "      Generate one into apps/web/.env.local (gitignored, value never printed):\n" +
+      "      node -e \"const c=require('crypto'),f=require('fs');f.appendFileSync('apps/web/.env.local','\\nEXAM_BROWSER_SECRET='+c.randomBytes(48).toString('base64url')+'\\n')\"",
   );
 }
 for (const key of REFUSED_WHEN_TRUE) {

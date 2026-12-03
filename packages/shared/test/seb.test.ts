@@ -5,6 +5,7 @@ import {
   SEB_REFUSALS,
   SEB_REFUSAL_MESSAGES,
   SEB_REQUEST_HASH_HEADER,
+  sebUrlCandidates,
   sebUrlFor,
   verifySeb,
 } from "../src/seb";
@@ -156,5 +157,30 @@ describe("sebUrlFor", () => {
   it("makes a cache-busting parameter unable to break a candidate's exam", () => {
     const a = verify({ absoluteUrl: sebUrlFor(`${URL_UNDER_TEST}?_=1700000000`) });
     expect(a).toMatchObject({ ok: true });
+  });
+});
+
+describe("sebUrlCandidates", () => {
+  /**
+   * SEB for Windows hashes the request URL with only the fragment removed
+   * (`url.Split('#')[0]`), query string KEPT. Verifying only the query-less
+   * spelling refused every page SEB fetched with a query — the readiness
+   * page after a refusal, every App Router re-fetch.
+   */
+  it("puts the URL SEB actually hashed first: query kept, fragment dropped", () => {
+    expect(sebUrlCandidates(`${URL_UNDER_TEST}?x=1&y=2#q3`)).toEqual([`${URL_UNDER_TEST}?x=1&y=2`, URL_UNDER_TEST]);
+  });
+
+  it("is one candidate for a URL with no query", () => {
+    expect(sebUrlCandidates(`${URL_UNDER_TEST}#q3`)).toEqual([URL_UNDER_TEST]);
+  });
+
+  it("verifies a hash SEB made over a URL with its query", () => {
+    const url = `${URL_UNDER_TEST}?refused=seb_required`;
+    const presented = { configKeyHash: sha256(url + CONFIG_KEY), requestHash: sha256(url + BROWSER_KEY) };
+    const verdicts = sebUrlCandidates(url).map((absoluteUrl) => verify({ absoluteUrl, presented }));
+    expect(verdicts[0]).toMatchObject({ ok: true });
+    // The query-less spelling alone is what refused it before.
+    expect(verify({ absoluteUrl: sebUrlFor(url), presented })).toMatchObject({ ok: false, refusal: "mismatch" });
   });
 });

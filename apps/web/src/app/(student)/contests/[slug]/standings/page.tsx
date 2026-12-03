@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { publicName } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import { KIND_LABEL, contestHref } from "@/components/contests/model";
 import { getStandings, type StandingRow } from "@/server/queries/contests";
@@ -39,7 +39,7 @@ function Row({ row, kind, self }: { row: StandingRow; kind: "ICPC" | "SUBTASK"; 
  */
 export default async function StandingsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("contests");
   const view = await getStandings(slug, user);
   if (!view) notFound();
 
@@ -63,8 +63,7 @@ export default async function StandingsPage({ params }: { params: Promise<{ slug
 
       {view.frozen ? (
         <p className="mt-4 rounded-xl border border-warning/40 bg-warning-subtle px-4 py-3 text-sm text-text">
-          The standings are frozen for the final stretch of this contest. Everyone else&apos;s rows are shown as they
-          were when the freeze began{view.freezesAt ? ` (${formatCampusDateTime(view.freezesAt)})` : ""}. Your own row
+          The standings are frozen{view.freezesAt ? ` since ${formatCampusDateTime(view.freezesAt)}` : ""}. Your own row
           is live.
         </p>
       ) : null}

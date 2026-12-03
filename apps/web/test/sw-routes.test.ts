@@ -54,6 +54,8 @@ const TABLE: Array<[name: string, c: Case, expected: SwRoute]> = [
   ["super-admin console", { url: "/super/settings" }, "bypass"],
   ["assessment attempt", { url: "/assessments/a1/attempt" }, "bypass"],
   ["assessment attempt subpage", { url: "/assessments/a1/attempt/q/2" }, "bypass"],
+  // Safe Exam Browser signs only the window's own requests: a worker fetch drops its keys.
+  ["assessment readiness", { url: "/assessments/a1/readiness" }, "bypass"],
   ["contest arena", { url: "/contests/c1/arena" }, "bypass"],
   ["contest arena, odd case", { url: "/Contests/c1/ARENA/" }, "bypass"],
   ["contest arena, encoded", { url: "/contests/c1/%61rena" }, "bypass"],
@@ -166,6 +168,8 @@ describe("service worker route classification", () => {
     ["/assessments/a1/attempt", true],
     ["/assessments/a1/attempt/", true],
     ["/assessments/a1/attempt/q/3", true],
+    ["/assessments/a1/readiness", true],
+    ["/Assessments/a1/READINESS/", true],
     ["/contests/spring-2027/arena", true],
     ["/CONTESTS/x/Arena", true],
     ["/assessments/a1", false],

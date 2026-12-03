@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CalendarClock, CheckCheck, RotateCcw } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, DifficultyBadge, EmptyState } from "@recx/design";
 import { REVISION_DAILY_CAP, REVISION_EMPTY, REVISION_INTERVALS, XP_RULES, formatCampusDay } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { loadRevisionQueue } from "@/server/queries/revision";
 
 export const metadata: Metadata = { title: "Revision" };
@@ -23,7 +23,7 @@ export const metadata: Metadata = { title: "Revision" };
  * they cannot see is not.
  */
 export default async function RevisionPage() {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("revision");
   const queue = await loadRevisionQueue(user.id);
   const hidden = Math.max(0, queue.backlog - queue.items.length);
   const nothingAtAll = queue.backlog === 0 && queue.scheduled === 0 && queue.learned === 0;
@@ -33,10 +33,9 @@ export default async function RevisionPage() {
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">Revision</h1>
         <p className="mt-1 max-w-3xl text-sm text-text-secondary">
-          Problems you have already solved, coming back on a spaced schedule — after a day, then{" "}
-          {REVISION_INTERVALS.slice(1, -1).join(", ")} and {REVISION_INTERVALS[REVISION_INTERVALS.length - 1]} days.
-          Solving a due one pays {Math.round(XP_RULES.revisionMultiplier * 100)}% of the first solve and moves it to the
-          next step; getting it wrong moves it back one and keeps it here. Clear the last step and it is done.
+          Problems you solved come back after {REVISION_INTERVALS.slice(0, -1).join(", ")} and{" "}
+          {REVISION_INTERVALS[REVISION_INTERVALS.length - 1]} days. A due solve earns{" "}
+          {Math.round(XP_RULES.revisionMultiplier * 100)}% of the first solve&apos;s XP.
         </p>
       </div>
 
@@ -77,8 +76,7 @@ export default async function RevisionPage() {
           </ol>
           {hidden > 0 ? (
             <p className="text-sm text-text-secondary">
-              {hidden === 1 ? "One more is" : `${hidden} more are`} past their date. You are shown{" "}
-              {REVISION_DAILY_CAP} a day on purpose — the rest keep their place in the queue and the most overdue comes
+              {hidden === 1 ? "One more is" : `${hidden} more are`} due. You see {REVISION_DAILY_CAP} a day, most overdue
               first.
             </p>
           ) : null}

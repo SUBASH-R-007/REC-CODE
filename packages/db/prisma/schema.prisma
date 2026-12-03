@@ -959,28 +959,39 @@ model ProblemVersion {
   // Authoring (Phase 4). Every column below is version content: once
   // frozenAt is set the ProblemVersion_frozen_guard trigger refuses any
   // UPDATE of the row, so these freeze with the version.
-  origin               ContentOrigin   @default(FACULTY)
+  origin                     ContentOrigin   @default(FACULTY)
   /// Optimistic concurrency for draft edits; every content edit increments it.
-  editSeq              Int             @default(0)
+  editSeq                    Int             @default(0)
   /// Incremented by edits that change judging (tests, subtasks, reference
   /// solutions, limits, io/compare/scoring, signature, checker).
   /// ValidationRun.judgeSeq records it; runs of an older seq no longer count.
-  judgeSeq             Int             @default(0)
-  lastEditedById       String?
-  updatedAt            DateTime        @default(now()) @updatedAt
-  submittedForReviewAt DateTime?
-  submittedById        String?
+  judgeSeq                   Int             @default(0)
+  lastEditedById             String?
+  updatedAt                  DateTime        @default(now()) @updatedAt
+  submittedForReviewAt       DateTime?
+  submittedById              String?
   /// APPROVED = status IN_REVIEW with approvedAt set (CHECK
   /// ProblemVersion_approval_state: approvedAt only with IN_REVIEW or
   /// PUBLISHED). Frozen with the version on publish.
-  approvedAt           DateTime?
-  approvedById         String?
+  approvedAt                 DateTime?
+  approvedById               String?
   /// sha256 of the canonical import package this revision was created from (import idempotency).
-  importSha256         String?
+  importSha256               String?
+  /// Set only by the publish transition, when the publisher explicitly chose
+  /// "Publish without validation" and validation was not complete: its
+  /// language limits are the declared base limit and each language's
+  /// fallback multiplier, not measured ones. Frozen with the version
+  /// (ProblemVersion_validation_skipped_when_frozen: only a frozen row has it).
+  publishedWithoutValidation Boolean         @default(false)
+  /// Set only by the publish transition, when the publisher of a problem's
+  /// first revision chose "Publish now" without a second admin's approval
+  /// (the originality attestation is still recorded as a SUBMITTED review).
+  /// Frozen with the version (ProblemVersion_review_skipped_when_frozen).
+  publishedWithoutReview     Boolean         @default(false)
   /// Review history (not version content, never frozen).
-  reviews              ProblemReview[]
+  reviews                    ProblemReview[]
 
-  liveFor            Problem?               @relation("LiveVersion")
+  liveFor            Problem?                       @relation("LiveVersion")
   testCases          TestCase[]
   starterCodes       StarterCode[]
   referenceSolutions ReferenceSolution[]
@@ -994,6 +1005,8 @@ model ProblemVersion {
   /// Contests that pin this (frozen) version — Phase 5.
   contestProblems    ContestProblem[]
   AssessmentProblem  AssessmentProblem[]
+  /// Where this revision is one of a question's alternatives (question pools).
+  poolEntries        AssessmentProblemAlternative[]
   /// Students saying this revision is wrong — Phase 16a. On the REVISION
   /// and not on the Problem, because a frozen revision is exact bytes: a
   /// report against the problem would outlive the edit that answered it.
@@ -2583,15 +2596,18 @@ model Announcement {
 /// frozen child (FROZEN_EXEMPT_MODELS in packages/db/src/frozen.ts): it is
 /// cascade-deleted with a deleted draft and append-only by convention.
 model ProblemReview {
-  id               String              @id @default(cuid())
-  problemVersionId String
-  problemVersion   ProblemVersion      @relation(fields: [problemVersionId], references: [id], onDelete: Cascade)
-  action           ProblemReviewAction
-  actorId          String?
-  comment          String?             @db.Text
+  id                String              @id @default(cuid())
+  problemVersionId  String
+  problemVersion    ProblemVersion      @relation(fields: [problemVersionId], references: [id], onDelete: Cascade)
+  action            ProblemReviewAction
+  actorId           String?
+  comment           String?             @db.Text
   /// SUBMITTED only: the submitter attested the content is originally authored.
-  attestedOriginal Boolean             @default(false)
-  createdAt        DateTime            @default(now())
+  attestedOriginal  Boolean             @default(false)
+  /// APPROVED only: the approver explicitly approved without complete
+  /// validation (ProblemReview_validation_skipped_approval_only).
+  validationSkipped Boolean             @default(false)
+  createdAt         DateTime            @default(now())
 
   @@index([problemVersionId, createdAt])
 }
@@ -3116,6 +3132,8 @@ model Assessment {
   updatedAt   DateTime @updatedAt
 
   problems            AssessmentProblem[]
+  /// The other problems a question may be drawn from (question pools).
+  poolEntries         AssessmentProblemAlternative[]
   /// The multiple-choice half of the paper (Phase 12r).
   mcqs                AssessmentMcq[]
   sessions            ExamSession[]
@@ -3141,27 +3159,27 @@ model Assessment {
 ///     frozen at INSERT, and assessmentId, problemVersionId and position
 ///     never change afterwards.
 model AssessmentProblem {
-  id               String             @id @default(cuid())
+  id               String                         @id @default(cuid())
   assessmentId     String
-  assessment       Assessment         @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  assessment       Assessment                     @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
   problemVersionId String
-  problemVersion   ProblemVersion     @relation(fields: [problemVersionId], references: [id])
+  problemVersion   ProblemVersion                 @relation(fields: [problemVersionId], references: [id])
   /// 1-based order in the question palette.
   position         Int
-  points           Float              @default(1)
+  points           Float                          @default(1)
   /// Which of the paper's languages THIS question may be answered in
   /// (Phase 13c). EMPTY means all of them, which is what every question
   /// written before this column holds. It narrows and never widens: the
   /// paper is what the candidate was told before the clock started, so a
   /// question accepting something the paper does not is refused by the
   /// action and intersected away on read.
-  allowedLanguages String[]           @default([])
+  allowedLanguages String[]                       @default([])
   /// Phase 13i: what an examiner decided about this question AFTER the
   /// paper was sat. The arithmetic is in
   /// packages/shared/src/exam-moderation.ts; the CHECK below requires a
   /// reason and a stamp whenever this is not NONE, because a mark that
   /// moved with nothing recorded is a mark nobody can defend.
-  moderation       QuestionModeration @default(NONE)
+  moderation       QuestionModeration             @default(NONE)
   moderationReason String?
   /// The staff member who decided it. No relation deliberately: a
   /// back-relation on User for an administrative stamp is not worth it,
@@ -3169,9 +3187,51 @@ model AssessmentProblem {
   /// is ever hard-deleted (admin-scope R10).
   moderatedById    String?
   moderatedAt      DateTime?
-  createdAt        DateTime           @default(now())
+  createdAt        DateTime                       @default(now())
+  /// The other problems this question may be drawn from (question pools).
+  /// Empty -- every question written before pools existed, and most after
+  /// -- means every candidate gets `problemVersionId`.
+  alternatives     AssessmentProblemAlternative[]
 
   @@unique([assessmentId, position])
+  @@unique([assessmentId, problemVersionId])
+  @@index([problemVersionId])
+}
+
+/// Another problem one question of a paper may be drawn from (question
+/// pools). A question with alternatives is a pool: its own
+/// `problemVersionId` plus every row here. Each candidate is given ONE of
+/// them when the sitting starts -- at random, but never the one the
+/// candidate who started immediately before them in the same hall was
+/// given -- and the choice is frozen into their layout, so marking,
+/// moderation and points stay the QUESTION's and need no special case.
+///
+/// In FROZEN_EXEMPT_MODELS for the reason AssessmentProblem is: it pins a
+/// frozen version without being version content.
+///
+/// Enforced by the database (migration 20261201120000):
+///   - unique (assessmentProblemId, problemVersionId) and
+///     (assessmentId, problemVersionId);
+///   - trigger AssessmentProblemAlternative_pinned: the version is frozen,
+///     `assessmentId` is the question's own, the version is not already a
+///     question of the same paper, and nothing changes after INSERT;
+///   - trigger AssessmentProblem_not_an_alternative: the mirror, so a
+///     question cannot pin a version the paper already holds as an
+///     alternative;
+///   - the interactive and quality-hold refusals AssessmentProblem has.
+model AssessmentProblemAlternative {
+  id                  String            @id @default(cuid())
+  assessmentProblemId String
+  assessmentProblem   AssessmentProblem @relation(fields: [assessmentProblemId], references: [id], onDelete: Cascade)
+  /// The question's assessment, copied so one paper never holds a revision
+  /// twice; the trigger keeps it equal to the question's.
+  assessmentId        String
+  assessment          Assessment        @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  problemVersionId    String
+  problemVersion      ProblemVersion    @relation(fields: [problemVersionId], references: [id])
+  createdAt           DateTime          @default(now())
+
+  @@unique([assessmentProblemId, problemVersionId])
   @@unique([assessmentId, problemVersionId])
   @@index([problemVersionId])
 }

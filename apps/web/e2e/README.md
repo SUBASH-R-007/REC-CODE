@@ -11,6 +11,7 @@ no `webServer` block). Configuration: `apps/web/playwright.config.ts`.
 | `rbac` | `rbac.spec.ts` | no | Phase 4 RBAC at the HTTP surface (below). |
 | `authoring` | `authoring-journey.spec.ts` | **yes** (skipped without `E2E_JUDGE=1`) | the Phase 4 authoring journey (below), serial, up to 20 minutes. |
 | `judge` | `judge-page.spec.ts` | no | `/judge` answers 200 signed out and lists the enabled languages under their anchors; the workspace footer links the active language to its `/judge` section. |
+| `pools` | `question-pools-journey.spec.ts` | no | question pools (below): an ADVISORY paper whose question 1 is a pool of two problems; two candidates who start one after the other each read a different problem of it, and each staff script names the drawn problem. |
 
 ## The pages the axe gate scans
 
@@ -25,9 +26,9 @@ workspace is scanned again with its console open (wide) and on its Code and
 Result tabs (narrow).
 
 <!-- axe-pages:start -->
-**Gated** (42 scans — a serious or critical violation fails the run):
+**Gated** (43 scans — a serious or critical violation fails the run):
 
-`/login` (signed out), `/forgot-password` (signed out), `/reset-password` (signed out), `/dashboard` (student), `/assessments` (student), `/problems` (student), `/problems/two-sum` (student), `/leaderboard` (student), `/aptitude` (student), `/account/leave` (student), `/account/reactivate` (student), `/account/new-password` (student), `/placement` (student), `/placement-cell/heatmap` (admin), `/verify/aaaaaaaaaaaaaaaaaaaaaaaa` (signed out), `/admin` (staffAdmin), `/admin/students` (staffAdmin), `/admin/students/import` (staffAdmin), `/admin/cohorts` (staffAdmin), `/admin/reports` (staffAdmin), `/admin/announcements/new` (staffAdmin), `/admin/accommodations` (staffAdmin), `/admin/problems` (staffAdmin), `/admin/problems/new` (staffAdmin), `/admin/assessments` (staffAdmin), `/admin/assessments/new` (staffAdmin), `/admin/judge` (staffAdmin), `/super` (admin), `/super/users` (admin), `/super/roles` (admin), `/super/settings/branding` (admin), `/super/settings/policy` (admin), `/super/settings/judge` (admin), `/super/settings/ai` (admin), `/super/settings/integrations` (admin), `/super/audit` (admin), `/super/impersonate` (admin), `/super/flags` (admin), `/super/jobs` (admin), `/super/data` (admin), `/account/two-factor` (admin), `/judge` (signed out)
+`/login` (signed out), `/change-password` (signed out), `/reset-password` (signed out), `/dashboard` (student), `/assessments` (student), `/problems` (student), `/problems/two-sum` (student), `/leaderboard` (student), `/aptitude` (student), `/account/leave` (student), `/account/reactivate` (student), `/account/new-password` (student), `/placement` (student), `/placement-cell/heatmap` (admin), `/verify/aaaaaaaaaaaaaaaaaaaaaaaa` (signed out), `/admin` (staffAdmin), `/admin/students` (staffAdmin), `/admin/students/import` (staffAdmin), `/admin/cohorts` (staffAdmin), `/admin/reports` (staffAdmin), `/admin/announcements/new` (staffAdmin), `/admin/accommodations` (staffAdmin), `/admin/problems` (staffAdmin), `/admin/problems/new` (staffAdmin), `/admin/assessments` (staffAdmin), `/admin/assessments/new` (staffAdmin), `/admin/judge` (staffAdmin), `/super` (admin), `/super/users` (admin), `/super/roles` (admin), `/super/settings/branding` (admin), `/super/settings/policy` (admin), `/super/settings/judge` (admin), `/super/settings/ai` (admin), `/super/settings/tabs` (admin), `/super/settings/integrations` (admin), `/super/audit` (admin), `/super/impersonate` (admin), `/super/flags` (admin), `/super/jobs` (admin), `/super/data` (admin), `/account/two-factor` (admin), `/judge` (signed out)
 
 **Reported only** (23 scans — scanned the same way, annotated and attached, never failing):
 
@@ -73,6 +74,7 @@ server's routes: the student pages, and for staff `/admin`, `/admin/problems`,
 | `E2E_WORKERS` | `2` | Playwright workers |
 | `E2E_PROBLEM` | `two-sum` | problem the keyboard journey and the `/judge` footer test open |
 | `E2E_AXE_DETAILS` | unset | `1` = print every axe finding's markup |
+| `E2E_POOL_PROBLEM` | `handle-maker` | the published problem pooled with two-sum by the `pools` project |
 | `SEED_STUDENT_PASSWORD`, `SEED_ADMIN_PASSWORD` | — | seed passwords (environment or `apps/web/.env.local`) |
 | account overrides | see Accounts | |
 
@@ -198,6 +200,29 @@ authoring pages' real accessible names. Each run has its own `runId` (slug `e2e-
 
 A run that crashes before step 5 leaves an unpublished draft (invisible to
 students) in the dev database; a later run is unaffected (new runId).
+
+## The question pools journey (`question-pools-journey.spec.ts`)
+
+Run it by name: `npx playwright test --project=pools`. No judge needed.
+
+1. RECADMIN01 authors an ADVISORY paper (`e2e-exam-pool<runId>`): two-sum
+   at question 1, then `E2E_POOL_PROBLEM` (default `handle-maker`) at the
+   same number, which joins question 1's pool ("Pool of 2"); one
+   multiple-choice question; publish; open.
+2. The authoring page lists the pool under question 1: the badge, the
+   explanation, and the pool problem on an "or" row.
+3. Students `2116231001002` and then `2116231001004` start it one after the
+   other: each one's question 1 is a problem of the pool, the other problem
+   is not on their screen, and they hand in.
+4. The two drew different problems.
+5. Each candidate's staff answer script (`/admin/assessments/<id>/results` →
+   "Read it") names the problem that candidate drew.
+
+The pool problem must be published. The seed publishes only two-sum without
+a judge, so on a fresh dev database run
+`npx tsx --conditions=react-server scripts/validate-and-publish.ts handle-maker --approve`
+from `apps/web` first (needs the judge), or point `E2E_POOL_PROBLEM` at
+another published problem.
 
 ## The axe gate
 

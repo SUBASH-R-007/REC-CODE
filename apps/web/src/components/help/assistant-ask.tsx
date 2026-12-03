@@ -107,8 +107,7 @@ export function AssistantAsk({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
               <span>
                 <span className="font-semibold">Heads up: </span>
-                Asking makes your first solve of this problem count as assisted. It still counts as solved and still
-                pays XP, at the assisted rate.
+                Asking makes your first solve of this problem count as assisted, at the assisted XP rate.
               </span>
             </p>
           )}
@@ -138,8 +137,8 @@ export function AssistantAsk({
       {confirming !== null && (
         <Dialog open onClose={() => setConfirming(null)} title="Ask the assistant?" size="sm">
           <p className="text-sm text-text-secondary">
-            Your first solve of this problem will count as assisted. It still counts as solved, and still pays XP at
-            the assisted rate — it just will not count towards the unassisted part of your readiness.
+            Your first solve of this problem will count as assisted: solved, at the assisted XP rate, and not towards
+            unassisted readiness.
           </p>
           <p className="mt-2 text-sm text-text-secondary">
             Your problem statement and the draft in the editor are sent to the college&apos;s configured model.

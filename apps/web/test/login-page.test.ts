@@ -212,4 +212,30 @@ describe("login getServerSideProps", () => {
     expect(await page.getServerSideProps(ctx)).toEqual({ props: { error: null, notice: null, identifier: "", invalid: [], focus: null, lms: false } });
     logged.mockRestore();
   });
+
+  /**
+   * Safe Exam Browser opens a kiosk paper at its readiness page with no
+   * cookies, so the sign-in page is reached with `?next=` that page and
+   * posts it back (lib/auth/return-path.ts). Nothing else is carried.
+   */
+  it("carries a readiness page through the form as a hidden field", async () => {
+    const READINESS = "/assessments/cse-2027-midsem/readiness";
+    const result = (await page.getServerSideProps(context({}, { next: READINESS }).ctx)) as { props: Props };
+    expect(result.props.returnTo).toBe(READINESS);
+    expect(render(result.props)).toContain(`<input type="hidden" name="next" value="${READINESS}"/>`);
+  });
+
+  it("drops any other `next`, and renders no hidden field", async () => {
+    for (const next of ["https://evil.example/", "//evil.example", "/dashboard", "/assessments/x/attempt"]) {
+      const result = (await page.getServerSideProps(context({}, { next }).ctx)) as { props: Props };
+      expect(result.props).not.toHaveProperty("returnTo");
+      expect(render(result.props)).not.toContain('name="next"');
+    }
+  });
+
+  it("already signed in with a readiness page to go back to: straight there", async () => {
+    h.live.mockResolvedValue(true);
+    const { ctx } = context({ recx_session: "token" }, { next: "/assessments/p1/readiness" });
+    expect(await page.getServerSideProps(ctx)).toEqual({ redirect: { destination: "/assessments/p1/readiness", permanent: false } });
+  });
 });

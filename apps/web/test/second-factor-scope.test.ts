@@ -90,7 +90,7 @@ describe("the copy says what the guards do, and no more", () => {
     // which stopped being true the moment the check moved off `requireUser`.
     expect(card).not.toMatch(/reaches only/i);
     expect(card.replace(/\s+/g, " ")).toContain("every admin page and every staff action refuses");
-    expect(card.replace(/\s+/g, " ")).toContain("their dashboard and profile — still open");
+    expect(card.replace(/\s+/g, " ")).toContain("their dashboard and profile still open");
   });
 
   it("the enrolment page does not either", () => {

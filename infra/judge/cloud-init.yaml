@@ -206,7 +206,12 @@ write_files:
       step "removing services a judge host must not run"
       # snapd mounts squashfs (blacklisted below); unattended-upgrades needs
       # mirror egress the host will not have. Hosts are rebuilt, not patched.
-      apt-get purge -y -qq snapd unattended-upgrades >/dev/null || true
+      # apport (and whoopsie) set fs.suid_dumpable=2 and point
+      # kernel.core_pattern at themselves when they start -- a second AFTER
+      # verify-host.sh had passed, on the first judge VM built from this file
+      # (2026-11-30) -- which is crash dumps of setuid processes, isolate
+      # among them, and the two settings 99-recjudge.conf exists to fix.
+      apt-get purge -y -qq snapd unattended-upgrades apport whoopsie >/dev/null || true
 
       step "installing Node.js 22 (checksum-verified official tarball)"
       NODE_VERSION="22.17.1"
@@ -273,9 +278,16 @@ write_files:
       sysctl --system >/dev/null
 
       step "egress policy (applied on the closing reboot)"
-      sed -e "s|@APP_HOST@|${APP_HOST}|g" \
-          -e "s|@REDIS_HOST@|${REDIS_HOST}|g" \
-          -e "s|@ADMIN_CIDR@|${ADMIN_CIDR}|g" \
+      # nftables.conf's own tokens, spelled through $at so that rendering
+      # THIS file -- which substitutes every placeholder of that form, as
+      # the header says -- cannot rewrite them here. Spelled literally, the
+      # render turned these into s|192.168.122.1|192.168.122.1|g, left the
+      # placeholders in /etc/nftables.conf, and `nft -c` stopped the
+      # bootstrap (found by building a judge VM, 2026-11-30).
+      at=@
+      sed -e "s|${at}APP_HOST${at}|${APP_HOST}|g" \
+          -e "s|${at}REDIS_HOST${at}|${REDIS_HOST}|g" \
+          -e "s|${at}ADMIN_CIDR${at}|${ADMIN_CIDR}|g" \
           infra/judge/nftables.conf > /etc/nftables.conf
       chmod 0600 /etc/nftables.conf
       nft -c -f /etc/nftables.conf
