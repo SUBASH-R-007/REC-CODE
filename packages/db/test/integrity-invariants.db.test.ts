@@ -539,9 +539,16 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
           reason: "Candidate was observed with a phone under the desk.",
           ...over,
         },
-        select: { id: true },
+        select: { id: true, requestedAt: true },
       });
     }
+
+    /**
+     * A confirmation time after the request's own. requestedAt comes from
+     * another clock than this process's Date, so `new Date()` here could be a
+     * millisecond earlier and trip AttemptTermination_order_check.
+     */
+    const after = (row: { requestedAt: Date }) => new Date(row.requestedAt.getTime() + 1000);
 
     it("records who asked and why", async () => {
       await expect(termination()).resolves.toBeDefined();
@@ -559,7 +566,7 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
         await refused(() =>
           db.attemptTermination.update({
             where: { id: row.id },
-            data: { confirmedById: reviewerA, confirmedAt: new Date() },
+            data: { confirmedById: reviewerA, confirmedAt: after(row) },
           }),
         ),
       ).toMatch(/two_person_check/);
@@ -570,7 +577,7 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
       await expect(
         db.attemptTermination.update({
           where: { id: row.id },
-          data: { confirmedById: reviewerB, confirmedAt: new Date() },
+          data: { confirmedById: reviewerB, confirmedAt: after(row) },
         }),
       ).resolves.toBeDefined();
     });
@@ -578,7 +585,7 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
     it("refuses a confirmation without a name, or a name without a moment", async () => {
       const row = await termination();
       expect(
-        await refused(() => db.attemptTermination.update({ where: { id: row.id }, data: { confirmedAt: new Date() } })),
+        await refused(() => db.attemptTermination.update({ where: { id: row.id }, data: { confirmedAt: after(row) } })),
       ).toMatch(/confirmed_check/);
       expect(
         await refused(() =>
@@ -591,13 +598,13 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
       const row = await termination();
       await db.attemptTermination.update({
         where: { id: row.id },
-        data: { confirmedById: reviewerB, confirmedAt: new Date() },
+        data: { confirmedById: reviewerB, confirmedAt: after(row) },
       });
       expect(
         await refused(() =>
           db.attemptTermination.update({
             where: { id: row.id },
-            data: { confirmedById: reviewerA, confirmedAt: new Date() },
+            data: { confirmedById: reviewerA, confirmedAt: after(row) },
           }),
         ),
       ).toMatch(/already confirmed|two_person/);
@@ -620,7 +627,7 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
       const attemptId = await attempt();
       return db.invigilatorMessage.create({
         data: { attemptId, body: "Please raise your hand.", sentById: reviewerA, ...over },
-        select: { id: true },
+        select: { id: true, sentAt: true },
       });
     }
 
@@ -634,10 +641,12 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
 
     it("records an acknowledgement once", async () => {
       const row = await message();
-      await db.invigilatorMessage.update({ where: { id: row.id }, data: { acknowledgedAt: new Date() } });
+      // After the message's own time: sentAt comes from another clock than Date (InvigilatorMessage's order check).
+      const acknowledgedAt = new Date(row.sentAt.getTime() + 1000);
+      await db.invigilatorMessage.update({ where: { id: row.id }, data: { acknowledgedAt } });
       expect(
         await refused(() =>
-          db.invigilatorMessage.update({ where: { id: row.id }, data: { acknowledgedAt: new Date() } }),
+          db.invigilatorMessage.update({ where: { id: row.id }, data: { acknowledgedAt: new Date(acknowledgedAt.getTime() + 1000) } }),
         ),
       ).toMatch(/already acknowledged/);
     });
