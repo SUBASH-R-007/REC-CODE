@@ -18,7 +18,10 @@ import { retryingTransaction } from "./retry";
  *   approve   IN_REVIEW → APPROVED. The approver must not be the revision's
  *             creator, its last editor or its submitter (the operator CLI's
  *             --approve, actorId null, is the one exception); validation
- *             must be publishable and the content free of errors.
+ *             must be publishable and the content free of errors. The
+ *             approver may waive validation explicitly (skipValidation,
+ *             "Approve without validation"): the content rule stays, the
+ *             ProblemReview row and the SENSITIVE audit row record it.
  *   revoke    APPROVED → IN_REVIEW (check-approved --revoke, or a reviewer).
  *
  * Each step locks the revision, changes it with an update conditional on
@@ -77,8 +80,11 @@ async function record(
   actorId: string | null,
   comment: string | null,
   attestedOriginal = false,
+  validationSkipped = false,
 ): Promise<void> {
-  await tx.problemReview.create({ data: { problemVersionId: versionId, action, actorId, comment, attestedOriginal } });
+  await tx.problemReview.create({
+    data: { problemVersionId: versionId, action, actorId, comment, attestedOriginal, ...(validationSkipped ? { validationSkipped: true } : {}) },
+  });
 }
 
 async function contentErrorMessages(tx: DbTx, versionId: string): Promise<string[]> {
@@ -189,7 +195,10 @@ export async function returnVersion(input: { versionId: string; comment: string 
   return out;
 }
 
-export async function approveVersion(input: { versionId: string; comment?: string | null }, actor: ReviewActor): Promise<ReviewOutcome> {
+export async function approveVersion(
+  input: { versionId: string; comment?: string | null; skipValidation?: boolean },
+  actor: ReviewActor,
+): Promise<ReviewOutcome> {
   const out = await retryingTransaction(
     async (tx) => {
       const v = await loadHead(tx, input.versionId);
@@ -198,8 +207,11 @@ export async function approveVersion(input: { versionId: string; comment?: strin
         throw new ValidationError(SELF_APPROVAL);
       }
       const status = await getValidationStatusTx(tx, v.id);
-      const reasons = [...status.blockers, ...(await contentErrorMessages(tx, v.id))];
-      if (!status.publishable || reasons.length > 0) {
+      // Waived only when asked for and validation is in fact incomplete; the
+      // content rule is never waived.
+      const validationSkipped = input.skipValidation === true && !status.publishable;
+      const reasons = [...(validationSkipped ? [] : status.blockers), ...(await contentErrorMessages(tx, v.id))];
+      if ((!status.publishable && !validationSkipped) || reasons.length > 0) {
         throw new ValidationError(blockedMessage("Approval is blocked", reasons.length > 0 ? reasons : ["validation is not complete"]));
       }
       const moved = await tx.problemVersion.updateMany({
@@ -207,8 +219,8 @@ export async function approveVersion(input: { versionId: string; comment?: strin
         data: { approvedAt: new Date(), approvedById: actor.actorId },
       });
       if (moved.count === 0) throw new ConflictError("This revision was approved or changed a moment ago. Reload the page.");
-      await record(tx, v.id, "APPROVED", actor.actorId, input.comment ?? null);
-      return { versionId: v.id, problemId: v.problemId, revision: v.revision, judgeSeq: status.judgeSeq };
+      await record(tx, v.id, "APPROVED", actor.actorId, input.comment ?? null, false, validationSkipped);
+      return { versionId: v.id, problemId: v.problemId, revision: v.revision, judgeSeq: status.judgeSeq, validationSkipped };
     },
     { timeout: 30_000 },
   );
@@ -223,6 +235,7 @@ export async function approveVersion(input: { versionId: string; comment?: strin
       revision: out.revision,
       judgeSeq: out.judgeSeq,
       operatorApproval: actor.actorId === null,
+      ...(out.validationSkipped ? { validationSkipped: true } : {}),
       via: actor.via,
     },
     ipHash: actor.ipHash ?? null,

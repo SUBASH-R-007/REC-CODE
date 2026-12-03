@@ -47,7 +47,7 @@ export default async function SuperRolesPage() {
         title="Roles and scopes"
         description={
           <>
-            Every change is a SECURITY audit row. To make a student staff, open them in{" "}
+            Every change is audited. To make a student staff, open them in{" "}
             <Link className="underline" href="/super/users">
               Users
             </Link>

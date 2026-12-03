@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { getPublishedPlanMeta } from "@/components/plans/data";
 import { isPlanSlug } from "@/components/plans/kinds";
 import { PlanDetailView } from "@/components/plans/plan-detail";
@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 export default async function LearnPlanPage({ params }: Params) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("learn");
   const { slug } = await params;
   return <PlanDetailView kind="TRACK" slug={slug} userId={user.id} />;
 }

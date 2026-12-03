@@ -89,202 +89,204 @@ export function AiHelperForm({
   }
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setOpen(true);
-      }}
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field
-          label="The assistant"
-          htmlFor={`${id}-enabled`}
-          hint="Off means no student can ask, whatever else is set here."
-        >
-          <Select id={`${id}-enabled`} value={enabled} onChange={(e) => setEnabled(e.target.value)}>
-            <option value="off">Off — nobody can ask</option>
-            <option value="on">On — students may ask in practice</option>
-          </Select>
-        </Field>
-
-        <Field label="Provider" htmlFor={`${id}-provider`} hint={AI_PROVIDER_NOTE[provider]}>
-          <Select
-            id={`${id}-provider`}
-            value={provider}
-            onChange={(e) => changeProvider(e.target.value as AiProvider)}
-          >
-            {AI_PROVIDERS.map((p) => (
-              <option key={p} value={p}>
-                {AI_PROVIDER_LABEL[p]}
-              </option>
-            ))}
-          </Select>
-        </Field>
-
-        {presets.length > 0 && (
+    <>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field
-            label="A familiar model"
-            htmlFor={`${id}-preset`}
-            hint={chosen?.description ?? "Or type any id below."}
+            label="The assistant"
+            htmlFor={`${id}-enabled`}
+            hint="Off means no student can ask, whatever else is set here."
           >
+            <Select id={`${id}-enabled`} value={enabled} onChange={(e) => setEnabled(e.target.value)}>
+              <option value="off">Off — nobody can ask</option>
+              <option value="on">On — students may ask in practice</option>
+            </Select>
+          </Field>
+
+          <Field label="Provider" htmlFor={`${id}-provider`} hint={AI_PROVIDER_NOTE[provider]}>
             <Select
-              id={`${id}-preset`}
-              value={chosen?.modelId ?? ""}
+              id={`${id}-provider`}
+              value={provider}
+              onChange={(e) => changeProvider(e.target.value as AiProvider)}
+            >
+              {AI_PROVIDERS.map((p) => (
+                <option key={p} value={p}>
+                  {AI_PROVIDER_LABEL[p]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          {presets.length > 0 && (
+            <Field
+              label="A familiar model"
+              htmlFor={`${id}-preset`}
+              hint={chosen?.description ?? "Or type any id below."}
+            >
+              <Select
+                id={`${id}-preset`}
+                value={chosen?.modelId ?? ""}
+                onChange={(e) => {
+                  setModelId(e.target.value);
+                  setTested(null);
+                }}
+              >
+                <option value="">Something else — typed below</option>
+                {presets.map((p) => (
+                  <option key={p.modelId} value={p.modelId}>
+                    {p.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+
+          <Field
+            label="Model id"
+            htmlFor={`${id}-model`}
+            hint={
+              needsEndpoint
+                ? "As your endpoint names it. Leave it empty to use the model the deployment sets in AI_MODEL."
+                : "As the provider publishes it."
+            }
+          >
+            <Input
+              id={`${id}-model`}
+              value={modelId}
+              maxLength={AI_MODEL_ID_MAX}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder={needsEndpoint ? "qwen2.5-coder:32b" : "claude-sonnet-5-5"}
               onChange={(e) => {
                 setModelId(e.target.value);
                 setTested(null);
               }}
-            >
-              <option value="">Something else — typed below</option>
-              {presets.map((p) => (
-                <option key={p.modelId} value={p.modelId}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
+            />
           </Field>
-        )}
 
-        <Field
-          label="Model id"
-          htmlFor={`${id}-model`}
-          hint={
-            needsEndpoint
-              ? "As your endpoint names it. Leave it empty to use the model the deployment sets in AI_MODEL."
-              : "As the provider publishes it."
-          }
-        >
-          <Input
-            id={`${id}-model`}
-            value={modelId}
-            maxLength={AI_MODEL_ID_MAX}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={needsEndpoint ? "qwen2.5-coder:32b" : "claude-sonnet-5-5"}
-            onChange={(e) => {
-              setModelId(e.target.value);
-              setTested(null);
-            }}
-          />
-        </Field>
+          {needsEndpoint && (
+            <Field
+              label="Endpoint"
+              htmlFor={`${id}-endpoint`}
+              hint={
+                endpoints.length > 0
+                  ? "The addresses this deployment allows (AI_BASE_URL). Not typed here: it is where the key goes."
+                  : "This deployment sets no usable AI_BASE_URL, so there is nothing to reach."
+              }
+            >
+              <Select
+                id={`${id}-endpoint`}
+                value={baseUrl}
+                disabled={endpoints.length === 0}
+                onChange={(e) => {
+                  setBaseUrl(e.target.value);
+                  setTested(null);
+                }}
+              >
+                <option value="">{endpoints[0] ? `${endpoints[0]} (the first)` : "none configured"}</option>
+                {endpoints.map((url) => (
+                  <option key={url} value={url}>
+                    {url}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
 
-        {needsEndpoint && (
           <Field
-            label="Endpoint"
-            htmlFor={`${id}-endpoint`}
-            hint={
-              endpoints.length > 0
-                ? "The addresses this deployment allows (AI_BASE_URL). Not typed here: it is where the key goes."
-                : "This deployment sets no usable AI_BASE_URL, so there is nothing to reach."
-            }
+            label="Questions per student per day"
+            htmlFor={`${id}-daily`}
+            hint={`${AI_DAILY_LIMIT.min}–${AI_DAILY_LIMIT.max}. The allowance resets at midnight IST.`}
           >
-            <Select
-              id={`${id}-endpoint`}
-              value={baseUrl}
-              disabled={endpoints.length === 0}
-              onChange={(e) => {
-                setBaseUrl(e.target.value);
-                setTested(null);
-              }}
-            >
-              <option value="">{endpoints[0] ? `${endpoints[0]} (the first)` : "none configured"}</option>
-              {endpoints.map((url) => (
-                <option key={url} value={url}>
-                  {url}
-                </option>
-              ))}
-            </Select>
+            <Input
+              id={`${id}-daily`}
+              type="number"
+              min={AI_DAILY_LIMIT.min}
+              max={AI_DAILY_LIMIT.max}
+              step="1"
+              required
+              value={dailyPerStudent}
+              onChange={(e) => setDailyPerStudent(e.target.value)}
+            />
           </Field>
-        )}
 
-        <Field
-          label="Questions per student per day"
-          htmlFor={`${id}-daily`}
-          hint={`${AI_DAILY_LIMIT.min}–${AI_DAILY_LIMIT.max}. The allowance resets at midnight IST.`}
-        >
-          <Input
-            id={`${id}-daily`}
-            type="number"
-            min={AI_DAILY_LIMIT.min}
-            max={AI_DAILY_LIMIT.max}
-            step="1"
-            required
-            value={dailyPerStudent}
-            onChange={(e) => setDailyPerStudent(e.target.value)}
-          />
-        </Field>
+          <Field
+            label="Questions for the whole college per day"
+            htmlFor={`${id}-college`}
+            hint={`${AI_COLLEGE_LIMIT.min}–${AI_COLLEGE_LIMIT.max}. Reaching it pauses the assistant for everybody until midnight IST.`}
+          >
+            <Input
+              id={`${id}-college`}
+              type="number"
+              min={AI_COLLEGE_LIMIT.min}
+              max={AI_COLLEGE_LIMIT.max}
+              step="1"
+              required
+              value={dailyPerCollege}
+              onChange={(e) => setDailyPerCollege(e.target.value)}
+            />
+          </Field>
 
-        <Field
-          label="Questions for the whole college per day"
-          htmlFor={`${id}-college`}
-          hint={`${AI_COLLEGE_LIMIT.min}–${AI_COLLEGE_LIMIT.max}. A ceiling on the day's spend, not a target — reaching it stops the assistant for everybody until midnight IST.`}
-        >
-          <Input
-            id={`${id}-college`}
-            type="number"
-            min={AI_COLLEGE_LIMIT.min}
-            max={AI_COLLEGE_LIMIT.max}
-            step="1"
-            required
-            value={dailyPerCollege}
-            onChange={(e) => setDailyPerCollege(e.target.value)}
-          />
-        </Field>
+          <Field
+            label="Longest answer (tokens)"
+            htmlFor={`${id}-tokens`}
+            hint={`${AI_OUTPUT_MAX_TOKENS.min}–${AI_OUTPUT_MAX_TOKENS.max}. Shorter answers cost less and teach better.`}
+          >
+            <Input
+              id={`${id}-tokens`}
+              type="number"
+              min={AI_OUTPUT_MAX_TOKENS.min}
+              max={AI_OUTPUT_MAX_TOKENS.max}
+              step="1"
+              required
+              value={maxOutputTokens}
+              onChange={(e) => setMaxOutputTokens(e.target.value)}
+            />
+          </Field>
+        </div>
 
-        <Field
-          label="Longest answer (tokens)"
-          htmlFor={`${id}-tokens`}
-          hint={`${AI_OUTPUT_MAX_TOKENS.min}–${AI_OUTPUT_MAX_TOKENS.max}. Shorter answers cost less and teach better.`}
-        >
-          <Input
-            id={`${id}-tokens`}
-            type="number"
-            min={AI_OUTPUT_MAX_TOKENS.min}
-            max={AI_OUTPUT_MAX_TOKENS.max}
-            step="1"
-            required
-            value={maxOutputTokens}
-            onChange={(e) => setMaxOutputTokens(e.target.value)}
-          />
-        </Field>
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit">
+            <Save className="h-4 w-4" aria-hidden />
+            Save
+          </Button>
+          <Button type="button" variant="outline" loading={testing} onClick={test}>
+            <Zap className="h-4 w-4" aria-hidden />
+            Test this model
+          </Button>
+        </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit">
-          <Save className="h-4 w-4" aria-hidden />
-          Save
-        </Button>
-        <Button type="button" variant="outline" loading={testing} onClick={test}>
-          <Zap className="h-4 w-4" aria-hidden />
-          Test this model
-        </Button>
-      </div>
-
-      <p aria-live="polite" className="text-sm">
-        {tested === null ? (
-          <span className="text-text-secondary">
-            Testing asks the model one fixed question. No student&apos;s work is sent, and nothing is saved.
-          </span>
-        ) : tested.reachable ? (
-          <span className="flex flex-wrap items-baseline gap-x-2 text-text">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />
-            <span>
-              <strong>{tested.label}</strong> answered in {tested.latencyMs} ms
-              {tested.tokensOut === null ? "" : ` (${tested.tokensOut} tokens out)`}:
+        <p aria-live="polite" className="text-sm">
+          {tested === null ? (
+            <span className="text-text-secondary">
+              Testing asks the model one fixed question. No student&apos;s work is sent, and nothing is saved.
             </span>
-            <span className="w-full text-text-secondary">{tested.reply}</span>
-          </span>
-        ) : (
-          <span className="flex flex-wrap items-baseline gap-x-2 text-text">
-            <XCircle className="h-4 w-4 shrink-0 text-danger" aria-hidden />
-            <span>
-              <strong>{tested.label}</strong> did not answer: {tested.problem}.
+          ) : tested.reachable ? (
+            <span className="flex flex-wrap items-baseline gap-x-2 text-text">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />
+              <span>
+                <strong>{tested.label}</strong> answered in {tested.latencyMs} ms
+                {tested.tokensOut === null ? "" : ` (${tested.tokensOut} tokens out)`}:
+              </span>
+              <span className="w-full text-text-secondary">{tested.reply}</span>
             </span>
-          </span>
-        )}
-      </p>
+          ) : (
+            <span className="flex flex-wrap items-baseline gap-x-2 text-text">
+              <XCircle className="h-4 w-4 shrink-0 text-danger" aria-hidden />
+              <span>
+                <strong>{tested.label}</strong> did not answer: {tested.problem}.
+              </span>
+            </span>
+          )}
+        </p>
 
+      </form>
       {open && (
         <ReasonDialog
           open
@@ -322,6 +324,6 @@ export function AiHelperForm({
           }}
         />
       )}
-    </form>
+    </>
   );
 }

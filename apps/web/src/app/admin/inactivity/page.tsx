@@ -31,10 +31,8 @@ export default async function AdminInactivityPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Inactivity review</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Students the nightly job has paused, or could not decide about. Nothing here needs you urgently and nothing
-          here is a punishment — a pause lifts the moment the student solves one problem, with nobody&apos;s approval.
-          What this queue is for is the one case software cannot handle: a person who has stopped for a reason, and
-          needs somebody to ask.
+          Students the nightly job has paused or could not decide about. A pause lifts when the student solves one
+          problem; this list is for checking in with them.
         </p>
         <p className="text-sm text-muted">{describeScope(scope)}</p>
       </header>
@@ -42,12 +40,12 @@ export default async function AdminInactivityPage() {
       {isEmptyScope(scope) ? (
         <EmptyState
           title="You have no student scope"
-          description="An administrator needs an active scope grant to see students. Ask a super-admin for one — this page is empty because of your access, not because the queue is."
+          description="Ask a super-admin to grant you a department or batch to see students here."
         />
       ) : items.length === 0 ? (
         <EmptyState
           title="Nothing waiting"
-          description="No student in your scope is paused or stuck. If the academic calendar is incomplete the job holds everybody back and raises an item here, so an empty queue with a complete calendar really does mean nothing to do."
+          description="No student in your scope is paused or stuck."
         />
       ) : (
         <>

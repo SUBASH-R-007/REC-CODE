@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { AppError } from "@/lib/errors";
 import { pushSnapshotAs } from "@/lib/mock/interviews";
 
@@ -24,6 +25,7 @@ export async function POST(request: Request, context: { params: Promise<{ interv
   const { interviewId } = await context.params;
   try {
     const user = await requireActionUser();
+    await assertStudentSection(user, "mock-interviews");
     await pushSnapshotAs(user.id, interviewId, await request.json());
     return new NextResponse(null, { status: 204 });
   } catch (error) {

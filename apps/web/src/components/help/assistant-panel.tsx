@@ -56,8 +56,8 @@ export async function AssistantPanel({
       </h2>
       <div className="space-y-1 text-sm text-text-secondary">
         <p>
-          Stuck? Ask what is wrong with your code, or how to approach the problem. You get an explanation, never a
-          finished solution — and it reads the code you have in the editor right now, so save a draft first.
+          Ask what is wrong with your code or how to approach the problem. You get an explanation, never a solution.
+          It reads the code in your editor, so save a draft first.
         </p>
         <p>{aiAllowanceLine(state)}</p>
       </div>

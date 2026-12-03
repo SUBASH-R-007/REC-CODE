@@ -53,7 +53,7 @@ export default async function MyAssessmentResultPage({ params }: { params: Promi
         <div className="mt-6">
           <EmptyState
             title="Not out yet"
-            description="Your department has not released the results for this assessment. Nothing is wrong and there is nothing to do — this page will show your marks when they do."
+            description="Your marks will show here once your department releases them."
           />
         </div>
         <p className="mt-4 text-sm">
@@ -91,14 +91,14 @@ export default async function MyAssessmentResultPage({ params }: { params: Promi
           ) : null}
           {result.provisional ? (
             <p className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">
-              One of your answers is still being judged, so this mark can still go up. Nothing is required from you.
+              One answer is still being judged, so this mark can still go up.
             </p>
           ) : null}
         </CardBody>
       </Card>
 
       <Card>
-        <CardHeader title="Question by question" subtitle="What each question came to." />
+        <CardHeader title="Question by question" />
         <CardBody>
           <ul className="divide-y divide-border">
             {result.questions.map((question, index) => (
@@ -160,9 +160,7 @@ export default async function MyAssessmentResultPage({ params }: { params: Promi
       </Card>
 
       <p className="text-xs text-muted">
-        This is your own result. The tests show which cases your answer passed and which it did not, never what was
-        in them. It shows no rank and no comparison with anybody else, and your department sees the same marks you
-        do. If you think a question was marked wrongly, speak to them — they can correct it.
+        If you think a question was marked wrongly, speak to your department — they can correct it.
       </p>
     </div>
   );

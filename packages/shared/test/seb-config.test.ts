@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildSebConfig, sebLaunchUrl } from "../src/seb-config";
+import { createHash } from "node:crypto";
+import {
+  buildSebConfig,
+  sebConfigKey,
+  sebConfigKeyInput,
+  sebConfigOptionsFor,
+  sebConfigSettings,
+  sebJson,
+  sebKeyOrder,
+  sebLaunchUrl,
+} from "../src/seb-config";
 
 /**
  * The .seb file (Phase 12y.8).
@@ -84,7 +94,75 @@ describe("the SEB configuration", () => {
   });
 });
 
+/** Each top-level setting and the plist type its value was written as. */
+function typedSettings(xml: string): Map<string, string> {
+  const settings = new Map<string, string>();
+  for (const m of xml.matchAll(/^ {2}<key>([^<]+)<\/key>\n {2}<(true|false|integer|string|array)\b/gm)) {
+    const type = m[2] === "true" || m[2] === "false" ? "bool" : m[2]!;
+    settings.set(m[1]!, type);
+  }
+  return settings;
+}
+
+describe("every setting is written with the type SEB reads it as", () => {
+  /**
+   * The file used to be correct XML with the wrong TYPE in it:
+   * newBrowserWindowByLinkPolicy is an integer policy (0 block, 1 same
+   * window, 2 new window) and SEB for Windows maps it with a switch on
+   * integer values, so the boolean this wrote matched nothing and SEB kept
+   * its default of 2 — every target="_blank" link opened a second window.
+   * Checked against SafeExamBrowser.Configuration's BrowserDataMapper and
+   * Keys (seb-win-refactoring), 2026-12-01.
+   */
+  const EXPECTED: Record<string, "bool" | "integer" | "string" | "array"> = {
+    startURL: "string",
+    sendBrowserExamKey: "bool",
+    examSessionClearCookiesOnStart: "bool",
+    allowQuit: "bool",
+    quitURL: "string",
+    quitURLConfirm: "bool",
+    browserViewMode: "integer",
+    allowBrowsingBackForward: "bool",
+    newBrowserWindowByLinkPolicy: "integer",
+    newBrowserWindowByLinkBlockForeign: "bool",
+    newBrowserWindowByScriptPolicy: "integer",
+    enableBrowserWindowToolbar: "bool",
+    showTaskBar: "bool",
+    allowSpellCheck: "bool",
+    browserWindowAllowReload: "bool",
+    showReloadButton: "bool",
+    URLFilterEnable: "bool",
+    URLFilterEnableContentFilter: "bool",
+    allowDownloads: "bool",
+    allowUploads: "bool",
+    allowVirtualMachine: "bool",
+    URLFilterRules: "array",
+  };
+
+  it.each(Object.entries(EXPECTED))("%s is a %s", (key, type) => {
+    expect(typedSettings(config()).get(key)).toBe(type);
+  });
+
+  it("keeps a link in the one window rather than opening another", () => {
+    const xml = config();
+    expect(xml).toContain("<key>newBrowserWindowByLinkPolicy</key>\n  <integer>1</integer>");
+    expect(xml).toContain("<key>newBrowserWindowByLinkBlockForeign</key>\n  <true/>");
+  });
+
+  it("turns downloads and uploads off under the keys SEB for Windows reads", () => {
+    const xml = config();
+    expect(xml).toContain("<key>allowDownloads</key>\n  <false/>");
+    expect(xml).toContain("<key>allowUploads</key>\n  <false/>");
+  });
+});
+
 describe("the launch link", () => {
+  it("keeps the signed token SEB needs, since SEB fetches the file without cookies", () => {
+    expect(sebLaunchUrl("https://rec.example/api/exam/seb-config/mid-sem?t=1796.abc_-")).toBe(
+      "sebs://rec.example/api/exam/seb-config/mid-sem?t=1796.abc_-",
+    );
+  });
+
   it("hands an https config to SEB over sebs:", () => {
     expect(sebLaunchUrl("https://rec.example/api/exam/mid-sem/seb-config")).toBe(
       "sebs://rec.example/api/exam/mid-sem/seb-config",
@@ -95,5 +173,98 @@ describe("the launch link", () => {
     expect(sebLaunchUrl("http://127.0.0.1:3000/api/exam/x/seb-config")).toBe(
       "seb://127.0.0.1:3000/api/exam/x/seb-config",
     );
+  });
+});
+
+describe("the Config Key, computed the way Safe Exam Browser computes it", () => {
+  /**
+   * Until now a KIOSK_SEB paper with no key saved by an administrator
+   * refused every candidate — including those sitting in SEB with this very
+   * file — because the server had nothing to compare. The server now
+   * derives the key from the file it generates. SEB for Windows hashes
+   * "SEB-JSON": only the keys in the file, originatorVersion left out, keys
+   * ordered alphabetically regardless of case (nested ones too), no
+   * whitespace, nothing escaped (DataProcessor/Json/KeyGenerator in
+   * seb-win-refactoring, read 2026-12-01).
+   *
+   * Written out by hand rather than computed, so a change to the ordering
+   * or the formatting cannot pass by agreeing with itself.
+   */
+  const EXPECTED_JSON =
+    "{" +
+    [
+      '"allowBrowsingBackForward":false',
+      '"allowDownloads":false',
+      '"allowDownUploads":false',
+      '"allowPreferencesWindow":false',
+      '"allowQuit":true',
+      '"allowSpellCheck":false',
+      '"allowUploads":false',
+      '"allowVirtualMachine":false',
+      '"browserViewMode":1',
+      '"browserWindowAllowReload":true',
+      '"enableBrowserWindowToolbar":false',
+      '"enableLogging":false',
+      '"examSessionClearCookiesOnStart":true',
+      '"newBrowserWindowByLinkBlockForeign":true',
+      '"newBrowserWindowByLinkPolicy":1',
+      '"newBrowserWindowByScriptPolicy":1',
+      '"quitURL":"https://rec.example/assessments"',
+      '"quitURLConfirm":true',
+      '"sendBrowserExamKey":true',
+      '"showMenuBar":false',
+      '"showReloadButton":true',
+      '"showTaskBar":true',
+      '"startURL":"https://rec.example/assessments/mid-sem/readiness"',
+      '"URLFilterEnable":true',
+      '"URLFilterEnableContentFilter":true',
+      '"URLFilterRules":[{"action":1,"active":true,"expression":"https://rec.example/*","regex":false}]',
+    ].join(",") +
+    "}";
+
+  const options = sebConfigOptionsFor("https://rec.example", "mid-sem");
+  const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+
+  it("hashes exactly SEB-JSON of the settings in the file", () => {
+    expect(sebConfigKeyInput(options)).toBe(EXPECTED_JSON);
+    expect(sebConfigKey(options, sha256)).toBe(sha256(EXPECTED_JSON));
+    expect(sebConfigKey(options, sha256)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("is built from the same settings as the file, so the two cannot drift", () => {
+    expect(buildSebConfig(options)).toBe(config());
+    for (const [key] of sebConfigSettings(options)) {
+      if (key === "originatorVersion") continue;
+      expect(EXPECTED_JSON).toContain(`"${key}":`);
+    }
+  });
+
+  it("leaves out originatorVersion, which is informational", () => {
+    expect(buildSebConfig(options)).toContain("<key>originatorVersion</key>");
+    expect(sebConfigKeyInput(options)).not.toContain("originatorVersion");
+  });
+
+  it("differs per origin and per paper, so one file cannot sit another", () => {
+    const key = sebConfigKey(options, sha256);
+    expect(sebConfigKey(sebConfigOptionsFor("http://127.0.0.1:3000", "mid-sem"), sha256)).not.toBe(key);
+    expect(sebConfigKey(sebConfigOptionsFor("https://rec.example", "end-sem"), sha256)).not.toBe(key);
+  });
+
+  it("orders keys as SEB does: case does not decide, and a prefix comes first", () => {
+    expect(["URLFilterRules", "allowQuit", "quitURLConfirm", "quitURL", "startURL"].sort(sebKeyOrder)).toEqual([
+      "allowQuit",
+      "quitURL",
+      "quitURLConfirm",
+      "startURL",
+      "URLFilterRules",
+    ]);
+  });
+
+  it("drops an empty dictionary and keeps SEB's comma rule when the last key is skipped", () => {
+    expect(sebJson({ b: 1, a: {} as never, c: [] })).toBe('{"b":1,"c":[]}');
+    // SEB writes a comma after every key that is not the LAST IN ORDER, so
+    // when that last key is skipped the output ends ",}". Reproduced, since
+    // the key is a hash of SEB's bytes rather than of tidy JSON.
+    expect(sebJson({ a: true, originatorVersion: "x" })).toBe('{"a":true,}');
   });
 });

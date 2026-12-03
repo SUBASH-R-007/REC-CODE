@@ -99,8 +99,7 @@ export default async function HelpPage() {
     <div className="mx-auto max-w-3xl">
       <h1 className="font-display text-2xl font-bold tracking-tight">How judging works</h1>
       <p className="mt-1 text-sm text-text-secondary">
-        What happens to your code after you press Submit, what each verdict means, and the rules every submission is
-        judged by.
+        What happens when you submit, and what each verdict means.
       </p>
 
       <nav aria-label="On this page" className="mt-5 rounded-2xl border border-border bg-surface p-4">

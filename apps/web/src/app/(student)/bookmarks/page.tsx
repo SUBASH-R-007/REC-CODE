@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Bookmark } from "lucide-react";
 import { z } from "zod";
 import { ButtonLink, Card, DifficultyBadge, EmptyState, SolveStatus, type SolveState } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { BookmarkButton } from "@/components/problems/bookmark-button";
 import { absoluteTime, relativeTime } from "@/components/problems/relative-time";
@@ -29,7 +29,7 @@ type SearchParams = Promise<{ after?: string | string[] }>;
  * be undone in place.
  */
 export default async function BookmarksPage({ searchParams }: { searchParams: SearchParams }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("bookmarks");
   const rawAfter = (await searchParams).after;
   const after = afterSchema.safeParse(Array.isArray(rawAfter) ? rawAfter[0] : rawAfter);
 
@@ -68,7 +68,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Se
     <div>
       <h1 className="font-display text-2xl font-bold tracking-tight">Bookmarks</h1>
       <p className="mt-1 text-sm text-text-secondary">
-        Problems you saved for later. Use a row&apos;s bookmark button to remove it.
+        Problems you saved for later.
       </p>
 
       <h2 className="sr-only">Saved problems</h2>
@@ -76,7 +76,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Se
         <EmptyState
           icon={<Bookmark className="h-6 w-6" />}
           title={cursor ? "No more bookmarks" : "No bookmarks yet"}
-          description="Bookmark a problem from the problem list or the workspace and it will wait for you here."
+          description="Problems you bookmark will appear here."
           action={
             <ButtonLink href={cursor ? "/bookmarks" : "/problems"} variant="outline">
               {cursor ? "Back to the newest" : "Browse problems"}

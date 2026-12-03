@@ -87,7 +87,7 @@ export default async function SuperIntegrationsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Integrations" description="Status only. Configuration lives in the server environment (docs/RUNBOOK.md)." />
+      <PageHeader title="Integrations" description="Status only. Configured on the server." />
       {mail.transport === "disabled" ? (
         <Notice tone="danger" title="No mail transport: security email is not delivered">
           Set MAIL_TRANSPORT=smtp and SMTP_URL for the scheduler. In-app notifications still go out.
@@ -142,14 +142,11 @@ export default async function SuperIntegrationsPage() {
       <Card>
         <CardHeader
           title="Safe Exam Browser"
-          subtitle="The keys a kiosk paper is verified against when its hall has none of its own."
+          subtitle="College-wide keys, used when a hall has none of its own."
         />
         <CardBody className="space-y-3 text-sm">
           <p className="text-text-secondary">
-            A paper set to kiosk mode checks <span className="font-mono">sha256(url + key)</span> on every request. A
-            hall with its own pair -- set on the assessment, by whoever runs it -- always wins; this is what the rest
-            fall back to. With neither, a kiosk paper refuses every candidate, which is the correct failure direction
-            and a bad surprise ten minutes before an exam.
+            A hall&apos;s own keys win. With neither, a Safe Exam Browser paper refuses every candidate.
           </p>
           <SebKeysForm
             scope={{ kind: "college" }}
@@ -162,21 +159,18 @@ export default async function SuperIntegrationsPage() {
       <Card>
         <CardHeader
           title="REC Exam Browser"
-          subtitle="The other kiosk option, and the one control a deployment has over which builds may sit a paper."
+          subtitle="Downloads and the minimum accepted build."
         />
         <CardBody className="space-y-3 text-sm">
           <p className="text-text-secondary">
-            A paper set to REC Exam Browser is sat in an application the candidate launches for that one sitting, which
-            presents a key minted for it. Unlike Safe Exam Browser there is no shared secret to configure here: the key
-            is derived per sitting from the deployment&apos;s own secret, so there is nothing on this page to leak.
-            What there is instead is a floor — the lowest build this deployment will accept, which is how a copy found
-            to have a flaw stops being usable the day it is known rather than at the next release.
+            No keys to configure: each sitting gets its own key automatically. Raise the minimum build to stop a flawed
+            copy being used.
           </p>
           <ExamBrowserDownloadsForm enabled={downloadsOn} status={downloadStatus} />
           <ExamBrowserFloorForm current={examBrowserFloor} />
           <p className="text-xs text-muted">
-            Handshake version {EXAM_BROWSER_PROTOCOL_VERSION}. Candidates read what the application does, and what it
-            cannot do, at <span className="font-mono">/exam-browser</span>.
+            Handshake version {EXAM_BROWSER_PROTOCOL_VERSION}. Candidates&apos; guide:{" "}
+            <span className="font-mono">/exam-browser</span>.
           </p>
         </CardBody>
       </Card>

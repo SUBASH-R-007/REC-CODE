@@ -94,7 +94,7 @@ export const getExamPaper = cache(async (layout: AttemptLayout): Promise<ExamPap
       testCases: {
         where: { isSample: true },
         orderBy: { index: "asc" },
-        select: { input: { select: { inline: true } }, output: { select: { inline: true } } },
+        select: { index: true, input: { select: { inline: true } }, output: { select: { inline: true } } },
       },
     },
   });
@@ -134,6 +134,9 @@ export const getExamPaper = cache(async (layout: AttemptLayout): Promise<ExamPap
       statementHtml: renderMarkdown(version.statementMd),
       points: question.points,
       samples: version.testCases.map((test) => ({
+        // The test's own index, so a full-test check can label which of its
+        // results are these samples.
+        index: test.index,
         input: test.input.inline ?? "",
         output: test.output.inline ?? "",
       })),

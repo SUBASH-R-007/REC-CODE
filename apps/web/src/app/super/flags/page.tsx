@@ -17,7 +17,7 @@ export default async function SuperFlagsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Flags"
-        description="Kill switches for the two governance powers that can be misused quietly. The list is fixed in code."
+        description="Switch sensitive governance powers on or off."
       />
       <ul className="space-y-3">
         {FEATURE_FLAG_KEYS.map((key) => {

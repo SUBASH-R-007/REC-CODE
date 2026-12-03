@@ -76,6 +76,13 @@ const h = vi.hoisted(() => {
     RedirectSentinel,
     NotFoundSentinel,
     state: { user: null as Record<string, unknown> | null },
+    /**
+     * S is sitting a paper that holds the workspace problem, so the real
+     * workspace refuses it (lib/exam/live-sitting.ts). The page sweep renders
+     * it both ways: as it is, and once more with the sitting set aside, for
+     * the positive control on the sample input.
+     */
+    liveSittingOff: false,
     enqueued: [] as { kind: string; id: string; lane: string }[],
     store: {
       driver: "local" as const,
@@ -155,6 +162,14 @@ vi.mock("@/lib/rate-limit", async (importActual) => ({
   releaseRateLimit: async () => undefined,
   resetRateLimit: async () => undefined,
 }));
+vi.mock("@/lib/exam/live-sitting", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/exam/live-sitting")>();
+  return {
+    ...actual,
+    problemInLiveSitting: (...args: Parameters<typeof actual.problemInLiveSitting>) =>
+      h.liveSittingOff ? Promise.resolve(false) : actual.problemInLiveSitting(...args),
+  };
+});
 vi.mock("@/lib/judge/queue", () => ({
   enqueueJudge: async (kind: string, id: string, lane: string) => {
     h.enqueued.push({ kind, id, lane });
@@ -933,6 +948,10 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       call: call(() => studentRequest("/api/admin/problems/import", { method: "POST", headers: { "content-type": "application/zip" }, body: "PK" })),
       status: [403],
     },
+    "api/admin/problems/import/sample/route.ts#GET": {
+      call: call(() => studentRequest("/api/admin/problems/import/sample")),
+      status: [403],
+    },
     // Phase 9e. The placement CSV. A student must be refused with exactly
     // Forbidden and no part of the file — the body check below is what
     // catches a route that built the CSV before checking the role.
@@ -978,17 +997,17 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       status: [403],
     },
     /**
-     * Phase 11a. Both are unauthenticated and deliberately answer the same
-     * thing whatever is true of the account, so the canary sweep is the
-     * check that matters: neither may echo an identifier back, and the
-     * reset page must not become an oracle for which tokens exist.
+     * Unauthenticated, and deliberately answer the same thing whatever is
+     * true of the account, so the canary sweep is the check that matters:
+     * change-password (2026-12-01) must not echo an identifier back, and the
+     * Phase 11a reset page must not become an oracle for which tokens exist.
      */
-    "api/auth/forgot-password/route.ts#POST": {
+    "api/auth/change-password/route.ts#POST": {
       call: call(() =>
-        studentRequest("/api/auth/forgot-password", {
+        studentRequest("/api/auth/change-password", {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: `identifier=${encodeURIComponent(tag.toUpperCase())}`,
+          body: `identifier=${encodeURIComponent(tag.toUpperCase())}&current=wrong-password-1&next=a-new-password-1&confirm=a-new-password-1`,
         }),
       ),
     },
@@ -1092,6 +1111,24 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
        * canary wants anyway: what matters here is that nothing in the body
        * carries a hidden test, and a refusal that names no test is the
        * strongest form of that.
+       */
+      status: [200, 409],
+    },
+    "api/exam/[attemptId]/check/route.ts#POST": {
+      call: call(
+        () =>
+          studentRequest(`/api/exam/${ids.attempt}/check`, {
+            method: "POST",
+            headers: { "x-attempt-token": ATTEMPT_TOKEN },
+            json: { questionId: ids.assessmentProblem, language: "cpp20", source: "int main(){}", atMs: 1000 },
+          }),
+        () => params({ attemptId: ids.attempt }),
+      ),
+      /**
+       * "Submit code". It answers with an id and nothing else -- the
+       * verdicts come back through /api/submissions/[id], whose stored
+       * results carry no hidden test's data -- or, if the fixture's
+       * question cannot be checked, a refusal that names no test.
        */
       status: [200, 409],
     },
@@ -1771,7 +1808,7 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
      * about an account may appear at all. The token here matches nothing,
      * which is also the render an attacker gets.
      */
-    "(public)/forgot-password/page.tsx": () => ({ searchParams: {} }),
+    "(public)/change-password/page.tsx": () => ({ searchParams: {} }),
     "(public)/reset-password/page.tsx": () => ({ searchParams: { token: "a".repeat(43) } }),
     "(student)/accessibility/page.tsx": () => ({}),
     "(student)/bookmarks/page.tsx": () => ({}),
@@ -1867,6 +1904,22 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "(student)/written/[slug]/page.tsx": () => ({ params: { slug: `${tag}-no-such-question` } }),
     "(student)/sheets/[slug]/page.tsx": () => ({ params: { slug: ids.sheetSlug } }),
     "(student)/sheets/page.tsx": () => ({}),
+    // The section layouts a super-admin can switch off (/super/settings/tabs).
+    // Nothing is hidden in this fixture, so each renders its children.
+    "(student)/account/leave/layout.tsx": () => ({}),
+    "(student)/aptitude/layout.tsx": () => ({}),
+    "(student)/bookmarks/layout.tsx": () => ({}),
+    "(student)/contests/layout.tsx": () => ({}),
+    "(student)/interviews/layout.tsx": () => ({}),
+    "(student)/leaderboard/layout.tsx": () => ({}),
+    "(student)/learn/layout.tsx": () => ({}),
+    "(student)/mock-interviews/layout.tsx": () => ({}),
+    "(student)/notes/layout.tsx": () => ({}),
+    "(student)/placement/layout.tsx": () => ({}),
+    "(student)/problems/layout.tsx": () => ({}),
+    "(student)/revision/layout.tsx": () => ({}),
+    "(student)/sheets/layout.tsx": () => ({}),
+    "(student)/written/layout.tsx": () => ({}),
     "layout.tsx": () => ({}),
     "not-found.tsx": () => ({}),
     "offline/page.tsx": () => ({}),
@@ -1963,7 +2016,22 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     }
     expect(outcomes[`page.tsx {}`]).toBe("redirect /dashboard");
     expect(Object.entries(outcomes).find(([k]) => k.includes(ids.draftSlug))?.[1]).toBe("not-found");
-    expect(workspace, "positive control: the workspace page renders the sample input").toContain(C.sampleIn);
+    // S is sitting a paper that holds this problem: the workspace refuses it.
+    expect(workspace, "the workspace refuses a problem on a paper being sat").toContain("Not available during your paper");
+    expect(workspace).not.toContain(C.sampleIn);
+
+    // With the sitting set aside, the same page is the ordinary workspace.
+    h.liveSittingOff = true;
+    try {
+      const rel = "(student)/problems/[slug]/page.tsx";
+      const { strings, thrown } = await renderEntry(rel, { params: { slug: ids.slug } });
+      const practice = record(`page ${rel} (no sitting)`, strings);
+      expect(thrown).toEqual([]);
+      expect(leaks(practice)).toEqual([]);
+      expect(practice, "positive control: the workspace page renders the sample input").toContain(C.sampleIn);
+    } finally {
+      h.liveSittingOff = false;
+    }
   }, 120_000);
 
   // ── Server actions ─────────────────────────────────────────────────────

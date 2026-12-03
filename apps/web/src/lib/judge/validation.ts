@@ -56,7 +56,10 @@ import { retryingTransaction } from "@/lib/authoring/retry";
  *
  * Publishing (publishVersion) additionally needs: the revision APPROVED by a
  * reviewer, no content errors (versionContentIssues, which includes the
- * declared-comparator rule), and the problem not RETIRED. The test bundle is
+ * declared-comparator rule), and the problem not RETIRED. Staff may waive
+ * the validation blockers explicitly (skipValidation, "Publish without
+ * validation"); every other gate stays, and the limits fall back to the
+ * declared base limit × each language's fallback multiplier. The test bundle is
  * computed before the publish transaction, pinned in the UPDATE that freezes
  * the version and written to the store after the commit — drafts never
  * write bundles.
@@ -526,9 +529,24 @@ async function loadState(client: Client, versionId: string): Promise<LoadedState
   return { version: versionRow, refs, latestRuns, configs };
 }
 
-/** The language limits a completed stage 1 implies. */
+/**
+ * The stage-1 runs whose timings may set limits: only once EVERY model
+ * solution has matched (stage 2 or later). Before that — not started,
+ * still running, or failed — there are no usable timings, and a model that
+ * failed (a TLE measured at the CPU ceiling, say) must never set a limit.
+ * The default publish path reaches computeLimits only at COMPLETE, and
+ * advanceValidation only from stage 2 on, so this changes nothing for
+ * them; it is what a publish WITHOUT validation falls back through: no
+ * measurements, so every language gets the declared base limit scaled by
+ * its fallback multiplier.
+ */
+export function usableStage1RunIds(summary: Pick<ValidationSummary, "phase" | "stage1RunIds">): string[] {
+  return summary.phase === "STAGE2_NEEDED" || summary.phase === "STAGE2_RUNNING" || summary.phase === "COMPLETE" ? summary.stage1RunIds : [];
+}
+
+/** The language limits a completed stage 1 implies (the fallback limits when it has not completed). */
 async function computeLimits(client: Client, state: LoadedState, summary: ValidationSummary): Promise<LanguageLimitRow[]> {
-  const stage1 = new Set(summary.stage1RunIds);
+  const stage1 = new Set(usableStage1RunIds(summary));
   const modelRuns = [...state.latestRuns.values()].filter((r) => stage1.has(r.id));
   const nodeIds = [...new Set(modelRuns.map((r) => r.judgeNodeId).filter((id): id is string => id !== null))];
   const nodes = await client.judgeNode.findMany({ where: { id: { in: nodeIds } }, select: { id: true, workerVersion: true } });
@@ -844,7 +862,7 @@ export async function ensurePublishedBundle(versionId: string): Promise<{ status
 // ── Publish ──────────────────────────────────────────────────────────────
 
 export type PublishResult =
-  | { ok: true; problemId: string; versionId: string; revision: number }
+  | { ok: true; problemId: string; versionId: string; revision: number; validationSkipped?: boolean; reviewSkipped?: boolean }
   | { ok: false; reason: "BLOCKED"; blockers: string[] }
   | { ok: false; reason: "CONFLICT"; message: string };
 
@@ -859,6 +877,9 @@ export const PUBLISH_CONFLICT_MESSAGE = "The problem was published or changed co
 export const NOT_APPROVED_BLOCKER =
   "This revision has not been approved. Submit it for review; a second admin must approve it before it can be published.";
 export const RETIRED_BLOCKER = "The problem is retired. A retired problem cannot be published again.";
+export const REVIEW_NEEDED_FOR_REVISION_BLOCKER =
+  "This problem is already live. A new revision needs a second admin's approval before it can be published.";
+export const ATTESTATION_BLOCKER = "Confirm that the content is originally authored before publishing it.";
 
 export interface PublishOptions {
   actorId: string | null;
@@ -870,6 +891,28 @@ export interface PublishOptions {
    * set) publishes. The pre-review library tests pass false.
    */
   requireApproval?: boolean;
+  /**
+   * Default false. True waives the VALIDATION blockers only (not started,
+   * still running, a model or deliberately-wrong solution that did not
+   * match, a missing C++ model): content errors, function-test issues,
+   * approval, a retired problem, concurrency and the frozen rules all still
+   * apply. Limits fall back to the declared base limit and each language's
+   * fallback multiplier where there are no usable timings. When validation
+   * was in fact incomplete the version is frozen with
+   * publishedWithoutValidation and the audit row says validationSkipped.
+   */
+  skipValidation?: boolean;
+  /**
+   * Default false. "Publish now": a problem that has never been published
+   * may publish its first revision without a second admin's approval. Needs
+   * attestedOriginal (recorded as a SUBMITTED review row, as a submit would).
+   * A new revision of a live problem still needs approval. When the
+   * revision was not approved it is frozen with publishedWithoutReview and
+   * the audit row says reviewSkipped.
+   */
+  skipReview?: boolean;
+  /** The publisher's originality attestation; required with skipReview. */
+  attestedOriginal?: boolean;
   ipHash?: string | null;
 }
 
@@ -884,6 +927,8 @@ export interface PublishOptions {
  */
 export async function publishVersion(versionId: string, options: PublishOptions): Promise<PublishResult> {
   const requireApproval = options.requireApproval ?? true;
+  const skipValidation = options.skipValidation === true;
+  const skipReview = options.skipReview === true;
   const store = getTestDataStore();
   try {
     const head = await db.problemVersion.findUnique({ where: { id: versionId }, select: { frozenAt: true } });
@@ -908,15 +953,25 @@ export async function publishVersion(versionId: string, options: PublishOptions)
         if (!problem) throw new ValidationSetupError("The problem disappeared.");
 
         const summary = summarizeValidation(state.refs, state.version.ioMode);
+        // Waived only when asked for AND there was something to waive: a
+        // complete validation published "without validation" is still a
+        // validated revision, and is recorded as one.
+        const validationSkipped = skipValidation && !summary.publishable;
         const content = await loadVersionContentInput(tx, versionId);
         const blockers = [
-          ...summary.blockers,
+          ...(validationSkipped ? [] : summary.blockers),
           ...(content ? contentErrors(versionContentIssues(content)).map((i) => i.message) : ["The revision has no content."]),
           // Read with the bundle; the fingerprint check below pins that set of tests.
           ...bundle.functionTestIssues,
         ];
-        if (requireApproval && !(state.version.status === "IN_REVIEW" && state.version.approvedAt !== null)) {
-          blockers.push(NOT_APPROVED_BLOCKER);
+        const approved = state.version.status === "IN_REVIEW" && state.version.approvedAt !== null;
+        // Waived only for a problem that has never been published, and only
+        // when the revision was in fact not approved.
+        const reviewSkipped = requireApproval && skipReview && !approved;
+        if (requireApproval && !approved) {
+          if (!skipReview) blockers.push(NOT_APPROVED_BLOCKER);
+          else if (problem.liveVersionId !== null) blockers.push(REVIEW_NEEDED_FOR_REVISION_BLOCKER);
+          else if (options.attestedOriginal !== true) blockers.push(ATTESTATION_BLOCKER);
         }
         if (problem.status === "RETIRED") blockers.push(RETIRED_BLOCKER);
         if (blockers.length > 0) throw new PublishAbort({ ok: false, reason: "BLOCKED", blockers });
@@ -933,10 +988,22 @@ export async function publishVersion(versionId: string, options: PublishOptions)
           });
         }
         const expected = options.expectedProblemVersion ?? problem.version;
+        if (reviewSkipped) {
+          // The attestation a submit would have recorded.
+          await tx.problemReview.create({
+            data: {
+              problemVersionId: versionId,
+              action: "SUBMITTED",
+              actorId: options.actorId,
+              comment: "Published without review.",
+              attestedOriginal: true,
+            },
+          });
+        }
 
         // Children first: once frozenAt is set, the version and its children are immutable.
         await writeLimits(tx, versionId, await computeLimits(tx, state, summary));
-        const stage1 = new Set(summary.stage1RunIds);
+        const stage1 = new Set(usableStage1RunIds(summary));
         for (const run of state.latestRuns.values()) {
           if (!stage1.has(run.id) || run.measuredMs === null) continue;
           await tx.referenceSolution.update({ where: { id: run.referenceSolutionId }, data: { measuredMs: run.measuredMs } });
@@ -950,6 +1017,8 @@ export async function publishVersion(versionId: string, options: PublishOptions)
             publishedAt: now,
             bundleKey: keysTaken ? null : bundle.prepared.bundleKey,
             manifestSha256: keysTaken ? null : bundle.prepared.manifestSha256,
+            ...(validationSkipped ? { publishedWithoutValidation: true } : {}),
+            ...(reviewSkipped ? { publishedWithoutReview: true } : {}),
           },
           select: { title: true, difficulty: true },
         });
@@ -972,6 +1041,8 @@ export async function publishVersion(versionId: string, options: PublishOptions)
           previous: problem.liveVersionId,
           revision: state.version.revision,
           problemVersion: expected + 1,
+          validationSkipped,
+          reviewSkipped,
         };
       },
       { timeout: 30_000 },
@@ -1017,6 +1088,8 @@ export async function publishVersion(versionId: string, options: PublishOptions)
         previousVersionId: published.previous,
         problemVersion: published.problemVersion,
         bundleWritten,
+        ...(published.validationSkipped ? { validationSkipped: true } : {}),
+        ...(published.reviewSkipped ? { reviewSkipped: true, attestedOriginal: true } : {}),
         via: options.via,
       },
       ipHash: options.ipHash ?? null,
@@ -1035,7 +1108,14 @@ export async function publishVersion(versionId: string, options: PublishOptions)
      * reported failure.
      */
     revalidateProblems();
-    return { ok: true, problemId: published.problemId, versionId, revision: published.revision };
+    return {
+      ok: true,
+      problemId: published.problemId,
+      versionId,
+      revision: published.revision,
+      ...(published.validationSkipped ? { validationSkipped: true } : {}),
+      ...(published.reviewSkipped ? { reviewSkipped: true } : {}),
+    };
   } catch (error) {
     if (error instanceof PublishAbort) return error.result;
     throw error;

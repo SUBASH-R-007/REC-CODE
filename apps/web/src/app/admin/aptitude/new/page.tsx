@@ -19,7 +19,7 @@ export default async function NewAptitudeQuestionPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="New aptitude question"
-        description="Saved as a draft. A question needs a second pair of eyes before it can be published, and a worked explanation before it can be published at all."
+        description="Saved as a draft. Publishing needs a second reviewer and a worked explanation."
         back={{ href: "/admin/aptitude", label: "Aptitude bank" }}
       />
       <QuestionForm initial={EMPTY_QUESTION} />

@@ -27,12 +27,7 @@ export function ArenaNarrowBlock({ slug, title }: { slug: string; title: string 
           The contest arena needs a wider screen
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-text-secondary">
-          {title} is a timed contest, and the arena puts the statement, the editor and the console side by side. On a
-          screen under 768 pixels wide that becomes a worse experience than no contest at all, so we do not offer a cut
-          down version of it.
-        </p>
-        <p className="mt-3 text-sm leading-relaxed text-text-secondary">
-          Use a laptop or a desktop — a lab machine is fine. Everything else about the contest works here.
+          Open {title} on a laptop or desktop to compete. Everything else about the contest works here.
         </p>
         <div className="mt-6 flex flex-col gap-3">
           <Link

@@ -17,7 +17,16 @@ import type { CatalogRow } from "@/server/queries/problems";
  * of its own, so it survives that reflow: on a phone the thing a student
  * most needs to know about a row is that it is not an ordinary program.
  */
-export function CatalogTable({ rows, caption }: { rows: readonly CatalogRow[]; caption: string }) {
+export function CatalogTable({
+  rows,
+  caption,
+  bookmarks = true,
+}: {
+  rows: readonly CatalogRow[];
+  caption: string;
+  /** False when the Bookmarks section is hidden from the viewer: no bookmark column. */
+  bookmarks?: boolean;
+}) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -42,9 +51,11 @@ export function CatalogTable({ rows, caption }: { rows: readonly CatalogRow[]; c
             <th scope="col" className="hidden px-3 py-3 text-right font-medium md:table-cell">
               Acceptance
             </th>
-            <th scope="col" className="w-14 px-3 py-3 font-medium">
-              <span className="sr-only">Bookmark</span>
-            </th>
+            {bookmarks ? (
+              <th scope="col" className="w-14 px-3 py-3 font-medium">
+                <span className="sr-only">Bookmark</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -90,9 +101,11 @@ export function CatalogTable({ rows, caption }: { rows: readonly CatalogRow[]; c
                     </>
                   )}
                 </td>
-                <td className="px-3 py-1">
-                  <BookmarkButton problemId={p.id} bookmarked={p.bookmarked} label={p.title} />
-                </td>
+                {bookmarks ? (
+                  <td className="px-3 py-1">
+                    <BookmarkButton problemId={p.id} bookmarked={p.bookmarked} label={p.title} />
+                  </td>
+                ) : null}
               </tr>
             );
           })}

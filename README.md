@@ -112,6 +112,7 @@ gate are recorded in the RUNBOOK's Gate log.
 | [docs/CAPACITY.md](docs/CAPACITY.md) | judge slot planning (planning figures until Phase 2) |
 | [docs/AUTHORING.md](docs/AUTHORING.md) | for faculty: what a problem may be, draft to published, the bulk import format |
 | [docs/EXAM-BROWSER.md](docs/EXAM-BROWSER.md) | REC Exam Browser: the handshake, the signals, the installers |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploying everything on one 64 GB Linux server: sizing for a 300-submission burst, the judge VM, backups |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | local development, operations, the Gate log |
 | [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md) | decisions taken where the specification was ambiguous |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | what is left: launch blockers, scoped work still refused, and what stays unbuilt |

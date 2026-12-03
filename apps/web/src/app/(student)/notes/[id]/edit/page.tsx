@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { NoteEditor } from "@/components/notes/note-editor";
 import { getOwnNote, linkableProblems } from "../../data";
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Edit note" };
 type Params = { params: Promise<{ id: string }> };
 
 export default async function EditNotePage({ params }: Params) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("notes");
   const { id } = await params;
   const note = await getOwnNote(id, user.id);
   if (!note) notFound();

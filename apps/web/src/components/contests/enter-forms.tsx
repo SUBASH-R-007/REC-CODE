@@ -53,7 +53,7 @@ export function StartVirtualButton({ slug }: { slug: string }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p className="text-sm text-text-secondary">
-        The clock starts now and runs for the contest&apos;s full length. It is unrated and stays off the standings.
+        The clock starts now for the contest&apos;s full length. Unrated, and off the standings.
       </p>
       <Button variant="outline" onClick={() => setConfirming(false)} disabled={pending}>
         Not now

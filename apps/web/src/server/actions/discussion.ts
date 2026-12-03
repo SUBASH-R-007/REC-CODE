@@ -23,6 +23,7 @@ import type {
 } from "@/lib/discussion/schema";
 import { runAction, type ActionResult } from "@/lib/errors";
 import { WORKSPACE_HELP_CONTEXT } from "@/lib/help/access";
+import { assertStudentSection } from "@/lib/student-tabs";
 
 /**
  * The workspace's Discussion tab (Phase 12d). Signed-in users only; every
@@ -42,6 +43,7 @@ const WORKSPACE = "/problems/[slug]";
 export async function createDiscussionPost(input: CreatePostInput): Promise<ActionResult<PostedId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const post = await createPostFor(user, input, WORKSPACE_HELP_CONTEXT);
     revalidatePath(WORKSPACE, "page");
     return post;
@@ -51,6 +53,7 @@ export async function createDiscussionPost(input: CreatePostInput): Promise<Acti
 export async function replyToDiscussionPost(input: ReplyToPostInput): Promise<ActionResult<PostedId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const reply = await replyToPostFor(user, input, WORKSPACE_HELP_CONTEXT);
     revalidatePath(WORKSPACE, "page");
     return reply;
@@ -60,6 +63,7 @@ export async function replyToDiscussionPost(input: ReplyToPostInput): Promise<Ac
 export async function editDiscussionPost(input: EditPostInput): Promise<ActionResult<PostedId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const post = await editPostFor(user, input);
     revalidatePath(WORKSPACE, "page");
     return post;
@@ -69,6 +73,7 @@ export async function editDiscussionPost(input: EditPostInput): Promise<ActionRe
 export async function askDoubt(input: AskDoubtInput): Promise<ActionResult<PostedId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const thread = await askDoubtFor(user, input, WORKSPACE_HELP_CONTEXT);
     revalidatePath(WORKSPACE, "page");
     return thread;
@@ -78,6 +83,7 @@ export async function askDoubt(input: AskDoubtInput): Promise<ActionResult<Poste
 export async function replyToDoubt(input: ReplyToDoubtInput): Promise<ActionResult<PostedId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const reply = await replyToDoubtFor(user, input, WORKSPACE_HELP_CONTEXT);
     revalidatePath(WORKSPACE, "page");
     return reply;
@@ -87,6 +93,7 @@ export async function replyToDoubt(input: ReplyToDoubtInput): Promise<ActionResu
 export async function acceptDoubtAnswer(input: AcceptAnswerInput): Promise<ActionResult<PostedId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const reply = await acceptAnswerFor(user, input);
     revalidatePath(WORKSPACE, "page");
     return reply;
@@ -96,6 +103,7 @@ export async function acceptDoubtAnswer(input: AcceptAnswerInput): Promise<Actio
 export async function reportContent(input: ReportContentInput): Promise<ActionResult<PostedId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "problems");
     const report = await reportContentFor(user, input);
     revalidatePath(WORKSPACE, "page");
     return report;

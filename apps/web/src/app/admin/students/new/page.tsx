@@ -60,8 +60,7 @@ export default async function AddStudentPage() {
                 <code className="font-mono text-xs">{ROSTER_COLUMNS.join(", ")}</code>).
               </li>
               <li>
-                A roll number, email or LMS id that already belongs to an account is refused — open that student from
-                the list instead of creating a second account for one person.
+                A roll number, email or LMS id already in use is refused.
               </li>
               <li>The account has no password. The student sets one with the link on the sign-in page.</li>
               <li>It is recorded in the audit log with your name, the roll number and your scope.</li>

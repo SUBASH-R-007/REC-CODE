@@ -74,7 +74,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
     <div className="space-y-6">
       <AdminPageHeader
         title="Aptitude bank"
-        description={`${list.total} question${list.total === 1 ? "" : "s"}. A published question's wording is frozen — students have already been scored on it — so a wrong question is retired and replaced, never rewritten.`}
+        description={`${list.total} question${list.total === 1 ? "" : "s"}. Published wording cannot change; retire a wrong question and add a new one.`}
         actions={
           <div className="flex flex-wrap gap-2">
             <ButtonLink href="/admin/aptitude/new" size="sm">
@@ -150,7 +150,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
         <EmptyState
           icon={<ListChecks aria-hidden="true" />}
           title="No questions match"
-          description="Nothing in the bank matches those filters yet. Import a CSV exported from the LMS question bank, or write one here."
+          description="Nothing matches those filters. Import a CSV or write a question."
         />
       ) : (
         <TableFrame label="Aptitude questions">
@@ -232,8 +232,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">Published questions by topic</h2>
         <p className="text-sm text-text-secondary">
-          A mock pattern draws from these. A section whose blueprint asks for more than a topic has cannot be prepared,
-          and a candidate is told it is not their problem — so check here before publishing a pattern.
+          Mock patterns draw from these. Check a topic has enough questions before publishing a pattern.
         </p>
         <TableFrame label="Published pool by topic">
           <table className="w-full text-sm">

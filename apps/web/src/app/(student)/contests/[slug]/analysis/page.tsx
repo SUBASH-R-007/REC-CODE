@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { isProvisional } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import { KIND_LABEL, contestHref } from "@/components/contests/model";
 import { getContest, getRatingSummary } from "@/server/queries/contests";
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Analysis" };
  */
 export default async function AnalysisPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("contests");
   const contest = await getContest(slug, user);
   if (!contest) notFound();
 
@@ -87,7 +87,7 @@ export default async function AnalysisPage({ params }: { params: Promise<{ slug:
             title="Rating"
             subtitle={
               rating.provisional
-                ? "Provisional — shown with a ? until five rated contests are behind it, and left out of readiness."
+                ? "Provisional (marked ?) until you have five rated contests."
                 : `${rating.division.replace("DIV", "Div ")}`
             }
           />

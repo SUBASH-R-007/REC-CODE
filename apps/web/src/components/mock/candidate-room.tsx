@@ -110,7 +110,7 @@ export function CandidateRoom({ interviewId, running }: { interviewId: string; r
           maxLength={MOCK_INTERVIEW_LIMITS.snapshotChars}
           value={source}
           onChange={(e) => setSource(e.target.value)}
-          placeholder="Talk through what you are doing as you write it. That is most of what is being looked at."
+          placeholder="Talk through what you are doing as you write it."
         />
       </CardBody>
     </Card>

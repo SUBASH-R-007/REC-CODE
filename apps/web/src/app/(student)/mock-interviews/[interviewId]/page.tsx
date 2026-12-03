@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { MOCK_INTERVIEW_STATUS_LABEL, formatCampusTime } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { loadMockSession } from "@/server/queries/mock-interviews";
 import { CandidateRoom } from "@/components/mock/candidate-room";
@@ -31,7 +31,7 @@ const idSchema = z
  * somebody else's interview is not theirs to learn.
  */
 export default async function MockRoomPage({ params }: { params: Promise<{ interviewId: string }> }) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("mock-interviews");
   const parsed = idSchema.safeParse((await params).interviewId);
   if (!parsed.success) notFound();
 

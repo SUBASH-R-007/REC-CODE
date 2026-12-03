@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireActionUser, requireMentorAction } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { runAction, type ActionResult } from "@/lib/errors";
 import {
   bookSlotAs,
@@ -80,6 +81,7 @@ export async function markMockNoShow(input: SlotIdInput): Promise<ActionResult<I
 export async function bookMockSlot(input: SlotIdInput): Promise<ActionResult<InterviewId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "mock-interviews");
     const slot = await bookSlotAs(user.id, input);
     revalidatePath(STUDENT);
     revalidatePath(MENTOR);
@@ -90,6 +92,7 @@ export async function bookMockSlot(input: SlotIdInput): Promise<ActionResult<Int
 export async function giveUpMockSlot(input: SlotIdInput): Promise<ActionResult<InterviewId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "mock-interviews");
     const slot = await giveUpSlotAs(user.id, input);
     revalidatePath(STUDENT);
     revalidatePath(MENTOR);
@@ -100,6 +103,7 @@ export async function giveUpMockSlot(input: SlotIdInput): Promise<ActionResult<I
 export async function cancelMockInterview(input: CancelSlotInput): Promise<ActionResult<InterviewId>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "mock-interviews");
     const slot = await cancelSlotAs(user, input);
     revalidatePath(STUDENT);
     revalidatePath(MENTOR);

@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   db: {
+    // No live sitting holds this problem (lib/exam/live-sitting.ts).
+    assessmentAttempt: { findFirst: async () => null },
     problem: { findUnique: h.problem },
     languageConfig: { findFirst: h.config },
     testCase: { count: h.count },

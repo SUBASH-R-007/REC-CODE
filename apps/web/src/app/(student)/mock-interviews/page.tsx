@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { CalendarClock } from "lucide-react";
 import { Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { MOCK_INTERVIEW_LIMITS, MOCK_JOIN_BEFORE_MINUTES } from "@recx/shared";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { loadStudentMocks } from "@/server/queries/mock-interviews";
 import { SlotRow } from "@/components/mock/slot-list";
 
@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Mock interviews" };
  * to learn from.
  */
 export default async function MockInterviewsPage() {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("mock-interviews");
   const mocks = await loadStudentMocks(user.id);
 
   return (
@@ -27,10 +27,10 @@ export default async function MockInterviewsPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Mock interviews</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Half an hour with a TA, on a problem they set. Your interviewer can see your editor while it runs — they
-          cannot type in it, and nobody else can see it. Nothing here goes on a record: no XP, no readiness, no
-          leaderboard. You can hold {MOCK_INTERVIEW_LIMITS.concurrentBookings} bookings at a time, and the room opens{" "}
-          {MOCK_JOIN_BEFORE_MINUTES} minutes before the start.
+          Half an hour with a TA, on a problem they set. Only your interviewer sees your editor, and cannot type in it.
+          It does not count towards XP, readiness or the leaderboard. Hold up to{" "}
+          {MOCK_INTERVIEW_LIMITS.concurrentBookings} bookings; the room opens {MOCK_JOIN_BEFORE_MINUTES} minutes before
+          the start.
         </p>
       </header>
 
@@ -50,14 +50,14 @@ export default async function MockInterviewsPage() {
       </Card>
 
       <Card>
-        <CardHeader title="Open slots" subtitle="Offered by TAs and mentors, soonest first." />
+        <CardHeader title="Open slots" subtitle="Soonest first." />
         <CardBody>
           {mocks.open.length === 0 ? (
             <EmptyState
               compact
               icon={<CalendarClock className="h-5 w-5" />}
               title="Nothing is open"
-              description="Slots appear here the moment a TA offers one."
+              description="Slots appear here when a TA offers one."
             />
           ) : (
             <ul className="space-y-3">
@@ -71,7 +71,7 @@ export default async function MockInterviewsPage() {
 
       {mocks.past.length > 0 ? (
         <Card>
-          <CardHeader title="Done" subtitle="With whatever your interviewer wrote." />
+          <CardHeader title="Done" />
           <CardBody>
             <ul className="space-y-3">
               {mocks.past.map((slot) => (

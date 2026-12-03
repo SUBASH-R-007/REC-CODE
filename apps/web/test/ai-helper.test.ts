@@ -31,6 +31,8 @@ const h = vi.hoisted(() => {
   const created: Record<string, unknown>[] = [];
   const env = { AI_API_KEY: "test-key-123456", AI_BASE_URL: undefined as string | undefined, AI_MODEL: undefined as string | undefined };
   const db = {
+    // No live sitting holds this problem (lib/exam/live-sitting.ts).
+    assessmentAttempt: { findFirst: async () => null },
     platformSetting: { findUnique: vi.fn(async () => rows.setting) },
     problem: { findUnique: vi.fn(async () => rows.problem) },
     userProblemStatus: { findUnique: vi.fn(async () => rows.status) },

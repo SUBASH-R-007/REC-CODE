@@ -55,7 +55,7 @@ export function EnforceSwitch({
       setDone(
         next
           ? `Enforcement is ON, as version ${result.data.version}. The sweep will act at 02:00. Every super-admin has been emailed.`
-          : `Enforcement is OFF, as version ${result.data.version}. The sweep will keep reporting and will write nothing. Restrictions already in place are unchanged — lift those on the inactivity review page.`,
+          : `Enforcement is OFF, as version ${result.data.version}. Existing restrictions stay; lift them on the inactivity review page.`,
       );
       router.refresh();
     });
@@ -70,26 +70,20 @@ export function EnforceSwitch({
         <h3 className="font-display text-base font-semibold">Before you turn this on</h3>
         <p>{ENFORCE_REASON}</p>
         <p>
-          The report is on the{" "}
+          Read a few nights of the report on the{" "}
           <Link href="/super/jobs" className="underline">
             scheduled jobs page
-          </Link>
-          , under <code className="font-mono text-xs">inactivitySweep</code>: how many students were considered, how
-          many would move, how many were held back and why. Read a few nights of it before deciding. The figures a
-          report-only run produces are the figures a live run would act on — it is the same code path, which is the only
-          reason a report is worth having.
+          </Link>{" "}
+          first: it shows exactly what a live run would do.
         </p>
         {canClose ? (
           <p className="font-medium text-danger">
-            Automatic disabling is also on for this version, with a {disableAfterDays}-day threshold. Turning
-            enforcement on therefore lets the job <strong>close</strong> accounts, not only pause them. If that is not
-            what you meant, turn automatic disabling off first.
+            Automatic disabling is also on ({disableAfterDays}-day threshold), so the job will <strong>close</strong>{" "}
+            accounts, not only pause them. Turn automatic disabling off first if that is not what you want.
           </p>
         ) : (
           <p>
-            Automatic disabling is off for this version, so the worst this policy can do once enforcing is pause a
-            student&apos;s place on the leaderboard and their contest entry — and one solved problem undoes it, with
-            nobody&apos;s permission.
+            Automatic disabling is off, so the most it can do is a pause that one solved problem undoes.
           </p>
         )}
       </div>

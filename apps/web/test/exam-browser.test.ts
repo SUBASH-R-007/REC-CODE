@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EXAM_BROWSER_PROTOCOL_VERSION,
@@ -70,6 +70,7 @@ vi.mock("@/lib/redis", () => ({ redis: () => ({ set: h.redisSet }) }));
 const {
   deriveSittingKey,
   exchangeLaunchToken,
+  launchedFromElsewhere,
   verifyExamBrowserRequest,
   endExamBrowserSitting,
   examBrowserSittingClaimedBy,
@@ -173,6 +174,22 @@ describe("spending a launch token", () => {
       assessmentSlug: "mid-term-ds",
     });
     expect(result.ok === true && result.sessionToken).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+  });
+
+  it("says whether the token was spent from the address that minted it", async () => {
+    // The token reaches the candidate's ordinary browser, so it can be
+    // copied to another machine and spent there. The minting address rides
+    // in the token's last eight bytes (the row holds sha256 of all of it, so
+    // they cannot be edited); the requesting address here hashes to f…f.
+    const minted = (tag: string) => Buffer.concat([randomBytes(40), Buffer.from(tag, "hex")]).toString("base64url");
+    h.findUnique.mockResolvedValue(live());
+    expect(await exchangeLaunchToken(minted("ffffffffffffffff"))).toMatchObject({ ok: true, launchedElsewhere: false });
+    h.findUnique.mockResolvedValue(live());
+    expect(await exchangeLaunchToken(minted("0123456789abcdef"))).toMatchObject({ ok: true, launchedElsewhere: true });
+    // Minted with no address (no trusted proxy): nothing to compare.
+    h.findUnique.mockResolvedValue(live());
+    expect(await exchangeLaunchToken(minted("0000000000000000"))).toMatchObject({ ok: true, launchedElsewhere: null });
+    expect(launchedFromElsewhere(minted("0123456789abcdef"), null)).toBeNull();
   });
 
   it("looks the token up by its digest, never by the token", async () => {
@@ -465,5 +482,35 @@ describe("ending a sitting", () => {
     const call = h.updateMany.mock.calls[0]![0] as { data: Record<string, unknown> };
     expect(call.data).toHaveProperty("endedAt");
     expect(call.data).not.toHaveProperty("deleted");
+  });
+});
+
+describe("the URL a signature is checked against", () => {
+  /**
+   * The reported Run refusal: the exam browser signs the URL it requested,
+   * and the server checked `request.url`, whose host Next rewrites. Given
+   * every spelling of the URL (`requestUrlCandidates`), one matching is
+   * enough — and the nonce is spent once, on the one that verified.
+   */
+  it("verifies when the signed URL is any of the candidates", async () => {
+    const verdict = await verifyExamBrowserRequest({
+      request: request(headersFor()),
+      absoluteUrl: ["https://other-name.example/api/exam/att_1/hb", URL_UNDER_TEST],
+      expectedSittingId: SITTING,
+      versionFloor: null,
+    });
+    expect(verdict.ok).toBe(true);
+    expect(h.redisSet).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses when none of them is the signed URL, and spends no nonce", async () => {
+    const verdict = await verifyExamBrowserRequest({
+      request: request(headersFor()),
+      absoluteUrl: ["https://other-name.example/api/exam/att_1/hb", "https://code.rec.edu.in/api/exam/att_2/hb"],
+      expectedSittingId: SITTING,
+      versionFloor: null,
+    });
+    expect(verdict).toMatchObject({ ok: false, refusal: "mismatch" });
+    expect(h.redisSet).not.toHaveBeenCalled();
   });
 });

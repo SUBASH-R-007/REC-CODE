@@ -95,7 +95,7 @@ export function CalendarDayForm({ defaultMonth }: { defaultMonth: string }) {
       <Field
         label="What kind of day"
         htmlFor="cal-kind"
-        hint="Anything other than a regular day is never counted against a student, whatever the working-day box says."
+        hint="Only regular days count against a student."
       >
         <Select id="cal-kind" value={kind} onChange={(event) => setKind(event.target.value as CalendarDayKind)}>
           {CALENDAR_DAY_KINDS.map((option) => (
@@ -117,16 +117,14 @@ export function CalendarDayForm({ defaultMonth }: { defaultMonth: string }) {
           <span>The college is working this day</span>
         </label>
         <p id="cal-working-hint" className="mt-1 text-xs text-muted">
-          Separate from the kind above, and true for an exam or placement week — those are working weeks. Untick it for
-          Sundays and declared closures. This is the box the inactivity policy&apos;s &ldquo;exclude non-working
-          days&rdquo; setting switches.
+          Leave ticked for exam and placement weeks. Untick for Sundays and declared closures.
         </p>
       </div>
 
       <Field
         label="What to call it"
         htmlFor="cal-label"
-        hint="Somebody will read this months later while checking why a student was not counted. Name it as the college's own circular does."
+        hint="Use the name from the college circular."
       >
         <Input
           id="cal-label"
@@ -153,9 +151,7 @@ export function CalendarDayForm({ defaultMonth }: { defaultMonth: string }) {
       </div>
 
       <p className="text-xs text-muted">
-        A day already past cannot be changed: evidence rows cite days by date, so editing one would rewrite the
-        explanation of a decision already taken. To put right a day that was counted wrongly, approve a leave covering
-        it.
+        Past days cannot be changed. To correct one, approve a leave covering it.
       </p>
     </form>
   );

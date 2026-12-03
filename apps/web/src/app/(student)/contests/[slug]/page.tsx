@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, ButtonLink, Card, CardBody, CardHeader } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import { renderMarkdown } from "@/lib/markdown";
 import { RegisterButton, StartVirtualButton } from "@/components/contests/enter-forms";
@@ -43,7 +43,7 @@ const RULES_CLASSES = [
  */
 export default async function ContestPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("contests");
   const contest = await getContest(slug, user);
   if (!contest) notFound();
 
@@ -169,7 +169,7 @@ export default async function ContestPage({ params }: { params: Promise<{ slug: 
 
       {!started ? (
         <p className="mt-8 text-sm text-text-secondary">
-          The problems appear when the clock starts. Registering now means you can go straight in.
+          The problems appear when the contest starts.
         </p>
       ) : null}
     </div>

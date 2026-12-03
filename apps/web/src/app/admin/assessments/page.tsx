@@ -85,8 +85,7 @@ export default async function AdminAssessmentsPage({
         <div>
           <h1 className="font-display text-2xl font-semibold text-text">Assessments</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            A test a cohort sits, under a proctor mode chosen when it is created. Every assessment is proctored; a
-            contest or a practice problem is the place for a sitting nobody watches.
+            Proctored tests for a cohort.
           </p>
           {/* Phase 13j: the Sittings column counts this reader's own
               students, like the results page it links to. */}
@@ -146,7 +145,7 @@ export default async function AdminAssessmentsPage({
           description={
             filtered
               ? "Nothing matches that search and status. Clear the filters to see every paper."
-              : "Create one, add its questions at their frozen revisions, schedule a hall if it is lab-supervised, then publish it."
+              : "Create one, add its questions, schedule a hall if needed, then publish it."
           }
         />
       ) : (

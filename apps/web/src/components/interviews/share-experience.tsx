@@ -73,7 +73,7 @@ export function ShareExperience({ problems }: { problems: Array<{ id: string; di
     <Card>
       <CardHeader
         title="Share an interview you sat"
-        subtitle="Fields only, no writing. A TA reads it before it appears, and your name is never shown."
+        subtitle="A TA checks it before it appears. Your name is never shown."
       />
       <CardBody>
         <form

@@ -52,7 +52,7 @@ export default async function IntegrityQueuePage({
     <div>
       <AdminPageHeader
         title="Integrity review"
-        description="Sittings withheld from the public leaderboard pending a human decision. Nothing here is a finding: a flag means something unusual was recorded and somebody has to read it. Anything unreviewed after 72 hours publishes itself as cleared."
+        description="Flagged sittings held off the public leaderboard until someone reviews them. A flag is not a finding. Unreviewed flags clear themselves after 72 hours."
       />
 
       {/**
@@ -109,8 +109,8 @@ export default async function IntegrityQueuePage({
             title={filtered ? "Nothing matches that filter" : "Nothing waiting"}
             description={
               filtered
-                ? "The queue is not empty — nothing in it matches what you asked for. Show everything to see the rest."
-                : "No sitting is currently withheld. Low-band flags are bulk-cleared with a random sample, and those appear here when sampled."
+                ? "Show everything to see the rest of the queue."
+                : "No sitting is currently withheld."
             }
           />
         </div>

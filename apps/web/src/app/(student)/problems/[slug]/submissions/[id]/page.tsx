@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { ButtonLink, Card, VerdictBadge, publicName } from "@recx/design";
-import { requireUser } from "@/lib/auth/guards";
+import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { slugSchema } from "@/lib/judge/submit-schema";
 import { getSubmissionDetail } from "@/server/queries/submissions";
 import { getSolutionStanding } from "@/server/queries/solution-standing";
@@ -46,7 +46,7 @@ const PINNED_STATEMENT_CLASSES = [
  * calibration details are not shown.
  */
 export default async function SubmissionPage({ params }: Params) {
-  const user = await requireUser();
+  const user = await requireStudentSectionPage("problems");
   const { slug: rawSlug, id } = await params;
   const slug = slugSchema.safeParse(rawSlug);
   if (!slug.success || !ID.test(id)) notFound();

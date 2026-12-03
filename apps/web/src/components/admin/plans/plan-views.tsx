@@ -98,8 +98,7 @@ export function PlanEditView({ plan, problems }: { plan: AdminPlanDetail; proble
       {locked ? (
         <p role="note" className="mb-6 flex items-start gap-2 rounded-xl border border-info/30 bg-info-subtle px-4 py-3 text-sm text-info">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          The seed keeps this {cfg.noun} in step with the published problems, so it is read-only here. Detach it from the seed to edit
-          it yourself.
+          Managed by the seed, so read-only here. Detach it from the seed to edit it.
         </p>
       ) : null}
 

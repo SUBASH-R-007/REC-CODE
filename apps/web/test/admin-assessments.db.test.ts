@@ -501,6 +501,120 @@ describe.skipIf(!ENABLED)("authoring an assessment against recx_test", () => {
       expect(added.ok, added.ok ? "" : added.error).toBe(true);
     }, 90_000);
 
+    /**
+     * Question pools: several problems for one question number, one drawn
+     * per candidate. Adding a problem at a number a coding question holds
+     * pools it -- which used to be refused as "that position is taken".
+     */
+    describe("question pools", () => {
+      const poolOf = async (assessmentId: string, position: number) =>
+        db.assessmentProblem.findUniqueOrThrow({
+          where: { assessmentId_position: { assessmentId, position } },
+          select: {
+            id: true,
+            points: true,
+            problemVersion: { select: { problem: { select: { slug: true } } } },
+            alternatives: {
+              orderBy: { createdAt: "asc" },
+              select: { id: true, problemVersion: { select: { problem: { select: { slug: true } } } } },
+            },
+          },
+        });
+
+      it("pools a problem added at a taken number, worth the question's points", async () => {
+        const second = await problemWith("pool-b", {});
+        const third = await problemWith("pool-c", {});
+        const assessmentId = await draft();
+        const first = await actions.addAssessmentProblem({ assessmentId, problemSlug: publishedProblemSlug, position: 3, points: 10 });
+        expect(first.ok, first.ok ? "" : first.error).toBe(true);
+        if (first.ok) expect(first.data).toMatchObject({ pooled: false, poolSize: 1 });
+
+        const pooled = await actions.addAssessmentProblem({ assessmentId, problemSlug: second, position: 3, points: 4 });
+        expect(pooled.ok, pooled.ok ? "" : pooled.error).toBe(true);
+        if (pooled.ok) expect(pooled.data).toMatchObject({ pooled: true, poolSize: 2, points: 10, position: 3 });
+        const again = await actions.addAssessmentProblem({ assessmentId, problemSlug: third, position: 3, points: 1 });
+        if (again.ok) expect(again.data.poolSize).toBe(3);
+
+        const question = await poolOf(assessmentId, 3);
+        expect(question.points).toBe(10);
+        expect(question.problemVersion.problem.slug).toBe(publishedProblemSlug);
+        expect(question.alternatives.map((a) => a.problemVersion.problem.slug)).toEqual([second, third]);
+        expect(await db.assessmentProblem.count({ where: { assessmentId } })).toBe(1);
+      }, 120_000);
+
+      it("holds one revision once per paper, in the action and in the database", async () => {
+        const other = await problemWith("pool-dup", {});
+        const assessmentId = await draft();
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: publishedProblemSlug, position: 1, points: 5 });
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: other, position: 2, points: 5 });
+
+        // A problem already a question cannot also be another's alternative ...
+        const twice = await actions.addAssessmentProblem({ assessmentId, problemSlug: other, position: 1, points: 5 });
+        expect(twice.ok).toBe(false);
+        if (!twice.ok) expect(twice.error).toMatch(/already on this paper/i);
+
+        // ... nor the other way round, by raw insert past the action.
+        const pooledSlug = await problemWith("pool-mirror", {});
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: pooledSlug, position: 1, points: 5 });
+        const pooledVersion = await db.problem.findUniqueOrThrow({ where: { slug: pooledSlug }, select: { liveVersionId: true } });
+        await expect(
+          db.assessmentProblem.create({
+            data: { assessmentId, problemVersionId: pooledVersion.liveVersionId!, position: 9, points: 1 },
+          }),
+        ).rejects.toThrow(/already an alternative/);
+        const question = await poolOf(assessmentId, 1);
+        // And an alternative never moves to another question or paper.
+        await expect(
+          db.assessmentProblemAlternative.update({
+            where: { id: question.alternatives[0]!.id },
+            data: { assessmentProblemId: (await poolOf(assessmentId, 2)).id },
+          }),
+        ).rejects.toThrow(/never change/);
+      }, 120_000);
+
+      it("removing a pooled question's first problem promotes the next; removing an alternative keeps the question", async () => {
+        const b = await problemWith("pool-rm-b", {});
+        const c = await problemWith("pool-rm-c", {});
+        const assessmentId = await draft();
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: publishedProblemSlug, position: 4, points: 7 });
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: b, position: 4, points: 7 });
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: c, position: 4, points: 7 });
+
+        const before = await poolOf(assessmentId, 4);
+        const removed = await actions.removeAssessmentProblem({ assessmentProblemId: before.id });
+        expect(removed.ok, removed.ok ? "" : removed.error).toBe(true);
+        if (removed.ok) expect(removed.data).toEqual({ position: 4, promoted: true });
+        const after = await poolOf(assessmentId, 4);
+        expect(after.points).toBe(7);
+        expect(after.problemVersion.problem.slug).toBe(b);
+        expect(after.alternatives.map((a) => a.problemVersion.problem.slug)).toEqual([c]);
+
+        const dropped = await actions.removeAssessmentProblemAlternative({ alternativeId: after.alternatives[0]!.id });
+        expect(dropped.ok, dropped.ok ? "" : dropped.error).toBe(true);
+        if (dropped.ok) expect(dropped.data).toEqual({ position: 4, poolSize: 1 });
+        expect((await poolOf(assessmentId, 4)).alternatives).toEqual([]);
+      }, 120_000);
+
+      it("a copy of the paper keeps its pools", async () => {
+        const b = await problemWith("pool-copy-b", {});
+        const assessmentId = await draft();
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: publishedProblemSlug, position: 5, points: 3 });
+        await actions.addAssessmentProblem({ assessmentId, problemSlug: b, position: 5, points: 3 });
+        const slug = `${tag}-${slugs.length}-copy`;
+        slugs.push(slug);
+        const copy = await actions.duplicateAssessment({
+          assessmentId,
+          slug,
+          title: "A copy with a pool",
+          opensAt: OPENS,
+          closesAt: CLOSES,
+        });
+        expect(copy.ok, copy.ok ? "" : copy.error).toBe(true);
+        if (!copy.ok) return;
+        const copied = await poolOf(copy.data.id, 5);
+        expect(copied.alternatives.map((a) => a.problemVersion.problem.slug)).toEqual([b]);
+      }, 120_000);
+    });
   });
 
 });

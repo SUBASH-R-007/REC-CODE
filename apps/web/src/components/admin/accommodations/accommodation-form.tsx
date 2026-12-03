@@ -184,7 +184,7 @@ export function AccommodationForm({
       <fieldset>
         <legend className="mb-1 text-sm font-medium text-text">Proctoring signals to discount</legend>
         <p className="mb-2 text-xs text-text-secondary">
-          Reviewers see only this list, never the accommodation itself. Signals are evidence for a person, never a penalty.
+          Reviewers see only this list, never the accommodation itself.
         </p>
         <Button
           type="button"
@@ -226,7 +226,7 @@ export function AccommodationForm({
       <Field
         label="Reason"
         htmlFor={`${id}-reason`}
-        hint="Kept with the accommodation for staff only; never shown to reviewers or written to the audit log. Supporting documents stay with the accessibility office."
+        hint="Staff only; never shown to reviewers or written to the audit log."
         error={error}
       >
         <Textarea

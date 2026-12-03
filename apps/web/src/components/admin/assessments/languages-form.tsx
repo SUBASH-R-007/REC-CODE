@@ -79,8 +79,7 @@ export function AssessmentLanguagesForm({
   if (available.length === 0) {
     return (
       <p className="text-sm text-danger">
-        No toolchain is enabled on this platform, so there is nothing to choose from and nothing could be judged. A
-        super-admin enables languages on the judge settings.
+        No language is enabled. A super-admin enables languages in the judge settings.
       </p>
     );
   }
@@ -117,7 +116,7 @@ export function AssessmentLanguagesForm({
 
       <p className="text-xs text-text-secondary">
         {picked.length === 0
-          ? "Nothing ticked: candidates may answer in every language above, and the one they pick is recorded with their answer."
+          ? "Nothing ticked: candidates may use any language above."
           : `Candidates choose one of these per question. ${picked.length} of ${available.length} ticked.`}
       </p>
 
@@ -145,8 +144,8 @@ export function AssessmentLanguagesForm({
 
       <p className="text-xs text-muted">
         {published
-          ? "This paper is published, so a change here reaches the candidates who start AFTER it. Anybody already sitting keeps the languages their paper was laid out with — the set is frozen into their attempt, like the questions themselves."
-          : "A candidate's accepted set is frozen into their attempt when they start, so a later change never moves a sitting that is already running."}{" "}
+          ? "This paper is published: a change applies only to candidates who start after it."
+          : "A change never affects a sitting already running."}{" "}
         Saving is recorded against your name.
       </p>
     </form>

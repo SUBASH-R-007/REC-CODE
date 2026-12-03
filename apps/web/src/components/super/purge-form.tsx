@@ -24,31 +24,33 @@ export function PurgeForm({ legalHold }: { legalHold: boolean }) {
   if (legalHold) return <p className="text-sm text-warning">A legal hold is in force: purges are refused until it is lifted.</p>;
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setOpen(true);
-      }}
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Roll number" htmlFor={`${id}-roll`}>
-          <Input id={`${id}-roll`} value={collegeId} onChange={(e) => setCollegeId(e.target.value)} required autoComplete="off" />
-        </Field>
-        <Field label="Submitted before (campus date)" htmlFor={`${id}-before`}>
-          <Input id={`${id}-before`} type="date" value={before} onChange={(e) => setBefore(e.target.value)} required />
-        </Field>
-      </div>
-      <label className="inline-flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={includeAccepted} onChange={(e) => setIncludeAccepted(e.target.checked)} />
-        Include accepted solutions
-      </label>
-      <div>
-        <Button type="submit" variant="outline">
-          <Eraser className="h-4 w-4" aria-hidden />
-          Request purge
-        </Button>
-      </div>
+    <>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Roll number" htmlFor={`${id}-roll`}>
+            <Input id={`${id}-roll`} value={collegeId} onChange={(e) => setCollegeId(e.target.value)} required autoComplete="off" />
+          </Field>
+          <Field label="Submitted before (campus date)" htmlFor={`${id}-before`}>
+            <Input id={`${id}-before`} type="date" value={before} onChange={(e) => setBefore(e.target.value)} required />
+          </Field>
+        </div>
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={includeAccepted} onChange={(e) => setIncludeAccepted(e.target.checked)} />
+          Include accepted solutions
+        </label>
+        <div>
+          <Button type="submit" variant="outline">
+            <Eraser className="h-4 w-4" aria-hidden />
+            Request purge
+          </Button>
+        </div>
+      </form>
       {open && (
         <ReasonDialog
           open
@@ -72,6 +74,6 @@ export function PurgeForm({ legalHold }: { legalHold: boolean }) {
           }}
         />
       )}
-    </form>
+    </>
   );
 }

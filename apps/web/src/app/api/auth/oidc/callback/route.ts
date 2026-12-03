@@ -81,8 +81,16 @@ export async function GET(request: Request): Promise<Response> {
 
     const result = await signInWithLmsSubject(verified.claims.sub);
     if (!result.ok) {
-      return home(result.failure === "not-enrolled" ? "/login?error=lms-not-enrolled" : "/login?error=lms-inactive");
+      return home(
+        result.failure === "not-enrolled"
+          ? "/login?error=lms-not-enrolled"
+          : result.failure === "rate-limited"
+            ? "/login?error=rate-limited&retry=15"
+            : "/login?error=lms-inactive",
+      );
     }
+    // An account with a second factor lands on the page that asks for the
+    // code (result.home), with a challenge and no session.
     return home(result.home);
   } catch (error) {
     console.error(`[auth] LMS sign-in failed: ${error instanceof Error ? error.message : String(error)}`);

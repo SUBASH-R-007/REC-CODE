@@ -60,7 +60,7 @@ Rules the server enforces (the buttons only help):
   creator, its last editor or the person who submitted it. Validation must
   be complete and the content free of errors at approval time.
 - **Publish needs all of these:**
-  - the revision is approved;
+  - the revision is approved (or, for a new problem, "Publish now" below);
   - validation is complete;
   - the content has no errors, including a declared comparator;
   - the problem is not retired;
@@ -69,6 +69,15 @@ Rules the server enforces (the buttons only help):
 
   Of two simultaneous publishes, exactly one succeeds and the other is told
   to reload.
+- **Publish now (new problems only).** The draft of a problem that has
+  never been published can be published by one admin from its problem page,
+  without a second admin's review. It still needs the originality
+  attestation (recorded as a "Submitted" review) and content with no
+  errors. While validation is incomplete it also publishes without
+  validation, with fallback time limits. The revision shows "Published
+  without review", and the SENSITIVE `problem.published` audit row says
+  `reviewSkipped`. A new revision of a live problem always needs a second
+  admin.
 - **One open draft per problem.** "Create new revision" returns the
   existing draft if there is one.
 - **Old submissions keep their revision.** A submission is pinned to the
@@ -132,7 +141,11 @@ growth"*, which is a true sentence about the problem and not about them.
 ## 4. Bulk import (package format 1)
 
 Upload a `.zip` on **Problems → Import**, or run the CLI on a directory or a
-zip (`docs/RUNBOOK.md` §2.10). Each top-level directory is one problem; one
+zip (`docs/RUNBOOK.md` §2.10). **Download sample .zip** on that page gives
+two complete problems to copy: `sample-word-count` (STDIN) and
+`sample-largest-step` (FUNCTION). The archive is built in code
+(`lib/authoring/import/sample.ts`) and a test reads it back through the
+importer, so it always imports cleanly. Each top-level directory is one problem; one
 wrapping folder (`batch/<slug>/…`) is unwrapped.
 
 ```

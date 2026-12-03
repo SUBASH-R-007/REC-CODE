@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { requireActionUser } from "@/lib/auth/guards";
+import { assertStudentSection } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
 import { NotFoundError, runAction, type ActionResult } from "@/lib/errors";
 
@@ -35,6 +36,7 @@ export type ToggleBookmarkInput = z.input<typeof toggleBookmarkSchema>;
 export async function toggleBookmark(input: ToggleBookmarkInput): Promise<ActionResult<{ bookmarked: boolean }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    await assertStudentSection(user, "bookmarks");
     const { problemId, bookmarked } = toggleBookmarkSchema.parse(input);
 
     if (!bookmarked) {

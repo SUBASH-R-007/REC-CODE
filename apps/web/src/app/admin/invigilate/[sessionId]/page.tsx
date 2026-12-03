@@ -34,7 +34,7 @@ export default async function HallPage({ params }: { params: Promise<{ sessionId
     <div>
       <AdminPageHeader
         title={view.room ? `${view.label} · ${view.room}` : view.label}
-        description={`${view.assessmentTitle} · ${formatCampusTime(view.startsAt)} to ${formatCampusTime(view.endsAt)}. Amber means a candidate's connection has dropped — check on them. It is never a finding against them.`}
+        description={`${view.assessmentTitle} · ${formatCampusTime(view.startsAt)} to ${formatCampusTime(view.endsAt)}. Amber means a dropped connection; check on the candidate.`}
       />
       <HallBoard
         initial={{

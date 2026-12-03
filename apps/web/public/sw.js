@@ -9,7 +9,7 @@
  *
  * What it NEVER does:
  *   - Intercept or cache /api/*, /admin, /super, the exam routes
- *     (/assessments/<id>/attempt, /contests/<id>/arena), React Server
+ *     (/assessments/<id>/attempt and /readiness, /contests/<id>/arena), React Server
  *     Component payloads, prefetches, JSON, or anything that is not a GET.
  *     Lab machines are shared: personal data must never sit in a cache.
  *   - Serve an exam. Navigating to an exam route unregisters this worker,
@@ -28,7 +28,13 @@ var OFFLINE_URL = "/offline";
 var MAX_STATIC_ENTRIES = 400;
 
 var SW_BYPASS_PREFIXES = ["/api", "/admin", "/super"];
-var EXAM_PATTERNS = [/^\/assessments\/[^/]+\/attempt(?:\/|$)/, /^\/contests\/[^/]+\/arena(?:\/|$)/];
+/* Readiness too: SEB adds its key headers only to the window's own requests,
+   never to a fetch made here, so answering it stripped them. */
+var EXAM_PATTERNS = [
+  /^\/assessments\/[^/]+\/attempt(?:\/|$)/,
+  /^\/assessments\/[^/]+\/readiness(?:\/|$)/,
+  /^\/contests\/[^/]+\/arena(?:\/|$)/,
+];
 
 function normalizePath(pathname) {
   var path = pathname;

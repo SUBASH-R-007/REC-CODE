@@ -26,9 +26,7 @@ export default async function MentorMockInterviewsPage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Mock interviews</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Offer a time, and a student takes it. In the room you set a problem and watch their editor while they work —
-          you cannot type in it. Nothing you write goes on any record a recruiter sees; it is written for the
-          candidate, and they read it as soon as you finish.
+          Offer a time for a student to book. Your feedback goes to the student only, never to recruiters.
         </p>
       </header>
 

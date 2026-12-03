@@ -52,9 +52,8 @@ export default async function ExportPage({
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Export the cohort</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          A spreadsheet of the declared columns for the students the filter covers. Every readiness figure comes with
-          the weight that was measurable for that student, and the file says so in its own first line — a spreadsheet
-          forwarded three months from now has no caption to explain it.
+          A spreadsheet of the columns below for the students the filter covers. Each readiness figure comes with the
+          weight that was measurable for that student.
         </p>
       </header>
 
@@ -87,9 +86,8 @@ export default async function ExportPage({
         </dl>
         <p className="text-sm text-text-secondary">
           {describeCohort(filter)}, from the run of{" "}
-          {computedOn ? formatCampusDay(computedOn) : "— no run has finished"}. The download is recorded against your
-          account with the filter, the column set and a digest of the file, so a copy found later can be traced back
-          to this request.
+          {computedOn ? formatCampusDay(computedOn) : "— no run has finished"}. Each download is recorded against your
+          account.
         </p>
       </section>
 
@@ -105,9 +103,7 @@ export default async function ExportPage({
           ))}
         </ul>
         <p className="max-w-3xl text-xs text-muted">
-          This list is the whole of it. There is no column for a student&rsquo;s code, their drafts, their notes,
-          their accommodations, or anything about proctoring — and the export refuses a column that is not on this
-          list rather than quietly leaving it out.
+          These are the only columns. Code, drafts, notes, accommodations and proctoring data are never exported.
         </p>
       </section>
 

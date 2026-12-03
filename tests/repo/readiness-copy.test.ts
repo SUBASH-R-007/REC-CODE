@@ -44,6 +44,8 @@ const PAGE = `${SRC}/app/(student)/placement/page.tsx`;
  */
 const STUDENT_SURFACES = [
   PAGE,
+  // The section guard (a super-admin can hide Readiness from students).
+  `${SRC}/app/(student)/placement/layout.tsx`,
   `${SRC}/components/placement/tier-card.tsx`,
   `${SRC}/components/mentor/mentor-badge.tsx`,
   `${SRC}/components/placement/export-links.tsx`,

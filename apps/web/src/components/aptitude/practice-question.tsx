@@ -224,7 +224,7 @@ export function PracticeQuestionCard({ question, topicLabel }: { question: Pract
             ) : null}
             {outcome.xpReason === "daily_cap" ? (
               <span className="text-xs text-muted">
-                You have reached today&apos;s aptitude XP cap. The practice still counts toward your topic accuracy.
+                You have reached today&apos;s aptitude XP cap. It still counts toward your accuracy.
               </span>
             ) : null}
           </div>

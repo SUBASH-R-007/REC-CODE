@@ -59,7 +59,7 @@ export function DailyChallengeCard({ daily }: { daily: DailyCandidate | null }) 
           </>
         ) : (
           <p className="text-sm text-text-secondary">
-            There is no daily challenge today. Any problem you solve still counts towards your weekly goal and streak.
+            No daily challenge today. Any solve still counts towards your goal and streak.
           </p>
         )}
       </CardBody>
@@ -154,16 +154,30 @@ export function RecentSubmissionsCard({
   );
 }
 
-/** Enrolled study plans with progress (itemsDone is maintained from solves). */
-export function StudyPlansCard({ plans }: { plans: EnrolledPlan[] }) {
+/**
+ * Enrolled study plans with progress (itemsDone is maintained from solves).
+ * `sheets` / `learn`: whether those sections are visible to the viewer; a
+ * hidden kind's plans and links are left out.
+ */
+export function StudyPlansCard({
+  plans: enrolled,
+  sheets = true,
+  learn = true,
+}: {
+  plans: EnrolledPlan[];
+  sheets?: boolean;
+  learn?: boolean;
+}) {
+  const plans = enrolled.filter((plan) => (plan.kind === "SHEET" ? sheets : learn));
+  const browse = sheets ? { href: "/sheets", all: "All sheets", label: "Browse sheets" } : { href: "/learn", all: "All tracks", label: "Browse tracks" };
   return (
     <Card>
       <CardHeader
         title="Your study plans"
         action={
           plans.length > 0 ? (
-            <Link href="/sheets" className="text-sm font-medium text-primary underline-offset-2 hover:underline">
-              All sheets
+            <Link href={browse.href as never} className="text-sm font-medium text-primary underline-offset-2 hover:underline">
+              {browse.all}
             </Link>
           ) : null
         }
@@ -174,10 +188,10 @@ export function StudyPlansCard({ plans }: { plans: EnrolledPlan[] }) {
             compact
             icon={<ListChecks className="h-5 w-5" />}
             title="No plan yet"
-            description="Enroll in a sheet or a learning track for a guided path through placement topics."
+            description="Enroll in a sheet or learning track for a guided path."
             action={
-              <ButtonLink href="/sheets" variant="outline" size="sm">
-                Browse sheets
+              <ButtonLink href={browse.href as never} variant="outline" size="sm">
+                {browse.label}
               </ButtonLink>
             }
           />

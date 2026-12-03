@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { PROCTORING_CONSENT_LABEL } from "@recx/shared";
+import { expectActionSuccess } from "./actions";
 import { openPage } from "./page";
 
 /**
@@ -53,6 +54,12 @@ export interface PaperOptions {
    * language -- which is what every paper written before 13a holds.
    */
   readonly languages?: readonly string[];
+  /**
+   * Question pools: further published problems added at question 1's
+   * number, each joining that question's pool, so every candidate draws
+   * one of them when they start. Needs the coding question.
+   */
+  readonly poolProblems?: readonly string[];
 }
 
 export interface AuthoredPaper {
@@ -117,6 +124,19 @@ export async function authorPaper(admin: Page, options: PaperOptions): Promise<A
     await admin.getByRole("button", { name: "Add", exact: true }).click();
     // The pinned revision is stated, as on a contest.
     await expect(admin.getByText(/^r\d+$/).first()).toBeVisible({ timeout: 60_000 });
+
+    /**
+     * Question pools: the same number again is the whole gesture -- the
+     * problem joins question 1's pool instead of being refused. The badge
+     * is the signal, because it is drawn from the stored pool rather than
+     * from the toast.
+     */
+    for (const [index, problemSlug] of (options.poolProblems ?? []).entries()) {
+      await admin.getByRole("textbox", { name: "Problem address" }).fill(problemSlug);
+      await admin.getByRole("textbox", { name: "Position", exact: true }).first().fill("1");
+      await admin.getByRole("button", { name: "Add", exact: true }).click();
+      await expectActionSuccess(admin, admin.getByText(`Pool of ${index + 2}`, { exact: true }), `pool ${problemSlug} at question 1`);
+    }
   }
 
   await admin.getByRole("textbox", { name: "Question", exact: true }).fill(stem);

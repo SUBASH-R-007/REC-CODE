@@ -22,3 +22,6 @@ test-results/
 # Claude Code local session state
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+
+# Release bundle for deployment (docs/DEPLOYMENT.md §13): images, toolchains, source.
+/deploy-bundle/

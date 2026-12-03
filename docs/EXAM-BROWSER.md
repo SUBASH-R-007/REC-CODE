@@ -154,7 +154,16 @@ because the rest of that list is unchanged.
   on show, on leaving fullscreen, on any resize, and when the screen
   itself changes — a monitor unplugged mid-paper leaves a window sized for
   a screen that is gone. The option it replaced was buying nothing: a
-  frameless fullscreen window has no edge to drag. The shortcuts that open a second window, print, save, open a file or
+  frameless fullscreen window has no edge to drag.
+
+  **On every virtual desktop, on Windows too** (2026-12-01). Electron's
+  `setVisibleOnAllWorkspaces` is macOS and Linux only, so on Windows a
+  candidate could press Win+Tab, make a new desktop and leave the paper
+  behind on the first one. Windows pins a window to one desktop only when
+  it has a taskbar button, so the window is built with `skipTaskbar: true`
+  and appears on whichever desktop is showing — measured by switching to a
+  new desktop and capturing the screen. Task View itself still opens:
+  catching Win+Tab would need the global keyboard hook §7 forbids. The shortcuts that open a second window, print, save, open a file or
   view source are swallowed before the page sees them — through
   `before-input-event`, which fires only for keys Chromium is delivering
   to our own focused window, because a hook that read the keyboard while
@@ -418,14 +427,57 @@ lives in memory on a machine the candidate owns, and a determined candidate
 with a debugger can read it and sign their own requests from somewhere
 else. That is a property of all client attestation without college-managed
 hardware — `PROCTORING.md` §2 says genuine device attestation exists only
-on managed hardware, and that has not changed. What this design does is
-raise the cost from "copy a file once" to "attack each sitting with a
-debugger, while the server watches one key".
+on managed hardware, and that has not changed.
+
+**It does not even need a debugger (2026-12-02).** The readiness page
+fetches the launch URL in the candidate's ordinary browser, so the launch
+token is in that browser's network panel. The exchange takes nothing but the
+token, so the candidate can spend it with any HTTP client before the
+application does and get the sitting key, the sitting id and a session. A
+small signing proxy in front of an ordinary browser then passes every
+guarded route. No server-side check can tell the real application from a
+script that speaks its protocol; only managed hardware can. So the honest
+statement of the bar is: each sitting must be attacked on its own, by
+someone who knows the protocol, while the server watches one key. What the
+server does detect is a token spent from a different network address than
+the one that minted it (a token copied to another machine): the minting
+address rides in the token, and such an exchange is audited as
+`exam.browser.launch_moved`. A token spent from the same machine by
+something other than the application cannot be detected.
 
 **Audit records whether attestation held, which version presented it, and
 that a session was issued — never the key and never the session's value.**
 Same rule as SEB, same reason: an audit row is read by people who should
 not be able to use what they are reading.
+
+### Which URL the server checks a signature against (2026-12-01)
+
+The application signs `METHOD + the absolute URL it requested`. The server
+used to check that against `request.url`, and two differences between the
+two refused genuine sittings — reported as *"Run test case says this paper
+is sat in REC Exam Browser and does not allow me to submit"*:
+
+* **The host.** Next resolves `request.url` against its own idea of where
+  it listens, so a window that reached the server as `127.0.0.1:3000` was
+  checked as `localhost:3000` (and behind a proxy the same happens with any
+  second hostname). Start, the heartbeat and Run were all `mismatch`.
+  Verification now tries every spelling of the URL the request could have
+  been made as (`apps/web/src/lib/exam/request-url.ts`: the forwarded host,
+  the `Host` header, `request.url`'s origin, `APP_URL`) with the request's
+  own path and query. Each is still checked against the sitting's key; the
+  nonce is spent once, on the one that verifies.
+* **A page re-render.** A page has no `Request`, and the attempt page
+  rebuilt one from its bare path. The middleware now hands every render its
+  own path, query and method. What no server code can rebuild is the App
+  Router's re-fetch of a page, `…/attempt?_rsc=<hash>`: Next strips `_rsc`,
+  and the router headers it is a hash of, before middleware or the page can
+  read them. Every such re-render of a genuine sitting "mismatched" and the
+  paper was replaced by the refusal screen, taking Submit with it. So a page
+  render — never an API route — that comes back `mismatch` (headers sent, for
+  this attempt's own sitting, inside the clock window) is let through when it
+  comes from the session the sitting is locked to, which for this browser is
+  the session issued only to its window. An ordinary browser has to sign in
+  for itself, which is a different session, and is refused as before.
 
 ---
 
