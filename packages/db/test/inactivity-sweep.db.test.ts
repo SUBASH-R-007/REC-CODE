@@ -41,6 +41,7 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
   let staffId = "";
   const userIds: string[] = [];
   const assessmentIds: string[] = [];
+  const cohortIds: string[] = [];
   const attemptIds: string[] = [];
   const calendarDays: Date[] = [];
   /**
@@ -201,6 +202,8 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
       // A published assessment refuses DELETE — "archive it instead".
       await db.assessment.updateMany({ where: { id: { in: assessmentIds } }, data: { status: "DRAFT" } });
       await db.assessment.deleteMany({ where: { id: { in: assessmentIds } } });
+      // Named cohorts: after the papers set for them, before their members.
+      await db.namedCohort.deleteMany({ where: { id: { in: cohortIds } } });
       // An event CITES a policy version, and
       // AccountStatusEvent_policyVersion_fkey is RESTRICT on purpose: the
       // version an event names must never vanish. So the events go before the
@@ -399,6 +402,38 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
       const all = await everyCandidate();
       const found = all.find((c) => c.userId === id);
       expect(found?.hasAssessmentWithin72h).toBe(false);
+    });
+
+    it("reports it for a paper set for a named cohort the student is in, and not for a classmate outside it", async () => {
+      // Named cohorts (December 2026): the paper's audience is a cohort, not
+      // a class, so only the cohort's members are held back.
+      const inside = await student("q1", { batchYear: BATCH_YEAR + 3 });
+      const outside = await student("q2", { batchYear: BATCH_YEAR + 3 });
+      const cohort = await db.namedCohort.create({
+        data: { name: `Sweep ${run}`, nameKey: `sweep ${run}`.toLowerCase(), createdById: staffId },
+        select: { id: true },
+      });
+      cohortIds.push(cohort.id);
+      await db.namedCohortMember.create({ data: { cohortId: cohort.id, userId: inside, addedById: staffId } });
+      const opensAt = new Date(NOW.getTime() + 24 * 3_600_000);
+      const row = await db.assessment.create({
+        data: {
+          slug: `swp-${run}-q`,
+          title: "For a cohort",
+          instructions: "Sit it.",
+          status: "PUBLISHED",
+          opensAt,
+          closesAt: new Date(opensAt.getTime() + 86_400_000),
+          durationSec: 3_600,
+          createdById: staffId,
+          audienceTargets: { create: [{ cohortId: cohort.id }] },
+        },
+        select: { id: true },
+      });
+      assessmentIds.push(row.id);
+      const all = await everyCandidate();
+      expect(all.find((c) => c.userId === inside)?.hasAssessmentWithin72h).toBe(true);
+      expect(all.find((c) => c.userId === outside)?.hasAssessmentWithin72h).toBe(false);
     });
 
     it("does not report it for a DRAFT assessment", async () => {

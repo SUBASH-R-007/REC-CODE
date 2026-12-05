@@ -444,16 +444,10 @@ function LiveChecks({ questions }: { questions: readonly LiveQuestion[] }) {
 
 function Attendance({ attendance }: { attendance: AssessmentAttendance | null }) {
   if (attendance === null) return null;
-  const { expected, sat, absent, truncated, audience } = attendance;
+  const { expected, sat, absent, truncated, audienceLabels } = attendance;
   const missing = expected - sat;
   const setFor =
-    [
-      audience.batchYear === null ? null : `batch ${audience.batchYear}`,
-      audience.departmentCode === null ? null : audience.departmentCode,
-      audience.section === null ? null : `section ${audience.section}`,
-    ]
-      .filter(Boolean)
-      .join(" · ") || "every student";
+    audienceLabels.length === 1 && audienceLabels[0] === "Everyone" ? "every student" : audienceLabels.join("; ");
 
   return (
     <Card>
@@ -464,7 +458,7 @@ function Attendance({ attendance }: { attendance: AssessmentAttendance | null })
       <CardBody>
         {expected === 0 ? (
           <p className="text-sm text-text-secondary">
-            Nobody in your scope matches this paper&apos;s audience. Check its batch, department and section.
+            Nobody in your scope matches this paper&apos;s audience. Check the classes and cohorts it is set for.
           </p>
         ) : missing === 0 ? (
           <p className="text-sm text-text-secondary">

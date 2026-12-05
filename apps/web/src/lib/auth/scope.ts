@@ -136,6 +136,25 @@ export async function requireScopedStudentPage(scope: StudentScope, userId: stri
   return student;
 }
 
+/**
+ * Every in-scope student matching `where`, at most `take` of them, ordered by
+ * roll number (named cohorts: "add these roll numbers").
+ */
+export async function listScopedStudents(
+  scope: StudentScope,
+  where: Prisma.UserWhereInput,
+  take: number,
+  client: Db | DbTx = db,
+): Promise<ScopedStudent[]> {
+  const rows = await client.user.findMany({
+    where: scopedStudentWhere(scope, where),
+    select: studentSelect,
+    orderBy: { collegeId: "asc" },
+    take,
+  });
+  return rows.map(toScoped);
+}
+
 /** Ids of every in-scope student matching `where` (e.g. an announcement's audience). */
 export async function listScopedStudentIds(
   client: Db | DbTx,

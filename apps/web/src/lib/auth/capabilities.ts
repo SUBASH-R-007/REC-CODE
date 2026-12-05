@@ -458,6 +458,28 @@ export const STAFF_CAPABILITIES = deepFreeze([
     pages: ["app/admin/inactivity/page.tsx"],
   },
   {
+    /**
+     * Named cohorts (December 2026): "a student is not restricted to a
+     * single cohort". Groups staff name and fill from any classes, which an
+     * assessment can then be set for. Staff, and scoped: members are added
+     * and removed only within the actor's AdminScope, and a cohort holding
+     * anybody outside it can be deleted only by somebody who covers them.
+     */
+    key: "cohorts.manage",
+    label: "Make named cohorts and add or remove in-scope students",
+    roles: STAFF,
+    actions: [
+      "admin-cohorts#createNamedCohort",
+      "admin-cohorts#updateNamedCohort",
+      "admin-cohorts#deleteNamedCohort",
+      "admin-cohorts#addCohortMembers",
+      "admin-cohorts#addClassToCohort",
+      "admin-cohorts#addStudentToCohort",
+      "admin-cohorts#removeCohortMember",
+    ],
+    pages: ["app/admin/cohorts/page.tsx", "app/admin/cohorts/[id]/page.tsx", "app/admin/students/[id]/page.tsx"],
+  },
+  {
     key: "students.signOut",
     label: "Sign an in-scope student out everywhere",
     roles: STAFF,
@@ -615,6 +637,12 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-assessments#setQuestionPoints",
       "admin-assessments#makeRandomSet",
       "admin-assessments#splitRandomSet",
+      /**
+       * Named cohorts (December 2026): who sits a paper -- everybody, or
+       * any mix of named cohorts and classes. Editable until it is closed,
+       * like the terms; audited at SENSITIVE.
+       */
+      "admin-assessments#setAssessmentAudience",
     ],
     pages: [
       "app/admin/assessments/page.tsx",

@@ -122,7 +122,10 @@ interface CandidateRow {
  *
  * The 72-hour assessment holdback is resolved against the cohort, because
  * `Assessment` carries audience scoping rather than per-student invitations —
- * so a cohort assessment holds back every student in the cohort. That
+ * so a cohort assessment holds back every student in the cohort. Since named
+ * cohorts (December 2026) that means the paper's class columns or any of its
+ * AssessmentAudience targets: the rule apps/web/src/lib/exam/audience.ts
+ * keeps for every other reader. That
  * over-holds rather than under-holds, which is the correct direction.
  */
 export async function sweepCandidates(
@@ -148,9 +151,29 @@ export async function sweepCandidates(
               SELECT 1 FROM "Assessment" s
                WHERE s."status" IN ('PUBLISHED', 'OPEN')
                  AND s."opensAt" >= $1 AND s."opensAt" < $1 + interval '72 hours'
-                 AND (s."audienceBatchYear" IS NULL OR s."audienceBatchYear" = u."batchYear")
-                 AND (s."audienceDepartmentCode" IS NULL OR s."audienceDepartmentCode" = u."departmentCode")
-                 AND (s."audienceSection" IS NULL OR s."audienceSection" = u."section")
+                 AND (
+                   -- The class columns (all null = everybody), when the
+                   -- paper has no AssessmentAudience rows, or when one is
+                   -- still set alongside them.
+                   ((NOT EXISTS (SELECT 1 FROM "AssessmentAudience" t0 WHERE t0."assessmentId" = s."id")
+                     OR s."audienceBatchYear" IS NOT NULL OR s."audienceDepartmentCode" IS NOT NULL)
+                    AND (s."audienceBatchYear" IS NULL OR s."audienceBatchYear" = u."batchYear")
+                    AND (s."audienceDepartmentCode" IS NULL OR s."audienceDepartmentCode" = u."departmentCode")
+                    AND (s."audienceSection" IS NULL OR s."audienceSection" = u."section"))
+                   -- Named cohorts (December 2026): a cohort they are in,
+                   -- or their class, as one of the paper's targets.
+                   OR EXISTS (
+                     SELECT 1 FROM "AssessmentAudience" t
+                      WHERE t."assessmentId" = s."id"
+                        AND ((t."cohortId" IS NOT NULL AND EXISTS (
+                               SELECT 1 FROM "NamedCohortMember" m
+                                WHERE m."cohortId" = t."cohortId" AND m."userId" = u."id"))
+                          OR (t."cohortId" IS NULL
+                              AND (t."batchYear" IS NULL OR t."batchYear" = u."batchYear")
+                              AND (t."departmentCode" IS NULL OR t."departmentCode" = u."departmentCode")
+                              AND (t."section" IS NULL OR t."section" = u."section")))
+                   )
+                 )
             ) AS "hasAssessmentWithin72h"
        FROM "User" u
        LEFT JOIN "AccountRestriction" r ON r."userId" = u."id"

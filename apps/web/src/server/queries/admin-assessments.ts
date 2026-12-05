@@ -214,6 +214,18 @@ export interface AssessmentDetail extends Omit<AssessmentRow, "sitting"> {
   audienceDepartmentCode: string | null;
   audienceSection: string | null;
   /**
+   * Named cohorts (December 2026): the paper's audience targets, each a
+   * cohort (with its name) or a class. Empty: the class columns above
+   * decide, all null meaning everybody (lib/exam/audience.ts).
+   */
+  audienceTargets: Array<{
+    cohortId: string | null;
+    cohortName: string | null;
+    batchYear: number | null;
+    departmentCode: string | null;
+    section: string | null;
+  }>;
+  /**
    * The proctor code candidates type on the readiness page, or null when
    * the paper has none. Shown to staff on this page only: it is read out
    * in the room, and the candidate's own pages carry a boolean at most.
@@ -297,6 +309,16 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
       audienceBatchYear: true,
       audienceDepartmentCode: true,
       audienceSection: true,
+      audienceTargets: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          cohortId: true,
+          batchYear: true,
+          departmentCode: true,
+          section: true,
+          cohort: { select: { name: true } },
+        },
+      },
       proctorCode: true,
       _count: { select: { problems: true, mcqs: true, sessions: true, attempts: true } },
       problems: {
@@ -400,6 +422,13 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
     audienceBatchYear: row.audienceBatchYear,
     audienceDepartmentCode: row.audienceDepartmentCode,
     audienceSection: row.audienceSection,
+    audienceTargets: row.audienceTargets.map((t) => ({
+      cohortId: t.cohortId,
+      cohortName: t.cohort?.name ?? null,
+      batchYear: t.batchYear,
+      departmentCode: t.departmentCode,
+      section: t.section,
+    })),
     proctorCode: row.proctorCode,
     questions: paperQuestionCount({
       problems: { length: row._count.problems },

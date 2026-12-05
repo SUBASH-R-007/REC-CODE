@@ -64,7 +64,7 @@ function Problem({ error }: { error: string | null }) {
  * A name is the fix for both. The names are distinct, because two
  * landmarks with the same name are worse than none.
  */
-export function CreateAssessmentForm() {
+export function CreateAssessmentForm({ cohorts = [] }: { cohorts?: ReadonlyArray<{ id: string; name: string }> }) {
   const router = useRouter();
   const { toast } = useToast();
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +97,7 @@ export function CreateAssessmentForm() {
             audienceBatchYear: String(data.get("audienceBatchYear") ?? "") || null,
             audienceDepartmentCode: String(data.get("audienceDepartmentCode") ?? "") || null,
             audienceSection: String(data.get("audienceSection") ?? "") || null,
+            audienceCohortIds: data.getAll("audienceCohortIds").map(String),
           });
           if (!result.ok) {
             setError(result.error);
@@ -211,6 +212,32 @@ export function CreateAssessmentForm() {
           <Input id="audienceSection" name="audienceSection" maxLength={4} placeholder="A" />
         </Field>
       </div>
+
+      {/*
+        Named cohorts (December 2026). Ticking any sets the paper for those
+        cohorts -- and the class above, if one is given -- instead of a
+        class alone. Leaving the class and every cohort empty is everybody.
+        All of it can be changed on the paper's page, under "Who sits it".
+      */}
+      {cohorts.length > 0 ? (
+        <fieldset className="space-y-2 rounded-xl border border-border p-4">
+          <legend className="px-1 text-sm font-medium text-text">Only these cohorts (optional)</legend>
+          <p className="text-xs text-text-secondary">
+            Leave the class and every cohort empty to set it for everyone. A candidate in any ticked cohort, or in the
+            class above, may sit it.
+          </p>
+          <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+            {cohorts.map((c) => (
+              <li key={c.id}>
+                <label className="flex items-start gap-2 text-sm text-text">
+                  <input type="checkbox" name="audienceCohortIds" value={c.id} className="mt-1" />
+                  <span>{c.name}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      ) : null}
 
       <label className="flex items-start gap-2 text-sm text-text">
         <input type="checkbox" name="strictMode" className="mt-1" />
