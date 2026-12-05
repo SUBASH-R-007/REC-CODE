@@ -129,7 +129,7 @@ describe("shell navigation model", () => {
       expect(item.description.length).toBeGreaterThan(0);
       expect(item.href.startsWith("/")).toBe(true);
     }
-    expect(SECONDARY_NAV.map((i) => i.href)).toEqual(["/help", "/judge", "/accessibility"]);
+    expect(SECONDARY_NAV.map((i) => i.href)).toEqual(["/help"]);
   });
 
   it("is frozen (no accidental runtime edits)", () => {

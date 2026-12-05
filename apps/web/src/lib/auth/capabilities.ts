@@ -144,6 +144,9 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       // admin, the one who turned it on included, to a page that cannot
       // mint a secret.
       "super-settings#setSecondFactorPolicy",
+      // Trial-run request: the wrong-password lock, on by default. Off
+      // keeps the per-address flood guard; SECURITY-audited both ways.
+      "super-settings#setLoginLockout",
       "super-flags#setFeatureFlag",
       "super-branding#saveBrandTheme",
       // Phase 8b. The inactivity thresholds are settings, not constants —
@@ -156,6 +159,8 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       // on it. Audited at SECURITY for the same reason: it is the switch
       // that lets a job move an account with nobody in the room.
       "super-inactivity#setEnforceEnabled",
+      // Trial-run request: every live policy's enforcement as one switch.
+      "super-inactivity#setInactivityRulesEnabled",
       // Phase 12b. The AI helper's kill switch and its model choice. Audited
       // at SECURITY, because turning it on starts sending students' draft
       // code to a third party.
@@ -175,6 +180,8 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       "app/super/flags/page.tsx",
       "app/super/settings/branding/page.tsx",
       "app/super/settings/inactivity/page.tsx",
+      // The short address, redirecting to the page above.
+      "app/super/inactivity/page.tsx",
       "app/super/settings/ai/page.tsx",
       "app/super/settings/tabs/page.tsx",
     ],
@@ -593,6 +600,21 @@ export const STAFF_CAPABILITIES = deepFreeze([
        * carries no hall, no SEB key and no moderation.
        */
       "admin-assessments#duplicateAssessment",
+      /**
+       * Trial-run fixes (December 2026). The proctor code a hall is
+       * given; a paper's terms, editable until it is closed (the proctor
+       * mode and placement flag only until it opens); and its questions,
+       * editable until it opens -- a multiple-choice question in place,
+       * a coding question's marks, and random sets ("n of these K").
+       * Same authority as authoring the paper, every one audited at
+       * SENSITIVE.
+       */
+      "admin-assessments#setAssessmentProctorCode",
+      "admin-assessments#updateAssessmentTerms",
+      "admin-assessments#updateAssessmentMcq",
+      "admin-assessments#setQuestionPoints",
+      "admin-assessments#makeRandomSet",
+      "admin-assessments#splitRandomSet",
     ],
     pages: [
       "app/admin/assessments/page.tsx",
@@ -615,7 +637,9 @@ export const STAFF_CAPABILITIES = deepFreeze([
        * to the reader's own students. Only once the sitting is over, and
        * every open writes an AuditLog row at SENSITIVE naming the
        * candidate — it is the most revealing staff read in the product,
-       * and the only admin code allowed near a submission's source.
+       * and the only admin code allowed near a submission's source. Since
+       * the trial run it also shows a live sitting's code as it is
+       * written, under the same audit row.
        */
       "app/admin/assessments/[id]/results/[attemptId]/script/page.tsx",
     ],

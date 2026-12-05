@@ -509,11 +509,7 @@ export default async function JudgePage() {
   return (
     <div className="mx-auto max-w-4xl">
       <h1 className="font-display text-2xl font-bold tracking-tight">Judge specifications</h1>
-      <p className="mt-1 text-sm text-text-secondary">
-        Exactly how your code is compiled, run and judged: compiler and interpreter versions and flags, the time limit
-        of every language, how time and memory are measured, output limits and how a verdict is chosen. Every value here
-        is read from the judge&apos;s own configuration.
-      </p>
+      <p className="mt-1 text-sm text-text-secondary">How your code is compiled, run and judged.</p>
 
       <nav aria-label="On this page" className="mt-5 rounded-2xl border border-border bg-surface p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">On this page</p>

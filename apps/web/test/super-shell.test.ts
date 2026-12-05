@@ -61,6 +61,10 @@ describe("super navigation", () => {
       "/super/roles",
       "/super/settings/branding",
       "/super/settings/policy",
+      // Trial-run request: Phase 8a/8b's pages had no nav entry, so the
+      // inactivity rules could only be reached by somebody who knew the URL.
+      "/super/settings/inactivity",
+      "/super/calendar",
       "/super/settings/judge",
       // Phase 12b: the AI helper's kill switch and its model choice. It is a
       // nav entry because the one person who may turn it off must be able to
@@ -110,7 +114,9 @@ describe("every /super layout and page guards itself", () => {
     // without this a new /super page that forgot its guard would be caught
     // and a new /super page that was never discovered would not.
     // /super/settings/tabs (which sections students see) makes 18 pages.
-    expect(pages.length).toBe(19);
+    // /super/inactivity, a short address that redirects to the inactivity
+    // rules, makes 19 (plus the layout).
+    expect(pages.length).toBe(20);
   });
 
   it.each(pages.map((p) => [path.relative(SUPER_DIR, p)]))("%s calls requireSuperAdminPage()", (rel) => {

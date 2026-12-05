@@ -7,6 +7,7 @@ import {
   parseAttemptLayout,
   questionVersionFor,
   scoreAttempt,
+  settleHandIn,
   type AttemptResult,
   type CodingMarkingInput,
   type PaperLanguageView,
@@ -84,6 +85,34 @@ export interface AttemptResultRow {
     readonly pastes: number;
     readonly longestGapSeconds: number;
   };
+  /**
+   * While the paper is being sat (trial-run fix): what each "Submit code"
+   * check came back with, per question, so staff can see how a candidate
+   * is doing without waiting for the hand-in. Null for a finished sitting,
+   * whose mark is `result`. Verdicts only -- the code is on the script
+   * page, behind its audit row.
+   */
+  readonly live: LiveSitting | null;
+}
+
+/** One question of a sitting still in progress, as its checks left it. */
+export interface LiveQuestion {
+  /** The paper's own numbering, the one the statistics below use. */
+  readonly position: number;
+  /** The newest check's outcome, or "none" when it was never checked. */
+  readonly state: "accepted" | "partial" | "wrong" | "judging" | "failed" | "none";
+  readonly verdict: string | null;
+  readonly passedCases: number;
+  readonly totalCases: number;
+  /** How many times it was checked. */
+  readonly checks: number;
+}
+
+export interface LiveSitting {
+  readonly questions: readonly LiveQuestion[];
+  readonly lastCheckAt: Date | null;
+  /** When the server last stored this candidate's code. */
+  readonly lastSavedAt: Date | null;
 }
 
 export interface QuestionStat {
@@ -139,6 +168,88 @@ export interface AssessmentResults {
  */
 const FINISHED: readonly string[] = ["SUBMITTED", "AUTO_SUBMITTED", "TERMINATED", "EXPIRED"];
 
+/** A sitting still being sat, whose checks are worth showing live. */
+const LIVE: readonly string[] = ["IN_PROGRESS", "DISCONNECTED"];
+
+/**
+ * The live column: each in-progress sitting's checks, newest per question.
+ *
+ * Scoped again on the student, like every read here. Verdicts and counts
+ * only; nothing of the code leaves this query.
+ */
+async function liveSittings(
+  scope: StudentScope,
+  attempts: ReadonlyArray<{ readonly id: string; readonly layout: unknown }>,
+  paper: Paper,
+): Promise<Map<string, LiveSitting>> {
+  const out = new Map<string, LiveSitting>();
+  if (attempts.length === 0) return out;
+  const ids = attempts.map((a) => a.id);
+  const [checks, saves] = await Promise.all([
+    db.submission.findMany({
+      where: { checkAttemptId: { in: ids }, user: scopedStudentWhere(scope) },
+      orderBy: { createdAt: "desc" },
+      select: {
+        checkAttemptId: true,
+        problemVersionId: true,
+        status: true,
+        verdict: true,
+        passedCases: true,
+        totalCases: true,
+        createdAt: true,
+      },
+    }),
+    db.attemptAnswer.groupBy({
+      by: ["attemptId"],
+      where: { attemptId: { in: ids } },
+      _max: { updatedAt: true },
+    }),
+  ]);
+  const savedAt = new Map(saves.map((row) => [row.attemptId, row._max.updatedAt ?? null]));
+  const positionOf = new Map(paper.problems.map((p) => [p.id, p.position]));
+
+  for (const attempt of attempts) {
+    let drawn: Map<string, string> | null = null;
+    try {
+      drawn = drawnVersions(parseAttemptLayout(attempt.layout).questions);
+    } catch {
+      drawn = null;
+    }
+    const own = checks.filter((c) => c.checkAttemptId === attempt.id);
+    const questions: LiveQuestion[] = paper.problems.map((problem) => {
+      const version = questionVersionFor({
+        question: problem,
+        drawn,
+        answered: (v) => own.some((c) => c.problemVersionId === v),
+      });
+      const mine = own.filter((c) => c.problemVersionId === version);
+      const newest = mine[0];
+      return {
+        position: positionOf.get(problem.id) ?? problem.position,
+        state: newest === undefined ? "none" : liveState(newest.status, newest.verdict),
+        verdict: newest?.verdict ?? null,
+        passedCases: newest?.passedCases ?? 0,
+        totalCases: newest?.totalCases ?? 0,
+        checks: mine.length,
+      };
+    });
+    out.set(attempt.id, {
+      questions,
+      lastCheckAt: own[0]?.createdAt ?? null,
+      lastSavedAt: savedAt.get(attempt.id) ?? null,
+    });
+  }
+  return out;
+}
+
+function liveState(status: string, verdict: string | null): LiveQuestion["state"] {
+  if (status !== "DONE" && status !== "INTERNAL_ERROR") return "judging";
+  if (verdict === "AC") return "accepted";
+  if (verdict === "PARTIAL") return "partial";
+  if (verdict === null || verdict === "IE") return "failed";
+  return "wrong";
+}
+
 export async function getAssessmentResults(
   scope: StudentScope,
   assessmentId: string,
@@ -160,6 +271,7 @@ export async function getAssessmentResults(
             // Question pools: a candidate's answer to this question may be
             // against any of these, whichever they drew.
             alternatives: { select: { problemVersionId: true } },
+            bankGroup: true,
           },
         },
         mcqs: {
@@ -237,8 +349,45 @@ export async function getAssessmentResults(
             status: true,
             // Phase 13a: which language this answer was written in.
             language: true,
+            sourceSha256: true,
           },
         });
+  /**
+   * The finished sittings' mid-sitting checks that earned marks, so a
+   * hand-in byte-identical to a program that already passed is not marked
+   * down by the deadline's judging burst (`settleHandIn`). Only AC and
+   * PARTIAL can ever move a mark, so nothing else is read.
+   */
+  const finishedIds = attempts.filter((a) => FINISHED.includes(a.status)).map((a) => a.id);
+  const passedChecks =
+    finishedIds.length === 0
+      ? []
+      : await db.submission.findMany({
+          where: {
+            checkAttemptId: { in: finishedIds },
+            user: scopedStudentWhere(scope),
+            status: "DONE",
+            verdict: { in: ["AC", "PARTIAL"] },
+          },
+          select: {
+            checkAttemptId: true,
+            problemVersionId: true,
+            verdict: true,
+            score: true,
+            maxScore: true,
+            status: true,
+            language: true,
+            sourceSha256: true,
+          },
+        });
+  const checksByAttempt = new Map<string, SubmissionRow[]>();
+  for (const check of passedChecks) {
+    if (check.checkAttemptId === null) continue;
+    const row: SubmissionRow = { ...check, assessmentAttemptId: null };
+    const list = checksByAttempt.get(check.checkAttemptId);
+    if (list) list.push(row);
+    else checksByAttempt.set(check.checkAttemptId, [row]);
+  }
   const byAttempt = new Map<string, SubmissionRow[]>();
   for (const submission of submissions) {
     const key = submission.assessmentAttemptId;
@@ -250,6 +399,11 @@ export async function getAssessmentResults(
 
   const mcqById = new Map(paper.mcqs.map((m) => [m.id, m]));
   const rows: AttemptResultRow[] = [];
+  const live = await liveSittings(
+    scope,
+    attempts.filter((a) => LIVE.includes(a.status)),
+    paper,
+  );
 
   for (const attempt of attempts) {
     const finished = FINISHED.includes(attempt.status);
@@ -259,6 +413,7 @@ export async function getAssessmentResults(
           byAttempt.get(attempt.id) ?? [],
           paper,
           mcqById,
+          checksByAttempt.get(attempt.id) ?? [],
         )
       : null;
     rows.push({
@@ -290,6 +445,7 @@ export async function getAssessmentResults(
         pastes: attempt.pasteEventCount,
         longestGapSeconds: attempt.maxHeartbeatGapSeconds,
       },
+      live: live.get(attempt.id) ?? null,
     });
   }
 
@@ -322,6 +478,7 @@ interface Paper {
     readonly problemVersionId: string;
     readonly problemVersion: { readonly title: string; readonly problem: { readonly displayCode: string } };
     readonly alternatives: ReadonlyArray<{ readonly problemVersionId: string }>;
+    readonly bankGroup: string | null;
     readonly moderation: QuestionModeration;
     readonly moderationReason: string | null;
   }>;
@@ -344,6 +501,7 @@ interface SubmissionRow {
   readonly status: string;
   /** The toolchain it was judged with (Phase 13a). */
   readonly language: string;
+  readonly sourceSha256: string;
 }
 
 interface AttemptAnswers {
@@ -366,6 +524,8 @@ function resultOf(
   submissions: readonly SubmissionRow[],
   paper: Paper,
   mcqById: Map<string, { correctIndex: number; points: number; moderation: QuestionModeration }>,
+  /** This sitting's mid-sitting checks that earned marks. */
+  checks: readonly SubmissionRow[] = [],
 ): { readonly result: AttemptResult; readonly layoutUnreadable: boolean } {
   let laid: ReadonlyArray<{ mcqId: string; optionOrder: readonly number[] }> = [];
   // Question pools: which problem each coding question asked THIS candidate.
@@ -415,6 +575,8 @@ function resultOf(
   for (const submission of submissions) {
     if (!latest.has(submission.problemVersionId)) latest.set(submission.problemVersionId, submission);
   }
+  // An identical program that already passed in this sitting counts.
+  for (const [version, handIn] of latest) latest.set(version, settleHandIn(handIn, checks).row);
 
   const coding: CodingMarkingInput[] = paper.problems.map((problem) => {
     const submission = latest.get(
@@ -473,13 +635,23 @@ function summarise(rows: readonly AttemptResultRow[], paper: Paper, rejudgeable:
         moderation: problem.moderation,
         moderationReason: problem.moderationReason,
         position: problem.position,
-        label:
-          `${problem.problemVersion.problem.displayCode} · ${problem.problemVersion.title}` +
-          // A pool is marked as one question; say so, or the label names
-          // a problem most of the cohort never saw.
-          (problem.alternatives.length > 0
-            ? ` (or ${problem.alternatives.length} other${problem.alternatives.length === 1 ? "" : "s"}, drawn per candidate)`
-            : ""),
+        label: (() => {
+          // A random set: any of its problems may be at this number, so
+          // the label names the set rather than one problem of it.
+          if (problem.bankGroup !== null) {
+            const set = paper.problems.filter((other) => other.bankGroup === problem.bankGroup);
+            const problems = set.reduce((sum, other) => sum + 1 + other.alternatives.length, 0);
+            return `Random set: ${set.length} of ${problems} problems, drawn per candidate`;
+          }
+          return (
+            `${problem.problemVersion.problem.displayCode} · ${problem.problemVersion.title}` +
+            // A pool is marked as one question; say so, or the label names
+            // a problem most of the cohort never saw.
+            (problem.alternatives.length > 0
+              ? ` (or ${problem.alternatives.length} other${problem.alternatives.length === 1 ? "" : "s"}, drawn per candidate)`
+              : "")
+          );
+        })(),
         maxPoints: problem.points,
         fullMarks: marks.filter((m) => m.outcome === "accepted").length,
         partial: marks.filter((m) => m.outcome === "partial").length,

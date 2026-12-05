@@ -59,7 +59,9 @@ import { ensureJob, type JudgeQueuePort } from "./queues";
  *                    ValidationRun's outcome becomes FAILED);
  *   (d) TTL          RunRequest rows past expiresAt are deleted;
  *   (f) retention    SubmissionTestDetail rows older than
- *                    LIMITS.detail.retentionDays are deleted, one batch of
+ *                    LIMITS.detail.retentionDays, and a sitting's code
+ *                    history (AttemptCodeRevision, AttemptAnswer) older than
+ *                    ATTEMPT_CODE_RETENTION_DAYS, are deleted, one batch of
  *                    RETENTION_DELETE_BATCH per table per tick.
  *
  * A PlatformSetting `retention` = `{ legalHold: true }` suspends (d) and (f):
@@ -90,7 +92,15 @@ export interface ReconcilerDeps {
 }
 
 /** Tables the retention purge (f) deletes from. */
-export type RetentionTable = "SubmissionTestDetail";
+export type RetentionTable = "SubmissionTestDetail" | "AttemptCodeRevision" | "AttemptAnswer";
+
+/**
+ * How long a sitting's newest code and its code history are kept (trial-run
+ * fix). They exist so nothing a candidate writes is lost while the paper is
+ * sat, marked and checked; the hand-in Submissions and the snapshot
+ * timeline are the lasting record.
+ */
+export const ATTEMPT_CODE_RETENTION_DAYS = 30;
 
 export interface TickReport {
   lock: "acquired" | "busy";
@@ -177,6 +187,20 @@ const RETENTION_RULES: ReadonlyArray<{
     column: Prisma.raw(`"createdAt"`),
     retentionDays: LIMITS.detail.retentionDays,
   },
+  {
+    name: "AttemptCodeRevision",
+    table: Prisma.raw(`"AttemptCodeRevision"`),
+    column: Prisma.raw(`"createdAt"`),
+    retentionDays: ATTEMPT_CODE_RETENTION_DAYS,
+  },
+  {
+    // By its LAST write: a row is the newest code, and is overwritten
+    // until the sitting ends.
+    name: "AttemptAnswer",
+    table: Prisma.raw(`"AttemptAnswer"`),
+    column: Prisma.raw(`"updatedAt"`),
+    retentionDays: ATTEMPT_CODE_RETENTION_DAYS,
+  },
 ];
 
 const DB_NOW = Prisma.raw(`(now() AT TIME ZONE 'UTC')`);
@@ -259,7 +283,7 @@ export function emptyReport(dryRun: boolean): TickReport {
     failed: 0,
     jobs: { kept: 0, added: 0, replaced: 0, removeRefused: 0, deferred: 0, errors: 0 },
     runsDeleted: 0,
-    retention: { hold: "none", purged: { SubmissionTestDetail: 0 } },
+    retention: { hold: "none", purged: { SubmissionTestDetail: 0, AttemptCodeRevision: 0, AttemptAnswer: 0 } },
     capped: [],
     durationMs: 0,
   };

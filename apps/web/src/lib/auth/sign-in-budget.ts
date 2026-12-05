@@ -6,6 +6,7 @@ import {
   resetRateLimit,
   type RateLimitHit,
 } from "@/lib/rate-limit";
+import { loginLockoutEnabled } from "@/lib/auth/login-lockout";
 
 /**
  * The sign-in budget, shared by every door that checks a password
@@ -24,6 +25,10 @@ import {
  * one NAT address shares only the wide per-address bucket. With no client
  * address (no trusted proxy) every request shares one source per account,
  * which is the old per-account limit.
+ *
+ * The super-admin can turn the lock off (`loginLockoutEnabled`). Then only
+ * the per-address bucket is charged -- it guards the server, not an
+ * account -- or, with no client address, the per-account one in its place.
  */
 
 export interface SignInBudget {
@@ -36,10 +41,10 @@ export interface SignInBudget {
 export async function chargeSignInBudget(account: string, ipHash: string | null): Promise<SignInBudget> {
   const accountKey = `login:acct:${account}`;
   const sourceKey = `login:src:${account}:${ipHash ?? "-"}`;
-  const hits: RateLimitHit[] = [
-    await hitRateLimit(sourceKey, LOGIN_RATE_LIMITS.source),
-    await hitRateLimit(accountKey, LOGIN_RATE_LIMITS.account),
-  ];
+  const lockout = await loginLockoutEnabled();
+  const hits: RateLimitHit[] = [];
+  if (lockout) hits.push(await hitRateLimit(sourceKey, LOGIN_RATE_LIMITS.source));
+  if (lockout || !ipHash) hits.push(await hitRateLimit(accountKey, LOGIN_RATE_LIMITS.account));
   if (ipHash) hits.push(await hitRateLimit(`login:ip:${ipHash}`, LOGIN_RATE_LIMITS.ip));
   const refused = hits.filter((h) => !h.allowed);
   if (refused.length > 0) {

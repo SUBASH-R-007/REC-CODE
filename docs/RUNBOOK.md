@@ -2424,6 +2424,66 @@ live Prometheus, which means fetching one. This phase removed the only part
 that was repository work; what is left is one download and one command, and
 §1.4 stays open on the other three bullets regardless.
 
+### 2.31 After the December 2026 trial run
+
+What changed for staff, and what the redeploy does on its own.
+
+**Deploying it.** One migration, `20261205100000_assessment_trial_fixes`
+(`pnpm db:migrate`), then restart web and scheduler together. On its first
+ticks the scheduler's attempt sweep **marks sittings that finished without
+being judged** -- papers that auto-submitted at the deadline, expired or
+were terminated in the last 30 days -- from the newest saved code, and the
+reconciler sends them to the judge. That includes the trial run's papers,
+so their results move after the redeploy; check the results page before
+releasing anything. Each one is audited as
+`assessment.attempt.handed_in_automatically`.
+
+**Marking.** A hand-in that is byte-for-byte the program the candidate
+already ran through "Submit code" during the sitting, and that earned more
+there, keeps the better result. A deadline rush can no longer turn a passed
+program into a time-limit failure.
+
+**Watching a sitting.** The results page refreshes every 15 seconds while
+anybody is sitting, with each question's latest check as a chip. "Watch
+code" opens the candidate's current code, every check with its program and
+the saved revisions. Code history is kept 30 days
+(`ATTEMPT_CODE_RETENTION_DAYS`), then purged by the reconciler.
+
+**Editing a paper** (`/admin/assessments/<id>`):
+
+| | DRAFT | PUBLISHED | OPEN | CLOSED | ARCHIVED |
+|---|---|---|---|---|---|
+| Questions, points, multiple-choice text, random sets | yes | yes, until anybody has sat it | no | no | no |
+| Window, clock, attempts, title, instructions, audience, watching options | yes | yes | yes (new sittings only) | reopen first | no |
+| Proctor mode, placement flag | yes | yes | no | no | no |
+| Proctor code | yes | yes | yes | yes | no |
+
+A closed paper can be **reopened**; the database still freezes a closed
+paper's terms, so reopen before editing.
+
+**Proctor code.** Turned on per paper. Candidates type it on the readiness
+page, for a new sitting and for a resume on another machine; ten wrong tries
+lock that candidate out of that paper for five minutes. "Make a new code"
+withdraws a leaked one without touching anybody already sitting. The code
+is never written to the audit log.
+
+**Random sets.** Tick several coding questions under "Make a random set" and
+say how many each candidate gets: the set keeps that many of the lowest
+numbers, and every other ticked problem becomes one more those numbers draw
+from. Each candidate gets that many *different* problems, avoiding those of
+the candidate who started just before them in the same hall while there are
+enough to go round. "Split the set" turns it back into ordinary pools.
+
+**Sign-in.** The wrong-password lock waits 5 minutes now, not 15. A
+super-admin can turn it off on `/super/settings/policy`; the per-address
+guard (100 failed sign-ins from one address in 5 minutes) stays, because it
+protects the server rather than an account.
+
+**Inactivity.** `/super/settings/inactivity` (also `/super/inactivity`) is in
+the super-admin sidebar now, beside the academic calendar, and opens with one
+switch for every live policy. Off means the nightly job only reports; it does
+not lift restrictions already in place (`/admin/inactivity` does that).
+
 ---
 
 ## 3. Gate log
@@ -3438,3 +3498,4 @@ coordinator from actual runs — never in advance.
 | publish now (new problems) | 2026-12-02 | "When adding a new problem, allow publishing without validation and without approval of a second admin" | **ADDED, new problems only.** On a never-published problem's draft, the Review card offers "Publish now" beside "Submit for review", behind the same originality attestation. It publishes without a second admin and, while validation is incomplete, without validation (fallback limits). The attestation is recorded as a SUBMITTED review, the frozen revision gets `publishedWithoutReview` (badge "Published without review"), and the SENSITIVE `problem.published` audit row says `reviewSkipped`. A live problem's new revision still needs a second admin (`REVIEW_NEEDED_FOR_REVISION_BLOCKER`); content errors, retired problems and stale versions still block. Migration `20261202100000_publish_without_review` adds the column and one catalogued CHECK guard. Tests: `problem-publish-without-review.db.test.ts`, `admin-problems-actions.test.ts` | Claude |
 | sample import zip | 2026-12-02 | "In import problems, give a sample zip file to use as reference" | **ADDED.** "Download sample .zip" on Problems → Import (`GET /api/admin/problems/import/sample`, staff only, attachment). Two complete problems: `sample-word-count` (STDIN, two models, a deliberately wrong solution, hints, starters) and `sample-largest-step` (FUNCTION, tests serialised by the harness). Built in code, so it cannot drift from the format; `import-sample.test.ts` reads it back through the real importer with no warnings or issues | Claude |
 | hide problems | 2026-12-02 | "In /super/settings/tabs, add option to hide Problems tab too", then "if problems are hidden then all contests, sheets, learn, revision and bookmarks get automatically hidden" | **ADDED.** Problems is now a toggleable section (14 in all). Sections declare `requires`: Contests, Sheets, Learn, Revision and Bookmarks require Problems, so `effectiveHiddenSections()` hides them whenever Problems is hidden. The stored setting keeps only what the super-admin chose, so showing Problems again brings them back; the settings page shows them as "Hidden with Problems" and locked. For students with Problems hidden: `/problems` (catalogue, workspace, submission pages) answers 404 through a new section layout and per-page guards; Submit and Run, hints, the editorial, the AI helper and the discussion actions refuse (403); search returns nothing; the dashboard drops Continue, Daily problem and Recent submissions. Assessments are untouched (own pages and judge routes). Staff are unaffected. Tests: `student-tabs.test.ts` (web and shared) | Claude |
+| trim public copy | 2026-12-04 | "Unnecessary text like Judge specifications, accessibility; the readiness capture list; /exam-browser should only have the download" | **DONE.** The sidebar footer keeps only "How judging works" (`/judge` stays linked from the help page and the workspace's time-limit note, `/accessibility` from the account menu). `/accessibility` is two short sections (shortcuts, report a barrier); `/judge` has a one-line introduction, its data unchanged. `/exam-browser` is the download list and checksums only. The readiness consent list is folded under "What is recorded during this sitting" (a `<details>`): still on the page before anything is agreed to, and the words, `PROCTORING_CONSENT_VERSION` and the consent record are unchanged; the checkbox, the right to decline and the contact stay in view. Test: `readiness-consent-render.test.ts` | Claude |

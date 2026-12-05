@@ -213,6 +213,12 @@ export interface AssessmentDetail extends Omit<AssessmentRow, "sitting"> {
   audienceBatchYear: number | null;
   audienceDepartmentCode: string | null;
   audienceSection: string | null;
+  /**
+   * The proctor code candidates type on the readiness page, or null when
+   * the paper has none. Shown to staff on this page only: it is read out
+   * in the room, and the candidate's own pages carry a boolean at most.
+   */
+  proctorCode: string | null;
   problems: Array<{
     id: string;
     position: number;
@@ -226,6 +232,8 @@ export interface AssessmentDetail extends Omit<AssessmentRow, "sitting"> {
      * 13c). Empty -- the usual case -- means all of them.
      */
     allowedLanguages: string[];
+    /** Random sets: questions sharing a value draw that many different problems. */
+    bankGroup: string | null;
     /**
      * Question pools: the other problems this question may be drawn from,
      * in the order they were added. Empty for an ordinary question.
@@ -244,6 +252,7 @@ export interface AssessmentDetail extends Omit<AssessmentRow, "sitting"> {
     stem: string;
     options: string[];
     correctIndex: number;
+    explanation: string | null;
   }>;
   /**
    * Which SEB scopes have keys (Phase 12z). Booleans, never the keys: this
@@ -288,6 +297,7 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
       audienceBatchYear: true,
       audienceDepartmentCode: true,
       audienceSection: true,
+      proctorCode: true,
       _count: { select: { problems: true, mcqs: true, sessions: true, attempts: true } },
       problems: {
         orderBy: { position: "asc" },
@@ -296,6 +306,7 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
           position: true,
           points: true,
           allowedLanguages: true,
+          bankGroup: true,
           problemVersion: {
             select: { revision: true, title: true, problem: { select: { slug: true, displayCode: true } } },
           },
@@ -312,7 +323,15 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
       },
       mcqs: {
         orderBy: { position: "asc" },
-        select: { id: true, position: true, points: true, stem: true, options: true, correctIndex: true },
+        select: {
+          id: true,
+          position: true,
+          points: true,
+          stem: true,
+          options: true,
+          correctIndex: true,
+          explanation: true,
+        },
       },
       sessions: {
         orderBy: { startsAt: "asc" },
@@ -381,6 +400,7 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
     audienceBatchYear: row.audienceBatchYear,
     audienceDepartmentCode: row.audienceDepartmentCode,
     audienceSection: row.audienceSection,
+    proctorCode: row.proctorCode,
     questions: paperQuestionCount({
       problems: { length: row._count.problems },
       mcqs: { length: row._count.mcqs },
@@ -396,6 +416,7 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
       title: p.problemVersion.title,
       revision: p.problemVersion.revision,
       allowedLanguages: normalisePaperLanguages(p.allowedLanguages),
+      bankGroup: p.bankGroup,
       alternatives: p.alternatives.map((a) => ({
         id: a.id,
         slug: a.problemVersion.problem.slug,
@@ -411,6 +432,7 @@ export async function getAssessmentDetail(id: string): Promise<AssessmentDetail 
       stem: m.stem,
       options: m.options,
       correctIndex: m.correctIndex,
+      explanation: m.explanation,
     })),
     sessions: row.sessions.map((s) => ({
       id: s.id,

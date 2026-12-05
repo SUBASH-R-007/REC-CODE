@@ -40,9 +40,14 @@ credential-free judge hosts (§6).
 * **No user enumeration by timing.** A sign-in for an unknown account is
   verified against a real Argon2id hash of a random string, so both paths
   cost the same.
-* **Sign-in rate limits:** per 15 minutes, 5 failed attempts per account
+* **Sign-in rate limits:** per 5 minutes (15 until the December 2026
+  trial run), 5 failed attempts per account
   from one hashed client address, 30 per account from all addresses and 100
-  per hashed address (`apps/web/src/lib/auth/sign-in-budget.ts`). Keying the
+  per hashed address (`apps/web/src/lib/auth/sign-in-budget.ts`). The
+  super-admin can turn the per-account lock off on `/super/settings/policy`
+  (`security.loginLockout.enabled`, SECURITY-audited); the 100-per-address
+  bucket stays on either way, because it guards the server's Argon2id
+  budget rather than an account. Keying the
   strict limit on account and address means a guesser fills their own
   bucket, not their victim's, and a hall behind one NAT address is not
   locked out by its own typos. Wrong second-factor codes are capped
@@ -106,7 +111,7 @@ theirs was known had to ask for a reset link to replace it.
   that only needed a live session would turn any unlocked laptop in a lab
   into a permanent account takeover.
 * That makes the form a guessing oracle, so it is **rate-limited** with
-  the sign-in budget (5 per account per address per 15 minutes) and a wrong current password is audited as
+  the sign-in budget (5 per account per address per 5 minutes) and a wrong current password is audited as
   `auth.password_change_failed` (`SECURITY`).
 * **Every session ends, including the one making the change**, and the
   person signs in again. Keeping the current session alive would be
@@ -501,7 +506,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | Capability | Tier | STUDENT | TA_MENTOR | ADMIN | PLACEMENT_OFFICER | SUPER_ADMIN | Bound to |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | --- |
 | `roles.manage` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
-| `settings.write` | super-admin | - | - | - | - | yes | 16 actions, 6 pages |
+| `settings.write` | super-admin | - | - | - | - | yes | 18 actions, 7 pages |
 | `accounts.status` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
 | `problems.lifecycle` | super-admin | - | - | - | - | yes | 5 actions |
 | `ratings.manage` | super-admin | - | - | - | - | yes | 1 action |
@@ -524,7 +529,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `roster.import` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
 | `plans.manage` | staff | - | - | yes | - | yes | 11 actions, 6 pages |
 | `contests.manage` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
-| `assessments.manage` | staff | - | - | yes | - | yes | 14 actions, 1 route, 6 pages |
+| `assessments.manage` | staff | - | - | yes | - | yes | 20 actions, 1 route, 6 pages |
 | `announcements.manage` | staff | - | - | yes | - | yes | 3 actions, 3 pages |
 | `accommodations.request` | staff | - | - | yes | - | yes | 2 actions, 3 pages |
 | `aptitude.authoring` | staff | - | - | yes | - | yes | 6 actions, 2 routes, 5 pages |

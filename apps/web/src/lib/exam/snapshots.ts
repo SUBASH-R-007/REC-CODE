@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   MAX_SNAPSHOTS_PER_ATTEMPT,
   SNAPSHOT_MAX_BYTES,
@@ -36,8 +36,28 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 export type SnapshotTrigger = "TICK" | "RUN" | "SUBMIT" | "PASTE";
 
+/** What wrote a code revision (`CodeRevisionTrigger` in the schema). */
+export type RevisionTrigger = "SAVE" | "RUN" | "CHECK" | "HAND_IN";
+
+/** A sitting keeps at most this many whole revisions of its code. */
+export const MAX_CODE_REVISIONS_PER_ATTEMPT = 2_000;
+
+const REVISION_OF: Readonly<Record<SnapshotTrigger, RevisionTrigger>> = {
+  TICK: "SAVE",
+  PASTE: "SAVE",
+  RUN: "RUN",
+  SUBMIT: "HAND_IN",
+};
+
 export interface SnapshotWriteResult {
   readonly stored: boolean;
+  /**
+   * The candidate's newest code for the question is on the server
+   * (`AttemptAnswer`), whether or not a snapshot was stored. This, not
+   * `stored`, is what "Saved" means to the candidate: the snapshot is the
+   * evidence timeline and stops at its cap, the answer never does.
+   */
+  readonly saved: boolean;
   /** Why it was not stored, for the client's save-state pill. */
   readonly reason?: "unchanged" | "too_large" | "capped";
   /** True when this one was stored whole rather than as a delta. */
@@ -69,18 +89,33 @@ export async function writeSnapshot(
     readonly source: string;
     readonly trigger: SnapshotTrigger;
     readonly atMs: number;
+    /** Overrides the revision trigger the snapshot trigger implies ("Submit code" snapshots as RUN). */
+    readonly revision?: RevisionTrigger;
   },
 ): Promise<SnapshotWriteResult> {
   const { attempt, now } = guard;
   const contentHash = sha256(input.source);
 
   if (Buffer.byteLength(input.source, "utf8") > SNAPSHOT_MAX_BYTES) {
-    return { stored: false, reason: "too_large", whole: false, contentHash, count: 0 };
+    return { stored: false, saved: false, reason: "too_large", whole: false, contentHash, count: 0 };
   }
+
+  /**
+   * The newest code first, before the snapshot cap is even looked at
+   * (trial-run fix). The cap bounds the evidence timeline; it must never
+   * bound whether the candidate's work is on the server.
+   */
+  const saved = await recordAnswer(guard, {
+    questionId: input.questionId,
+    language: input.language,
+    source: input.source,
+    trigger: input.revision ?? REVISION_OF[input.trigger],
+    atMs: input.atMs,
+  });
 
   const count = await db.attemptSnapshot.count({ where: { attemptId: attempt.id } });
   if (count >= MAX_SNAPSHOTS_PER_ATTEMPT) {
-    return { stored: false, reason: "capped", whole: false, contentHash, count };
+    return { stored: false, saved, reason: "capped", whole: false, contentHash, count };
   }
 
   // The previous snapshot of THIS question, which is what a delta is against.
@@ -101,7 +136,7 @@ export async function writeSnapshot(
    * would have come back in C++ with Python in the editor.
    */
   if (previous?.contentHash === contentHash && previous.language === input.language) {
-    return { stored: false, reason: "unchanged", whole: false, contentHash, count };
+    return { stored: false, saved, reason: "unchanged", whole: false, contentHash, count };
   }
 
   // A delta needs the text it is against, so the question's timeline is
@@ -146,7 +181,100 @@ export async function writeSnapshot(
     select: { id: true },
   });
 
-  return { stored: true, whole: !isDiff, contentHash, count: count + 1 };
+  return { stored: true, saved, whole: !isDiff, contentHash, count: count + 1 };
+}
+
+/**
+ * Keep the candidate's newest code for one question, and its history
+ * (trial-run fix, December 2026).
+ *
+ * Two rows, two jobs:
+ *
+ *   - `AttemptAnswer` is overwritten -- one row per question, never
+ *     capped -- and is what a resumed sitting comes back to and what an
+ *     auto-finished sitting is judged on. "Newest" is by the sitting's own
+ *     clock (`atMs`), in the statement itself, so a slow request that
+ *     lands after a faster, later one cannot overwrite it with older code.
+ *   - `AttemptCodeRevision` is appended: every save that changed the code,
+ *     and every run, check and hand-in, whole, so staff can read a
+ *     sitting's code as it is written. Capped per sitting, purged by the
+ *     scheduler 30 days after the sitting ends.
+ *
+ * Returns whether the newest code is now on the server. Never throws: a
+ * failure here is logged and reported, and must not cost the candidate the
+ * request it rode in on -- the write-ahead store in their browser still
+ * holds the work, and the snapshot beside it is attempted regardless.
+ */
+export async function recordAnswer(
+  guard: AttemptGuardOk,
+  input: {
+    readonly questionId: string;
+    readonly language: string;
+    readonly source: string;
+    readonly trigger: RevisionTrigger;
+    readonly atMs: number;
+    readonly submissionId?: string;
+  },
+): Promise<boolean> {
+  const { attempt, now } = guard;
+  if (Buffer.byteLength(input.source, "utf8") > SNAPSHOT_MAX_BYTES) return false;
+  const sourceSha256 = sha256(input.source);
+  const atMs = clampAtMs(input.atMs, elapsedMs(attempt.startedAt, now));
+
+  let saved = false;
+  try {
+    await db.$executeRaw`
+      INSERT INTO "AttemptAnswer"
+             ("id", "attemptId", "questionId", "language", "source", "sourceSha256", "atMs", "trigger", "createdAt", "updatedAt")
+      VALUES (${randomUUID()}, ${attempt.id}, ${input.questionId}, ${input.language}, ${input.source},
+              ${sourceSha256}, ${atMs}, ${input.trigger}::"CodeRevisionTrigger", now(), now())
+      ON CONFLICT ("attemptId", "questionId") DO UPDATE
+         SET "language" = EXCLUDED."language",
+             "source" = EXCLUDED."source",
+             "sourceSha256" = EXCLUDED."sourceSha256",
+             "atMs" = EXCLUDED."atMs",
+             "trigger" = EXCLUDED."trigger",
+             "updatedAt" = now()
+       WHERE "AttemptAnswer"."atMs" <= EXCLUDED."atMs"`;
+    // A row that was NOT updated because a later save is already there
+    // still means the server holds this question's newest code.
+    saved = true;
+  } catch (error) {
+    console.error(`[exam] attempt ${attempt.id}: could not store the newest answer`, error);
+  }
+
+  try {
+    const last = await db.attemptCodeRevision.findFirst({
+      where: { attemptId: attempt.id, questionId: input.questionId },
+      orderBy: { createdAt: "desc" },
+      select: { sourceSha256: true, language: true },
+    });
+    // A save of unchanged code adds nothing to the history. A run, a
+    // check or a hand-in is an event of its own and is always kept.
+    const unchanged = last?.sourceSha256 === sourceSha256 && last.language === input.language;
+    if (input.trigger !== "SAVE" || !unchanged) {
+      const kept = await db.attemptCodeRevision.count({ where: { attemptId: attempt.id } });
+      if (kept < MAX_CODE_REVISIONS_PER_ATTEMPT) {
+        await db.attemptCodeRevision.create({
+          data: {
+            attemptId: attempt.id,
+            questionId: input.questionId,
+            language: input.language,
+            source: input.source,
+            sourceSha256,
+            atMs,
+            trigger: input.trigger,
+            submissionId: input.submissionId ?? null,
+          },
+          select: { id: true },
+        });
+      }
+    }
+  } catch (error) {
+    console.error(`[exam] attempt ${attempt.id}: could not keep a code revision`, error);
+  }
+
+  return saved;
 }
 
 export interface SnapshotVersion {

@@ -53,6 +53,7 @@ async function handIn(candidate: Page): Promise<void> {
     if (!(await confirm.isVisible())) await candidate.getByRole("button", { name: "Submit test" }).click();
     await expect(confirm).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 60_000 });
+  await candidate.getByLabel("Type SUBMIT TEST").fill("SUBMIT TEST");
   await confirm.click();
   await expect(candidate.getByText(/Handed in\. Your answers are saved/)).toBeVisible({ timeout: 120_000 });
 }

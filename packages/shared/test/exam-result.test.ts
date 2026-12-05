@@ -4,7 +4,9 @@ import {
   markCoding,
   markCodingQuestions,
   scoreAttempt,
+  settleHandIn,
   type CodingMarkingInput,
+  type JudgedProgram,
 } from "../src/exam-result";
 
 /**
@@ -210,5 +212,58 @@ describe("the language a mark carries (Phase 13a)", () => {
       submission: { verdict: null, score: null, maxScore: null, terminal: false, language: "cpp20" },
     });
     expect(mark).toMatchObject({ outcome: "pending", language: "cpp20" });
+  });
+});
+
+describe("settleHandIn: an identical program that already passed counts", () => {
+  const program = (over: Partial<JudgedProgram> = {}): JudgedProgram => ({
+    problemVersionId: "v1",
+    language: "java21",
+    sourceSha256: "a".repeat(64),
+    status: "DONE",
+    verdict: "AC",
+    score: 100,
+    maxScore: 100,
+    ...over,
+  });
+
+  it("keeps the hand-in when it was accepted", () => {
+    const handIn = program();
+    expect(settleHandIn(handIn, [program({ verdict: "WA" })])).toEqual({ row: handIn, fromCheck: false });
+  });
+
+  it("uses an identical accepted check when the hand-in timed out", () => {
+    const handIn = program({ verdict: "TLE", score: 0 });
+    const check = program();
+    expect(settleHandIn(handIn, [check])).toEqual({ row: check, fromCheck: true });
+  });
+
+  it("uses an identical accepted check while the hand-in is still queued or broke", () => {
+    const check = program();
+    expect(settleHandIn(program({ status: "QUEUED", verdict: null }), [check]).fromCheck).toBe(true);
+    expect(settleHandIn(program({ status: "INTERNAL_ERROR", verdict: "IE" }), [check]).fromCheck).toBe(true);
+  });
+
+  it("never uses a check of different code, another language or another question", () => {
+    const handIn = program({ verdict: "WA", score: 0 });
+    for (const check of [
+      program({ sourceSha256: "b".repeat(64) }),
+      program({ language: "python3" }),
+      program({ problemVersionId: "v2" }),
+    ]) {
+      expect(settleHandIn(handIn, [check]).fromCheck).toBe(false);
+    }
+  });
+
+  it("never replaces a hand-in with a check that earned nothing or less", () => {
+    expect(settleHandIn(program({ status: "QUEUED", verdict: null }), [program({ verdict: "WA" })]).fromCheck).toBe(false);
+    const partialHandIn = program({ verdict: "PARTIAL", score: 60, maxScore: 100 });
+    expect(settleHandIn(partialHandIn, [program({ verdict: "PARTIAL", score: 40, maxScore: 100 })]).fromCheck).toBe(false);
+    expect(settleHandIn(partialHandIn, [program({ verdict: "PARTIAL", score: 80, maxScore: 100 })]).fromCheck).toBe(true);
+  });
+
+  it("ignores a check that is not finished", () => {
+    const handIn = program({ verdict: "TLE", score: 0 });
+    expect(settleHandIn(handIn, [program({ status: "JUDGING" })]).fromCheck).toBe(false);
   });
 });

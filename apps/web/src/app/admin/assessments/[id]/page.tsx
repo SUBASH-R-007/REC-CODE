@@ -19,6 +19,15 @@ import { SebKeysForm } from "@/components/admin/assessments/seb-keys-form";
 import { hallsWithoutBrowserExamKey } from "@/lib/exam/seb-posture";
 import { AssessmentLanguagesForm } from "@/components/admin/assessments/languages-form";
 import { QuestionLanguagesForm } from "@/components/admin/assessments/question-languages-form";
+import {
+  EditMcqForm,
+  EditTermsForm,
+  MakeRandomSetForm,
+  ProctorCodePanel,
+  QuestionPointsForm,
+  SplitRandomSetButton,
+} from "@/components/admin/assessments/paper-edit-forms";
+import { istLocalInput } from "@/components/admin/admin-ui";
 
 export const metadata: Metadata = { title: "Assessment" };
 
@@ -34,8 +43,13 @@ const MODE_LABEL: Record<string, string> = {
 
 /**
  * One assessment: its terms, its questions, its halls, and the one button
- * that moves it along (Phase 12a). While it is a DRAFT everything here is
- * editable; after that the database refuses, and so does this page.
+ * that moves it along (Phase 12a).
+ *
+ * What stays editable (trial-run fixes): the terms until the paper is
+ * closed (proctor mode and placement fixed while it is open); the
+ * questions until it is opened for candidates and nobody has sat it; the
+ * proctor code until it is archived. Every action re-checks this itself,
+ * and the database keeps the closed paper's terms besides.
  */
 export default async function AdminAssessmentPage({ params }: { params: Promise<{ id: string }> }) {
   /**
@@ -54,7 +68,21 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
   const hallsOpenToForgery =
     assessment.proctorMode === "KIOSK_SEB" ? hallsWithoutBrowserExamKey(assessment.sessions, assessment.sebCollegeKeys) : [];
 
-  const draft = assessment.status === "DRAFT";
+  /** Questions are fixed once anybody can sit the paper. */
+  const questionsEditable =
+    (assessment.status === "DRAFT" || assessment.status === "PUBLISHED") && assessment.attempts === 0;
+  const termsEditable = assessment.status !== "CLOSED" && assessment.status !== "ARCHIVED";
+  /** Random sets: how many problems each set holds, for the badge. */
+  const setSize = new Map<string, { questions: number; problems: number; first: string }>();
+  for (const p of assessment.problems) {
+    if (p.bankGroup === null) continue;
+    const now = setSize.get(p.bankGroup) ?? { questions: 0, problems: 0, first: p.id };
+    setSize.set(p.bankGroup, {
+      questions: now.questions + 1,
+      problems: now.problems + 1 + p.alternatives.length,
+      first: now.first,
+    });
+  }
   /**
    * What the paper accepts, which is the most a question can be narrowed
    * to: the ticked list, or every installed language when nothing is
@@ -160,8 +188,60 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
             </dd>
           </div>
         </dl>
+        {termsEditable ? (
+          <details className="mt-5 border-t border-border pt-5">
+            <summary className="cursor-pointer text-sm font-medium text-primary">Edit the terms</summary>
+            <div className="mt-4">
+              <EditTermsForm
+                assessmentId={assessment.id}
+                status={assessment.status}
+                terms={{
+                  title: assessment.title,
+                  instructions: assessment.instructions,
+                  proctorMode: assessment.proctorMode,
+                  affectsPlacementEligibility: assessment.affectsPlacementEligibility,
+                  opensAtLocal: istLocalInput(assessment.opensAt),
+                  closesAtLocal: istLocalInput(assessment.closesAt),
+                  durationMinutes: Math.round(assessment.durationSec / 60),
+                  maxAttempts: assessment.maxAttempts,
+                  maxFocusWarnings: assessment.maxFocusWarnings,
+                  onLimit: assessment.onLimit,
+                  strictMode: assessment.strictMode,
+                  refuseOutsidePaste: assessment.refuseOutsidePaste,
+                  sitInPopup: assessment.sitInPopup,
+                  audienceBatchYear: assessment.audienceBatchYear,
+                  audienceDepartmentCode: assessment.audienceDepartmentCode,
+                  audienceSection: assessment.audienceSection,
+                }}
+              />
+            </div>
+          </details>
+        ) : (
+          <p className="mt-4 text-xs text-text-secondary">
+            {assessment.status === "CLOSED"
+              ? "Closed: these are the terms it was sat under. Reopen it to change them."
+              : "Archived: nothing here changes any more."}
+          </p>
+        )}
         <div className="mt-5 border-t border-border pt-5">
           <StatusButtons assessmentId={assessment.id} status={assessment.status} />
+        </div>
+      </Card>
+
+      {/**
+        * The proctor code (trial-run request): a code read out in the
+        * room, typed by each candidate on the readiness page before the
+        * clock starts. Optional, and changeable until the paper is
+        * archived.
+        */}
+      <Card className="mb-6 p-5">
+        <CardHeader title="Proctor code" subtitle="A code candidates must type before they can start." />
+        <div className="mt-4">
+          <ProctorCodePanel
+            assessmentId={assessment.id}
+            code={assessment.proctorCode}
+            archived={assessment.status === "ARCHIVED"}
+          />
         </div>
       </Card>
 
@@ -214,7 +294,7 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                       may ask for less of it. The column is drawn only when
                       there is more than one language to choose between. */}
                   {assessment.availableLanguages.length > 1 ? <th className={TD}>Answered in</th> : null}
-                  {draft ? <th className={TD} /> : null}
+                  {questionsEditable ? <th className={TD} /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -225,14 +305,31 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                       <Link href={`/problems/${p.slug}`} className="text-primary hover:underline">
                         {p.displayCode} {p.title}
                       </Link>
-                      {p.alternatives.length > 0 ? (
+                      {p.bankGroup !== null ? (
+                        <span className="ml-2 align-middle">
+                          <Badge tone="success">
+                            Random set: {setSize.get(p.bankGroup)?.questions} of {setSize.get(p.bankGroup)?.problems}
+                          </Badge>
+                        </span>
+                      ) : p.alternatives.length > 0 ? (
                         <span className="ml-2 align-middle">
                           <Badge tone="info">Pool of {p.alternatives.length + 1}</Badge>
                         </span>
                       ) : null}
                     </td>
                     <td className={`${TD} tabular-nums`}>r{p.revision}</td>
-                    <td className={`${TD} tabular-nums`}>{p.points}</td>
+                    <td className={`${TD} tabular-nums`}>
+                      {questionsEditable ? (
+                        <QuestionPointsForm
+                          assessmentProblemId={p.id}
+                          position={p.position}
+                          points={p.points}
+                          inSet={p.bankGroup !== null}
+                        />
+                      ) : (
+                        p.points
+                      )}
+                    </td>
                     {assessment.availableLanguages.length > 1 ? (
                       <td className={TD}>
                         <QuestionLanguagesForm
@@ -243,9 +340,14 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                         />
                       </td>
                     ) : null}
-                    {draft ? (
+                    {questionsEditable ? (
                       <td className={TD}>
-                        <RemoveQuestionButton assessmentProblemId={p.id} />
+                        <div className="flex flex-wrap gap-2">
+                          <RemoveQuestionButton assessmentProblemId={p.id} />
+                          {p.bankGroup !== null && setSize.get(p.bankGroup)?.first === p.id ? (
+                            <SplitRandomSetButton assessmentProblemId={p.id} />
+                          ) : null}
+                        </div>
                       </td>
                     ) : null}
                   </tr>,
@@ -267,7 +369,7 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                       {assessment.availableLanguages.length > 1 ? (
                         <td className={`${TD} text-xs text-text-secondary`}>same</td>
                       ) : null}
-                      {draft ? (
+                      {questionsEditable ? (
                         <td className={TD}>
                           <RemoveAlternativeButton alternativeId={a.id} />
                         </td>
@@ -279,11 +381,43 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
             </table>
           </div>
         )}
-        {draft ? (
-          <div className="mt-5 border-t border-border pt-5">
-            <AddQuestionForm assessmentId={assessment.id} nextPosition={nextPosition} />
-          </div>
-        ) : null}
+        {questionsEditable ? (
+          <>
+            <div className="mt-5 border-t border-border pt-5">
+              <AddQuestionForm assessmentId={assessment.id} nextPosition={nextPosition} />
+            </div>
+            {/**
+              * Random sets (trial-run request): "give a list of questions
+              * and hand each candidate n of them at random, without
+              * repetition". Made from questions already on the paper.
+              */}
+            <details className="mt-5 border-t border-border pt-5">
+              <summary className="cursor-pointer text-sm font-medium text-primary">
+                Make a random set (each candidate gets n of these questions)
+              </summary>
+              <div className="mt-4">
+                <MakeRandomSetForm
+                  assessmentId={assessment.id}
+                  questions={assessment.problems
+                    .filter((p) => p.bankGroup === null)
+                    .map((p) => ({
+                      id: p.id,
+                      position: p.position,
+                      label: `${p.displayCode} ${p.title}`,
+                      problems: 1 + p.alternatives.length,
+                      points: p.points,
+                    }))}
+                />
+              </div>
+            </details>
+          </>
+        ) : (
+          <p className="mt-4 text-xs text-text-secondary">
+            {assessment.status === "DRAFT" || assessment.status === "PUBLISHED"
+              ? "Somebody has already sat this paper, so its questions are fixed."
+              : "Questions are fixed once the paper is open for candidates."}
+          </p>
+        )}
       </Card>
 
       <Card className="mb-6 p-5">
@@ -304,7 +438,7 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                   <th className={TD}>Question</th>
                   <th className={TD}>Answer</th>
                   <th className={TD}>Marks</th>
-                  {draft ? <th className={TD} /> : null}
+                  {questionsEditable ? <th className={TD} /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -314,13 +448,21 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                     <td className={TD}>
                       <span className="block max-w-prose">{m.stem}</span>
                       <span className="mt-1 block text-xs text-text-secondary">{m.options.length} options</span>
+                      {questionsEditable ? (
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-xs font-medium text-primary">Edit</summary>
+                          <div className="mt-3">
+                            <EditMcqForm mcq={m} />
+                          </div>
+                        </details>
+                      ) : null}
                     </td>
                     {/* The author needs to see which one they marked right;
                         this page is staff-only and the candidate's view has
                         no field for it at all. */}
                     <td className={TD}>{m.options[m.correctIndex] ?? "—"}</td>
                     <td className={`${TD} tabular-nums`}>{m.points}</td>
-                    {draft ? (
+                    {questionsEditable ? (
                       <td className={TD}>
                         <RemoveMcqButton assessmentMcqId={m.id} />
                       </td>
@@ -331,7 +473,7 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
             </table>
           </div>
         )}
-        {draft ? (
+        {questionsEditable ? (
           <div className="mt-5 border-t border-border pt-5">
             <AddMcqForm assessmentId={assessment.id} nextPosition={nextPosition} />
           </div>

@@ -19,6 +19,7 @@
     "import-aptitude": "tsx --conditions=react-server scripts/import-aptitude.ts"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.8.0",
     "@codemirror/lang-cpp": "^6.0.2",
     "@codemirror/lang-go": "^6.0.1",

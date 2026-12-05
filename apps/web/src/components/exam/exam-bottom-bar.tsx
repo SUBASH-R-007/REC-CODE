@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { EXAM_BOTTOM_BAR_ACTIONS, ATTEMPT_REVOKE_MESSAGES, type AttemptRevokeReason } from "@recx/shared";
+import { useEffect, useId, useRef, useState } from "react";
+import { EXAM_BOTTOM_BAR_ACTIONS, SUBMIT_TEST_CONFIRMATION, isSubmitTestConfirmation } from "@recx/shared";
 
 /**
  * The 56px bottom bar (Phase 6c).
@@ -15,9 +15,17 @@ import { EXAM_BOTTOM_BAR_ACTIONS, ATTEMPT_REVOKE_MESSAGES, type AttemptRevokeRea
  * asserted by a unit test there, so a later tidy-up cannot reorder these for
  * visual balance without the test saying so.
  *
- * "Submit test" is separate and to the right, behind a confirmation, because
- * it is the one irreversible button on the screen and it sits next to three
- * buttons a candidate presses dozens of times.
+ * "Run samples" and "Submit code" are not here any more: they act on the
+ * code in the editor, so they sit on the editor's own toolbar
+ * (`ExamQuestion`), next to the code they run, instead of at the bottom of
+ * the screen between the navigation and the hand-in.
+ *
+ * "Submit test" is separate and to the right, behind a typed confirmation,
+ * because it is the one irreversible button on the screen and it sits next
+ * to buttons a candidate presses dozens of times.
+ *
+ * When the sitting is over the whole exam screen is replaced by
+ * `ExamFinished`, so this bar only ever renders a live sitting.
  */
 export function ExamBottomBar({
   canGoPrevious,
@@ -25,16 +33,11 @@ export function ExamBottomBar({
   onMarkAndNext,
   onClear,
   onSaveAndNext,
-  onRun,
-  running,
-  onCheck,
-  checking,
   onSubmit,
+  submitting = false,
+  submitError = null,
   answered,
   total,
-  status,
-  revoked,
-  handedIn = false,
 }: {
   readonly canGoPrevious: boolean;
   readonly onPrevious: () => void;
@@ -42,26 +45,15 @@ export function ExamBottomBar({
   /** An editor's action. Absent on a multiple-choice question (Phase 12r). */
   readonly onClear?: () => void;
   readonly onSaveAndNext: () => void;
-  /** Run the samples (Phase 12q.5). Absent on a question with none. */
-  readonly onRun?: () => void;
-  readonly running?: boolean;
-  /**
-   * "Submit code": judge this answer against every test, hidden ones
-   * included, without handing the paper in. Absent on a multiple-choice
-   * or output-only question.
-   */
-  readonly onCheck?: () => void;
-  readonly checking?: boolean;
   readonly onSubmit?: () => void;
+  /** The hand-in is on its way to the server. */
+  readonly submitting?: boolean;
+  /** Why the last hand-in was refused, in the server's words. */
+  readonly submitError?: string | null;
   readonly answered: number;
   readonly total: number;
-  readonly status: string;
-  readonly revoked: string | null;
-  /** True when THIS page handed the paper in, rather than being refused. */
-  readonly handedIn?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const over = revoked !== null;
 
   const handlers: Readonly<Record<string, () => void>> = {
     previous: onPrevious,
@@ -70,132 +62,151 @@ export function ExamBottomBar({
     saveAndNext: onSaveAndNext,
   };
 
-  if (over) {
-    /**
-     * What a candidate reads the moment their paper is in (Phase 12t).
-     *
-     * `ATTEMPT_REVOKE_MESSAGES.submitted` is "This attempt has already been
-     * submitted." — which is the right sentence for a REQUEST arriving
-     * against a finished sitting, and the wrong one for the person who just
-     * pressed Submit: "already" reads as though something had gone wrong,
-     * at the one moment a candidate most needs to be told plainly that they
-     * are done. Same reason the pill and the console say what they say.
-     */
-    const message = handedIn
-      ? "Handed in. Your answers are saved — you can close this window."
-      : ATTEMPT_REVOKE_MESSAGES[revoked as AttemptRevokeReason] ?? "This sitting has ended.";
-    return (
-      <footer className="flex min-h-14 shrink-0 items-center gap-3 border-t border-border bg-elevated px-4 py-3">
-        <p role="status" aria-live="assertive" className="text-sm font-medium text-text">
-          {message}
-        </p>
-        <p className="ml-auto text-xs tabular-nums text-text-secondary">{status}</p>
-      </footer>
-    );
-  }
-
   return (
-    /**
-     * It WRAPS (Phase 12u).
-     *
-     * `h-14` with six controls in a row does not fit a 375 px phone, and
-     * nothing here scrolled or wrapped: the children overflowed and
-     * overlapped, so a candidate aiming at "Submit test" hit "Save & next"
-     * instead — Playwright reported it as *"Save & next intercepts pointer
-     * events"* while trying to hand a paper in on a phone. Nothing blocks a
-     * sitting below 768 px (the contest arena does; an assessment does not,
-     * on purpose, because a phone may be all a candidate has), so the bar
-     * has to fit one.
-     *
-     * Wrapping rather than scrolling, because every control here has to
-     * stay visible: one of them is irreversible, and a Submit that has
-     * scrolled out of sight is a worse answer than a taller bar.
-     */
-    <footer className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-border bg-elevated px-4 py-2">
-      {EXAM_BOTTOM_BAR_ACTIONS.filter((action) => action.id !== "clear" || onClear !== undefined).map((action) => (
-        <button
-          key={action.id}
-          type="button"
-          disabled={action.id === "previous" && !canGoPrevious}
-          onClick={handlers[action.id]}
-          className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {action.label}
-        </button>
-      ))}
+    <>
+      {/*
+        It WRAPS (Phase 12u). `h-14` with every control in a row does not
+        fit a 375 px phone, and a Submit that has scrolled out of sight is a
+        worse answer than a taller bar.
+      */}
+      <footer className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-border bg-elevated px-4 py-2">
+        {EXAM_BOTTOM_BAR_ACTIONS.filter((action) => action.id !== "clear" || onClear !== undefined).map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            disabled={action.id === "previous" && !canGoPrevious}
+            onClick={handlers[action.id]}
+            className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {action.label}
+          </button>
+        ))}
 
-      {/**
-        * Run the samples (Phase 12q.5). Beside the navigation rather than
-        * next to Submit: it is something a candidate does many times while
-        * working, and Submit is something they do once, at the end. Putting
-        * them together is how a mis-click ends a sitting.
-        */}
-      {onRun ? (
-        <button
-          type="button"
-          onClick={onRun}
-          disabled={running}
-          className="rounded-md border border-primary/40 bg-primary-subtle px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {running ? "Running…" : "Run samples"}
-        </button>
-      ) : null}
+        <p className="ml-auto text-xs tabular-nums text-text-secondary">
+          {answered} of {total} answered
+        </p>
 
-      {/**
-        * "Submit code", beside Run samples and nowhere near Submit test:
-        * like Run it is pressed many times while working, and it hands
-        * nothing in. Its wording says it is about THIS code and the
-        * tooltip says the rest, because "submit" next to "Submit test" is
-        * the pair a candidate must never confuse.
-        */}
-      {onCheck ? (
-        <button
-          type="button"
-          onClick={onCheck}
-          disabled={checking}
-          title="Judge against every test, hidden ones included. Does not hand in your paper."
-          className="rounded-md border border-primary/40 bg-primary-subtle px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {checking ? "Judging…" : "Submit code"}
-        </button>
-      ) : null}
-
-      <p className="ml-auto text-xs tabular-nums text-text-secondary">
-        {answered} of {total} answered
-      </p>
-
-      {confirming ? (
-        <div className="flex items-center gap-2">
-          <p className="text-xs text-text">
-            Submit with {total - answered} unanswered?
+        {submitError ? (
+          <p role="alert" className="basis-full text-right text-xs font-medium text-danger">
+            {submitError}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setConfirming(false);
-              onSubmit?.();
-            }}
-            className="rounded-md bg-danger px-3 py-1.5 text-sm font-semibold text-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Yes, submit
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirming(false)}
-            className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Keep working
-          </button>
-        </div>
-      ) : (
+        ) : null}
+
         <button
           type="button"
           onClick={() => setConfirming(true)}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          disabled={submitting}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-fg disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          Submit test
+          {submitting ? "Submitting…" : "Submit test"}
         </button>
-      )}
-    </footer>
+      </footer>
+
+      {confirming ? (
+        <SubmitTestDialog
+          unanswered={Math.max(0, total - answered)}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            onSubmit?.();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * "Type SUBMIT TEST to hand in."
+ *
+ * A modal rather than an inline row: the inline "Yes, submit" sat in the
+ * same bar as the navigation, one mis-click from ending the sitting. Typing
+ * the words is an act no mis-click performs. Escape and "Keep working"
+ * close it, and focus starts in the box so the keyboard path is short.
+ */
+function SubmitTestDialog({
+  unanswered,
+  onCancel,
+  onConfirm,
+}: {
+  readonly unanswered: number;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const headingId = useId();
+  const inputId = useId();
+  const hintId = useId();
+  const ready = isSubmitTestConfirmation(typed);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        aria-describedby={hintId}
+        className="w-full max-w-md rounded-xl border border-border bg-elevated p-6 shadow-lg"
+      >
+        <h2 id={headingId} className="text-lg font-semibold text-text">
+          Submit your test?
+        </h2>
+        <p id={hintId} className="mt-2 text-sm text-text-secondary">
+          {unanswered > 0
+            ? `${unanswered} question${unanswered === 1 ? " is" : "s are"} still unanswered. `
+            : "Every question has an answer. "}
+          Once submitted you cannot change any answer. Type <strong className="text-text">{SUBMIT_TEST_CONFIRMATION}</strong>{" "}
+          to confirm.
+        </p>
+        <form
+          className="mt-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (ready) onConfirm();
+          }}
+        >
+          <label htmlFor={inputId} className="text-xs font-medium text-text">
+            Type {SUBMIT_TEST_CONFIRMATION}
+          </label>
+          <input
+            ref={inputRef}
+            id={inputId}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          />
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Keep working
+            </button>
+            <button
+              type="submit"
+              disabled={!ready}
+              className="rounded-md bg-danger px-3 py-1.5 text-sm font-semibold text-background disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Yes, submit
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

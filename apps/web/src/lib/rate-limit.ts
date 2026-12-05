@@ -20,6 +20,11 @@ export interface RateLimitRule {
 }
 
 const FIFTEEN_MINUTES = 15 * 60_000;
+/**
+ * The sign-in window (trial-run change): a student who mistyped five times
+ * waits five minutes, not fifteen. The limits per window are unchanged.
+ */
+const FIVE_MINUTES = 5 * 60_000;
 
 /**
  * Sign-in budgets (lib/auth/sign-in-budget.ts charges them). Only failures
@@ -34,9 +39,9 @@ const FIFTEEN_MINUTES = 15 * 60_000;
  * one NAT address does not reach the per-address limit with typos.
  */
 export const LOGIN_RATE_LIMITS = {
-  source: { limit: 5, windowMs: FIFTEEN_MINUTES },
-  account: { limit: 30, windowMs: FIFTEEN_MINUTES },
-  ip: { limit: 100, windowMs: FIFTEEN_MINUTES },
+  source: { limit: 5, windowMs: FIVE_MINUTES },
+  account: { limit: 30, windowMs: FIVE_MINUTES },
+  ip: { limit: 100, windowMs: FIVE_MINUTES },
 } as const satisfies Record<string, RateLimitRule>;
 
 /**

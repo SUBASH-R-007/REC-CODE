@@ -10,6 +10,8 @@ import { secondFactorPolicy } from "@/lib/auth/second-factor";
 import { secondFactorConfigured } from "@/lib/auth/totp";
 import { ConsentContactForm } from "@/components/super/consent-contact-form";
 import { SecondFactorPolicyForm } from "@/components/super/second-factor-policy-form";
+import { LoginLockoutForm } from "@/components/super/login-lockout-form";
+import { LOGIN_LOCKOUT_SETTING_KEY } from "@/lib/auth/login-lockout";
 import { LegalHoldForm } from "@/components/super/legal-hold-form";
 import { formatIst, Notice, PageHeader } from "@/components/super/ui";
 import { XpRulesForm } from "@/components/super/xp-rules-form";
@@ -19,7 +21,7 @@ export const metadata: Metadata = { title: "Policy · Super-admin" };
 /** XP rules (editable), retention schedule (read-only) and the legal hold. */
 export default async function SuperPolicyPage() {
   await requireSuperAdminPage();
-  const [xpRow, retention, contact, secondFactorRequired, adminsWithoutFactor] = await Promise.all([
+  const [xpRow, retention, contact, secondFactorRequired, adminsWithoutFactor, lockoutRow] = await Promise.all([
     db.platformSetting.findUnique({ where: { key: XP_SETTING_KEY }, select: { value: true, updatedAt: true } }),
     readRetention(),
     consentContact(),
@@ -33,7 +35,10 @@ export default async function SuperPolicyPage() {
         OR: [{ totpCredential: null }, { totpCredential: { confirmedAt: null } }],
       },
     }),
+    // Read directly rather than through the sign-in path's few-second cache.
+    db.platformSetting.findUnique({ where: { key: LOGIN_LOCKOUT_SETTING_KEY }, select: { value: true } }),
   ]);
+  const loginLockout = lockoutRow?.value !== "false";
   const override = xpRow ? xpRulesOverrideSchema.safeParse(xpRow.value) : null;
   const { rules, version } = effectiveXpRules(override?.success ? override.data : null);
   const changedAt = retention.setting.legalHoldChangedAt ? new Date(retention.setting.legalHoldChangedAt) : null;
@@ -94,6 +99,16 @@ export default async function SuperPolicyPage() {
             </p>
           ) : null}
           <SecondFactorPolicyForm required={secondFactorRequired} configured={secondFactorConfigured()} />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Wrong-password lock"
+          subtitle="Five wrong passwords for one account from one device, then a wait of up to five minutes."
+        />
+        <CardBody className="space-y-3">
+          <LoginLockoutForm enabled={loginLockout} />
         </CardBody>
       </Card>
 

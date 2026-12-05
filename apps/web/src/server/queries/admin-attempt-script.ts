@@ -7,6 +7,7 @@ import {
   paperLanguageViews,
   parseAttemptLayout,
   questionLanguages,
+  settleHandIn,
   type CodingOutcome,
   type McqOutcome,
   type PaperLanguageView,
@@ -36,13 +37,18 @@ import { scopedStudentWhere, type StudentScope } from "@/lib/auth/scope-where";
  *
  * Three decisions in it, none of them defaults:
  *
- *   - **Only once the sitting is over.** A paper still being sat has no
- *     script here at all — not the code, not the choices. Reading a
- *     candidate's editor while the clock runs is invigilation, it belongs
- *     on `/admin/invigilate`, and a surface that would serve it to anyone
- *     with the results link is a surface that can leak an answer back into
- *     a hall. VOIDED is included: a voided sitting is precisely one a
- *     human has to be able to look at.
+ *   - **The marked script only once the sitting is over.** A paper still
+ *     being sat has no marks, so `answers` stays empty until it ends.
+ *     VOIDED is included: a voided sitting is precisely one a human has to
+ *     be able to look at.
+ *   - **The code as it is written, while it is written** (trial-run fix,
+ *     December 2026). Staff asked to see each candidate's code and every
+ *     "Submit code" verdict as they land, not after the hand-in, so that
+ *     nothing a candidate wrote depends on the hand-in arriving. `history`
+ *     carries it: the newest code per question, every check with its
+ *     verdict, and the run/save/check history -- for a live sitting and a
+ *     finished one alike. It is the same audited, scoped page; the only
+ *     staff who reach it are the ones who may see this candidate's marks.
  *   - **The candidate's numbering, not the author's.** The palette a
  *     candidate worked through is the coding questions in the order their
  *     layout shuffled them, then the multiple-choice questions in the
@@ -146,7 +152,54 @@ export interface AttemptScript {
   readonly answers: readonly ScriptAnswer[];
   readonly points: number;
   readonly maxPoints: number;
+  /** The code as it was written, question by question, live or finished. */
+  readonly history: readonly ScriptHistory[];
 }
+
+/** One "Submit code" check: judged against every test, not a mark. */
+export interface ScriptCheck {
+  readonly at: Date;
+  readonly verdict: Verdict | null;
+  readonly status: string;
+  readonly passedCases: number;
+  readonly totalCases: number;
+  readonly language: PaperLanguageView | null;
+  /** Its code, from the history, or null for a check from before the history was kept. */
+  readonly source: string | null;
+  readonly compileOutput: string | null;
+}
+
+/** One revision of the code: a save that changed it, a run, a check or the hand-in. */
+export interface ScriptRevision {
+  readonly at: Date;
+  /** Milliseconds into the sitting. */
+  readonly atMs: number;
+  readonly trigger: "SAVE" | "RUN" | "CHECK" | "HAND_IN";
+  readonly language: PaperLanguageView | null;
+  readonly source: string;
+}
+
+export interface ScriptHistory {
+  readonly position: number;
+  readonly sourcePosition: number;
+  readonly title: string;
+  readonly displayCode: string;
+  /** The newest code the server holds, or null when the question was never touched. */
+  readonly latest: {
+    readonly source: string;
+    readonly language: PaperLanguageView | null;
+    readonly savedAt: Date;
+  } | null;
+  /** Newest first. */
+  readonly checks: readonly ScriptCheck[];
+  /** Newest first, at most `HISTORY_PER_QUESTION`. */
+  readonly revisions: readonly ScriptRevision[];
+  /** How many revisions there are in all, when more than are shown. */
+  readonly revisionCount: number;
+}
+
+/** Revisions shown per question; the rest are counted. */
+export const HISTORY_PER_QUESTION = 40;
 
 /** A sitting that is over, and whose script is therefore worth showing. */
 const FINISHED: readonly string[] = ["SUBMITTED", "AUTO_SUBMITTED", "TERMINATED", "EXPIRED", "VOIDED"];
@@ -188,7 +241,12 @@ export async function getAttemptScript(
     entityId: attempt.id,
     targetUserId: attempt.userId,
     sensitivity: "SENSITIVE",
-    metadata: { assessmentId: attempt.assessment.id, status: attempt.status },
+    metadata: {
+      assessmentId: attempt.assessment.id,
+      status: attempt.status,
+      // Read while the paper was still being sat (trial-run fix).
+      ...(FINISHED.includes(attempt.status) ? {} : { live: true }),
+    },
     ipHash: await requestIpHash(),
   });
 
@@ -205,11 +263,8 @@ export async function getAttemptScript(
     hall: attempt.examSession?.label ?? null,
     seatLabel: attempt.seatLabel,
   };
-  const nothing = { ...head, answers: [], points: 0, maxPoints: 0 };
-
-  if (!FINISHED.includes(attempt.status)) {
-    return { ...nothing, finished: false, layoutUnreadable: false };
-  }
+  const nothing = { ...head, answers: [], points: 0, maxPoints: 0, history: [] };
+  const finished = FINISHED.includes(attempt.status);
 
   let layout;
   try {
@@ -217,7 +272,7 @@ export async function getAttemptScript(
   } catch {
     // A broken record, not a blank paper: said rather than guessed at, the
     // same way the marking reports it (`admin-assessment-results.ts`).
-    return { ...nothing, finished: true, layoutUnreadable: true };
+    return { ...nothing, finished, layoutUnreadable: true };
   }
 
   const paperLanguages = normalisePaperLanguages(attempt.assessment.allowedLanguages);
@@ -261,6 +316,131 @@ export async function getAttemptScript(
   ]);
   const questionById = new Map(questions.map((q) => [q.id, q]));
   const mcqById = new Map(mcqs.map((m) => [m.id, m]));
+  /**
+   * Every problem on the paper by its version, whichever question holds it.
+   * A pooled question's draw is among its own alternatives, but a random
+   * set's draw may be any problem of the set, so the problem a candidate
+   * was asked is looked up paper-wide by the version their layout froze.
+   */
+  const problemByVersion = new Map<string, { title: string; displayCode: string; slug: string }>();
+  for (const question of questions) {
+    problemByVersion.set(question.problemVersionId, {
+      title: question.problemVersion.title,
+      displayCode: question.problemVersion.problem.displayCode,
+      slug: question.problemVersion.problem.slug,
+    });
+    for (const alternative of question.alternatives) {
+      problemByVersion.set(alternative.problemVersionId, {
+        title: alternative.problemVersion.title,
+        displayCode: alternative.problemVersion.problem.displayCode,
+        slug: alternative.problemVersion.problem.slug,
+      });
+    }
+  }
+
+  /**
+   * The code as it was written (trial-run fix): newest per question, every
+   * check, and the history. Read for a live sitting and a finished one.
+   * The checks are scoped again on the student; the other two tables hang
+   * off this attempt, which came from a scoped query.
+   */
+  const [answersNow, revisions, checks] = await Promise.all([
+    db.attemptAnswer.findMany({
+      where: { attemptId: attempt.id },
+      select: { questionId: true, language: true, source: true, updatedAt: true },
+    }),
+    db.attemptCodeRevision.findMany({
+      where: { attemptId: attempt.id },
+      orderBy: { createdAt: "desc" },
+      take: 2_000,
+      select: {
+        questionId: true,
+        trigger: true,
+        language: true,
+        source: true,
+        sourceSha256: true,
+        atMs: true,
+        createdAt: true,
+      },
+    }),
+    db.submission.findMany({
+      where: { checkAttemptId: attempt.id, user: scopedStudentWhere(scope) },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+      select: {
+        problemVersionId: true,
+        status: true,
+        verdict: true,
+        score: true,
+        maxScore: true,
+        passedCases: true,
+        totalCases: true,
+        language: true,
+        sourceSha256: true,
+        compileOutput: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+  const languageView = (key: string): PaperLanguageView | null => paperLanguageViews([key])[0] ?? null;
+  const answerByQuestion = new Map(answersNow.map((a) => [a.questionId, a]));
+  const history: ScriptHistory[] = layout.questions.flatMap((laid, index) => {
+    const question = questionById.get(laid.questionId);
+    if (question === undefined) return [];
+    const problem = problemByVersion.get(laid.problemVersionId);
+    const mine = revisions.filter((r) => r.questionId === laid.questionId);
+    const now = answerByQuestion.get(laid.questionId);
+    return [
+      {
+        position: index + 1,
+        sourcePosition: question.position,
+        title: problem?.title ?? question.problemVersion.title,
+        displayCode: problem?.displayCode ?? question.problemVersion.problem.displayCode,
+        latest:
+          now === undefined
+            ? null
+            : {
+                source: now.source.slice(0, SOURCE_RENDER_LIMIT),
+                language: languageView(now.language),
+                savedAt: now.updatedAt,
+              },
+        checks: checks
+          .filter((c) => c.problemVersionId === laid.problemVersionId)
+          .map((c) => {
+            // The check's code is the CHECK revision of the same text, made
+            // in the same request just before the check's own row.
+            const code = mine.find(
+              (r) =>
+                r.trigger === "CHECK" &&
+                r.sourceSha256 === c.sourceSha256 &&
+                Math.abs(r.createdAt.getTime() - c.createdAt.getTime()) < 120_000,
+            );
+            return {
+              at: c.createdAt,
+              verdict: (c.verdict as Verdict | null) ?? null,
+              status: c.status,
+              passedCases: c.passedCases,
+              totalCases: c.totalCases,
+              language: languageView(c.language),
+              source: code ? code.source.slice(0, SOURCE_RENDER_LIMIT) : null,
+              compileOutput: c.compileOutput,
+            };
+          }),
+        revisions: mine.slice(0, HISTORY_PER_QUESTION).map((r) => ({
+          at: r.createdAt,
+          atMs: r.atMs,
+          trigger: r.trigger,
+          language: languageView(r.language),
+          source: r.source.slice(0, SOURCE_RENDER_LIMIT),
+        })),
+        revisionCount: mine.length,
+      },
+    ];
+  });
+
+  if (!finished) {
+    return { ...nothing, finished: false, layoutUnreadable: false, history };
+  }
 
   /**
    * Their submissions, newest first, scoped AGAIN on the student.
@@ -285,6 +465,7 @@ export async function getAttemptScript(
       totalCases: true,
       compileOutput: true,
       sourceBytes: true,
+      sourceSha256: true,
       createdAt: true,
     },
   });
@@ -294,6 +475,18 @@ export async function getAttemptScript(
     if (!latest.has(submission.problemVersionId)) latest.set(submission.problemVersionId, submission);
     handedIn.set(submission.problemVersionId, (handedIn.get(submission.problemVersionId) ?? 0) + 1);
   }
+  /**
+   * The mark, as the results page computes it: a hand-in byte-identical to
+   * a program that already passed a check in this sitting counts as passed
+   * (`settleHandIn`). The source shown stays the hand-in's -- it is the
+   * same program -- and the verdict and counts are the judging that
+   * earned the mark.
+   */
+  const settledChecks = checks
+    .filter((c) => c.status === "DONE" && (c.verdict === "AC" || c.verdict === "PARTIAL"))
+    .map((c) => ({ ...c, id: "", sourceBytes: 0 }));
+  const markedBy = new Map<string, (typeof submissions)[number] | (typeof settledChecks)[number]>();
+  for (const [version, handIn] of latest) markedBy.set(version, settleHandIn<(typeof settledChecks)[number] | (typeof submissions)[number]>(handIn, settledChecks).row);
 
   /**
    * The programs themselves — the one read of `submissionSource` in all of
@@ -323,22 +516,27 @@ export async function getAttemptScript(
      * (question pools): for a pooled question it may be an alternative,
      * and its title, code and submissions are that problem's.
      */
-    const asked =
-      question.alternatives.find((alternative) => alternative.problemVersionId === laid.problemVersionId) ?? question;
-    const submission = latest.get(asked.problemVersionId) ?? null;
+    const askedVersion = laid.problemVersionId;
+    const asked = problemByVersion.get(askedVersion) ?? {
+      title: question.problemVersion.title,
+      displayCode: question.problemVersion.problem.displayCode,
+      slug: question.problemVersion.problem.slug,
+    };
+    const submission = latest.get(askedVersion) ?? null;
+    const judged = markedBy.get(askedVersion) ?? null;
     const mark = markCoding({
       questionId: question.id,
       points: question.points,
       moderation: question.moderation,
       submission:
-        submission === null
+        judged === null
           ? null
           : {
-              verdict: (submission.verdict as Verdict | null) ?? null,
-              score: submission.score,
-              maxScore: submission.maxScore,
-              terminal: submission.status === "DONE" || submission.status === "INTERNAL_ERROR",
-              language: submission.language,
+              verdict: (judged.verdict as Verdict | null) ?? null,
+              score: judged.score,
+              maxScore: judged.maxScore,
+              terminal: judged.status === "DONE" || judged.status === "INTERNAL_ERROR",
+              language: judged.language,
             },
     });
     const stored = submission === null ? null : (sourceById.get(submission.id) ?? null);
@@ -347,9 +545,9 @@ export async function getAttemptScript(
       kind: "coding",
       position: answers.length + 1,
       sourcePosition: question.position,
-      title: asked.problemVersion.title,
-      displayCode: asked.problemVersion.problem.displayCode,
-      slug: asked.problemVersion.problem.slug,
+      title: asked.title,
+      displayCode: asked.displayCode,
+      slug: asked.slug,
       outcome: mark.outcome,
       verdict: mark.verdict,
       points: mark.points,
@@ -367,11 +565,11 @@ export async function getAttemptScript(
       accepted: paperLanguageViews(
         questionLanguages({ question: laid.languages ?? question.allowedLanguages, paper: paperLanguages }),
       ),
-      passedCases: submission?.passedCases ?? 0,
-      totalCases: submission?.totalCases ?? 0,
+      passedCases: judged?.passedCases ?? 0,
+      totalCases: judged?.totalCases ?? 0,
       handedInAt: submission?.createdAt ?? null,
-      handedIn: handedIn.get(asked.problemVersionId) ?? 0,
-      compileOutput: submission?.compileOutput ?? null,
+      handedIn: handedIn.get(askedVersion) ?? 0,
+      compileOutput: judged?.compileOutput ?? null,
       source: purged ? null : (stored?.source.slice(0, SOURCE_RENDER_LIMIT) ?? null),
       sourceBytes: submission?.sourceBytes ?? 0,
       purged,
@@ -416,6 +614,7 @@ export async function getAttemptScript(
     ...head,
     finished: true,
     layoutUnreadable: false,
+    history,
     answers,
     points: answers.reduce((sum, a) => sum + a.points, 0),
     maxPoints: answers.reduce((sum, a) => sum + a.maxPoints, 0),

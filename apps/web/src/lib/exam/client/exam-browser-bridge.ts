@@ -56,3 +56,21 @@ export async function displayCount(): Promise<number | null> {
     return null;
   }
 }
+
+/**
+ * Ask REC Exam Browser to end the sitting and quit (the "Close test"
+ * button). The main process flushes the last signals, releases the sitting
+ * and quits (`apps/exam-browser/src/main.ts`, `recx:finish`). True when the
+ * request was handed to the application; false when there is no bridge, so
+ * the caller can fall back to what an ordinary browser can do.
+ */
+export function finishExamBrowser(): boolean {
+  const api = bridge();
+  if (!api || typeof api.finish !== "function") return false;
+  try {
+    api.finish();
+    return true;
+  } catch {
+    return false;
+  }
+}

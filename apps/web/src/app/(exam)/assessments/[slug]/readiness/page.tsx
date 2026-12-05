@@ -73,6 +73,9 @@ export default async function ReadinessPage({
       id: true,
       maxAttempts: true,
       affectsPlacementEligibility: true,
+      // Only whether there IS one (trial-run fix): the code itself never
+      // reaches a candidate's page.
+      proctorCode: true,
       _count: { select: { problems: true, mcqs: true } },
     },
   });
@@ -373,6 +376,12 @@ export default async function ReadinessPage({
            */
           alreadyConsented={consented}
           consentContact={contact}
+          /**
+           * Trial-run fix: a paper with a proctor code asks for it here,
+           * inside the Start form, and the start route checks it. A boolean
+           * only -- the code is read out in the room, never sent to a page.
+           */
+          needsProctorCode={assessment.proctorCode !== null}
         />
       )}
     </div>
