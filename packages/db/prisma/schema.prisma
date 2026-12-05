@@ -1184,6 +1184,13 @@ model Submission {
   sourceBytes         Int
   contestId           String?
   assessmentAttemptId String?
+  /// The sitting a mid-sitting "Submit code" check was made in (December
+  /// 2026). Never a mark -- marking reads `assessmentAttemptId` only -- but
+  /// what lets staff watch a candidate's checks land while the paper is
+  /// still being sat, and what lets the marking recognise a hand-in that
+  /// is byte-identical to a program already judged in the sitting
+  /// (`settleHandIn`). No relation, like `assessmentAttemptId`.
+  checkAttemptId      String?
   claimedByNodeId     String?
   claimToken          String?
   leaseExpiresAt      DateTime?
@@ -1231,6 +1238,7 @@ model Submission {
   @@index([problemVersionId, language, origin, verdict])
   @@index([contestId, userId, problemId])
   @@index([assessmentAttemptId, problemVersionId, createdAt(sort: Desc)])
+  @@index([checkAttemptId, createdAt(sort: Desc)])
   @@index([judgeState, queuedAt])
   @@index([status, leaseExpiresAt])
   @@index([sourceSha256])
@@ -3166,6 +3174,14 @@ model Assessment {
   /// looked at it is a result nobody can correct quietly.
   resultsPublishedAt          DateTime?
   resultsPublishedById        String?
+  /// A code the invigilator reads out in the room (December 2026). NULL
+  /// means the paper has none. When set, a candidate must type it on the
+  /// readiness page before a sitting starts or resumes, so a paper cannot
+  /// be begun from outside the room by someone who only knows its link.
+  /// Six characters from an alphabet without look-alikes (CHECK), made by
+  /// the server, shown to staff only. Not a secret of the platform's: it
+  /// is spoken aloud, so it is stored as written.
+  proctorCode                 String?
 
   createdById String
   createdAt   DateTime @default(now())
@@ -3228,6 +3244,12 @@ model AssessmentProblem {
   moderatedById    String?
   moderatedAt      DateTime?
   createdAt        DateTime                       @default(now())
+  /// A random set (December 2026): every question of one paper sharing a
+  /// group id draws from the SAME list -- the group's own problems plus
+  /// their alternatives -- and one candidate is given that many DIFFERENT
+  /// problems from it, never one twice. NULL is an ordinary question (or
+  /// an ordinary pool). The draw is `drawPaper` in @recx/shared.
+  bankGroup        String?
   /// The other problems this question may be drawn from (question pools).
   /// Empty -- every question written before pools existed, and most after
   /// -- means every candidate gets `problemVersionId`.
@@ -3236,6 +3258,7 @@ model AssessmentProblem {
   @@unique([assessmentId, position])
   @@unique([assessmentId, problemVersionId])
   @@index([problemVersionId])
+  @@index([assessmentId, bankGroup])
 }
 
 /// Another problem one question of a paper may be drawn from (question
@@ -3578,6 +3601,11 @@ model AssessmentAttempt {
   snapshots  AttemptSnapshot[]
   /// One row per MCQ this candidate answered (Phase 12r).
   mcqAnswers AssessmentMcqAnswer[]
+  /// The newest code per question, and its history (December 2026).
+  answers       AttemptAnswer[]
+  codeRevisions AttemptCodeRevision[]
+  /// Set once the scheduler has judged an auto-finished sitting's code.
+  handIn        AttemptHandIn?
 
   integrityFlag       IntegrityFlag?
   invigilatorMessages InvigilatorMessage[]
@@ -3700,6 +3728,100 @@ model AttemptSnapshot {
   createdAt   DateTime          @default(now())
 
   @@index([attemptId, questionId, atMs])
+}
+
+/// What a code revision was written by (December 2026).
+enum CodeRevisionTrigger {
+  /// The editor's autosave.
+  SAVE
+  /// "Run samples".
+  RUN
+  /// "Submit code": judged against every test, mid-sitting.
+  CHECK
+  /// The paper handed in, by the candidate or automatically.
+  HAND_IN
+}
+
+/// The newest code a candidate has in each question of a sitting
+/// (December 2026). One row per (attempt, question), overwritten on every
+/// save, run, check and hand-in, and NEVER capped.
+///
+/// `AttemptSnapshot` is the evidence -- append-only, diffed, and capped at
+/// 200 per sitting so a sitting's timeline stays a bounded read. The cap
+/// was also where work went missing: once a long sitting had used its 200,
+/// the server stopped recording the candidate's code, a reload restored an
+/// older version, and a sitting that ran out of time was handed in with
+/// nothing judged. This table is the answer to "what is in their editor
+/// now", and it is what the auto hand-in judges.
+///
+/// Enforced by the database:
+///   - CHECK AttemptAnswer_source_check: at most 64 KB;
+///   - CHECK AttemptAnswer_hash_check: a sha256 in hex;
+///   - CHECK AttemptAnswer_atMs_check: atMs >= 0.
+/// Removed by the scheduler 30 days after the sitting ends.
+model AttemptAnswer {
+  id           String              @id @default(cuid())
+  attemptId    String
+  attempt      AssessmentAttempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  /// The AssessmentProblem, as everywhere in a sitting.
+  questionId   String
+  language     String
+  source       String              @db.Text
+  sourceSha256 String
+  /// Milliseconds from the sitting's start, server-clamped.
+  atMs         Int
+  trigger      CodeRevisionTrigger
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@unique([attemptId, questionId])
+}
+
+/// A short-lived history of a candidate's code (December 2026): every
+/// distinct save, every run, every "Submit code" and the hand-in, stored
+/// whole. Staff read it on the sitting's script page while the paper is
+/// still being sat, so nothing a candidate wrote depends on the snapshot
+/// cap. Append-only; removed by the scheduler 30 days after the sitting
+/// ends, and at most 2,000 rows a sitting.
+///
+/// Enforced by the database:
+///   - CHECK AttemptCodeRevision_source_check: at most 64 KB;
+///   - CHECK AttemptCodeRevision_hash_check: a sha256 in hex;
+///   - CHECK AttemptCodeRevision_atMs_check: atMs >= 0;
+///   - trigger AttemptCodeRevision_append_only: never updated.
+model AttemptCodeRevision {
+  id           String              @id @default(cuid())
+  attemptId    String
+  attempt      AssessmentAttempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId   String
+  language     String
+  source       String              @db.Text
+  sourceSha256 String
+  atMs         Int
+  trigger      CodeRevisionTrigger
+  /// The Submission a CHECK or HAND_IN created, so its verdict can be shown
+  /// beside its code. No relation, like `Submission.assessmentAttemptId`.
+  submissionId String?
+  createdAt    DateTime            @default(now())
+
+  @@index([attemptId, questionId, createdAt])
+  @@index([createdAt])
+}
+
+/// The scheduler has handed in an auto-finished sitting's code (December
+/// 2026): one row per AUTO_SUBMITTED, EXPIRED or TERMINATED sitting it
+/// judged, written in the same transaction as the Submissions, so two
+/// scheduler instances cannot both hand a sitting in and a sitting is
+/// never looked at twice.
+model AttemptHandIn {
+  attemptId   String            @id
+  attempt     AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  /// Where the code came from: ANSWERS (AttemptAnswer), SNAPSHOTS (rebuilt
+  /// from the snapshot timeline, for sittings from before that table) or
+  /// NONE (nothing to hand in).
+  source      String
+  submissions Int
+  createdAt   DateTime          @default(now())
 }
 
 /// Proctor telemetry. PARTITIONED MONTHLY on occurredAt from day one

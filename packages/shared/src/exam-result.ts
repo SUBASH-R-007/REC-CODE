@@ -224,3 +224,79 @@ export function scoreAttempt(args: {
 export function formatMarks(points: number): string {
   return Number.isInteger(points) ? String(points) : String(Math.round(points * 100) / 100);
 }
+
+/**
+ * The fields a hand-in and a mid-sitting check share, for `settleHandIn`.
+ */
+export interface JudgedProgram {
+  readonly problemVersionId: string;
+  readonly language: string;
+  readonly sourceSha256: string;
+  readonly status: string;
+  readonly verdict: string | null;
+  readonly score: number | null;
+  readonly maxScore: number | null;
+}
+
+/** What a judged program earned, as a fraction of its question; -1 when it settled nothing. */
+function earnedFraction(row: JudgedProgram): number {
+  if (row.status !== "DONE" || row.verdict === null) return -1;
+  if (row.verdict === "AC") return 1;
+  if (row.verdict === "PARTIAL") {
+    const { score, maxScore } = row;
+    if (score === null || maxScore === null || !(maxScore > 0) || !Number.isFinite(score)) return -1;
+    return Math.min(Math.max(score / maxScore, 0), 1);
+  }
+  if ((REJECTED as readonly string[]).includes(row.verdict)) return 0;
+  return -1;
+}
+
+/**
+ * The hand-in a question is marked on, or an identical program's earlier
+ * judging when that earned more (trial-run fix, December 2026).
+ *
+ * A sitting's hand-ins are judged together, at the deadline, when every
+ * candidate in the hall hands in at once. A program that passed every
+ * test when the candidate pressed "Submit code" mid-sitting could then
+ * time out in the burst -- the same program, against the same frozen
+ * tests, marked down by the judge's queue rather than by its own
+ * behaviour. That is what the trial run reported: "2 passed all cases
+ * but only 1 was recorded as correct".
+ *
+ * The rule is narrow on purpose:
+ *
+ *   - **The same program only.** Same question version, same language,
+ *     same sha256 of the source. A check of different code never counts:
+ *     the candidate is marked on what they handed in.
+ *   - **Only when it earned more.** An identical check that did worse
+ *     changes nothing, and one that earned nothing never replaces a
+ *     hand-in that is still being judged.
+ *   - **A blank hand-in stays blank.** There is no hand-in to settle, and
+ *     a check is not an answer (`/api/exam/[attemptId]/check`).
+ *
+ * Returns the row to mark, and whether it was the check, so a reader can
+ * say which judging the mark came from.
+ */
+export function settleHandIn<T extends JudgedProgram>(
+  handIn: T,
+  checks: readonly T[],
+): { readonly row: T; readonly fromCheck: boolean } {
+  const own = earnedFraction(handIn);
+  let best: T | null = null;
+  let bestFraction = own;
+  for (const check of checks) {
+    if (
+      check.problemVersionId !== handIn.problemVersionId ||
+      check.language !== handIn.language ||
+      check.sourceSha256 !== handIn.sourceSha256
+    ) {
+      continue;
+    }
+    const fraction = earnedFraction(check);
+    if (fraction > 0 && fraction > bestFraction) {
+      best = check;
+      bestFraction = fraction;
+    }
+  }
+  return best === null ? { row: handIn, fromCheck: false } : { row: best, fromCheck: true };
+}

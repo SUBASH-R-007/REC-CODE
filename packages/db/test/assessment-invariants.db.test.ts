@@ -201,32 +201,68 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
       expect(message).toMatch(/Assessment_placement_requires_lab/);
     });
 
-    it("refuses switching the flag on after publishing (the other door)", async () => {
+    it("refuses switching the flag on once the paper is open (the other door)", async () => {
       const row = await db.assessment.create({
         data: assessment({ proctorMode: "ADVISORY", affectsPlacementEligibility: false }),
         select: { id: true },
       });
       await db.assessment.update({ where: { id: row.id }, data: { status: "PUBLISHED" } });
+      await db.assessment.update({ where: { id: row.id }, data: { status: "OPEN" } });
       const message = await refused(() =>
         db.assessment.update({
           where: { id: row.id },
           data: { proctorMode: "LAB_SUPERVISED", affectsPlacementEligibility: true },
         }),
       );
-      expect(message).toMatch(/is published: its window, duration, proctor mode/);
+      expect(message).toMatch(/is open: its proctor mode and placement flag are fixed/);
     });
 
-    it("also refuses moving the window or the clock after publishing", async () => {
-      const row = await db.assessment.create({ data: assessment({ status: "PUBLISHED" }), select: { id: true } });
+    it("refuses moving the window or the clock once the paper is closed", async () => {
+      const row = await db.assessment.create({ data: assessment({ status: "CLOSED" }), select: { id: true } });
       for (const data of [
         { opensAt: new Date("2026-12-02T10:00:00.000Z") },
         { closesAt: new Date("2026-12-02T13:00:00.000Z") },
         { durationSec: 1800 },
         { maxAttempts: 3 },
+        { proctorMode: "ADVISORY" as const },
       ]) {
         const message = await refused(() => db.assessment.update({ where: { id: row.id }, data }));
-        expect(message).toMatch(/is published/);
+        expect(message).toMatch(/is closed/);
       }
+    });
+
+    it("a published or open paper's window, clock and attempt limit may still change", async () => {
+      for (const status of ["PUBLISHED", "OPEN"] as const) {
+        const row = await db.assessment.create({ data: assessment({ status }), select: { id: true } });
+        const updated = await db.assessment.update({
+          where: { id: row.id },
+          data: { closesAt: new Date("2026-12-02T13:00:00.000Z"), durationSec: 1800, maxAttempts: 3 },
+          select: { durationSec: true, maxAttempts: true },
+        });
+        expect(updated).toEqual({ durationSec: 1800, maxAttempts: 3 });
+      }
+    });
+
+    it("a published paper's proctor mode may still change before it opens", async () => {
+      const row = await db.assessment.create({
+        data: assessment({ status: "PUBLISHED", proctorMode: "LAB_SUPERVISED" }),
+        select: { id: true },
+      });
+      const updated = await db.assessment.update({
+        where: { id: row.id },
+        data: { proctorMode: "ADVISORY" },
+        select: { proctorMode: true },
+      });
+      expect(updated.proctorMode).toBe("ADVISORY");
+    });
+
+    it("refuses a proctor code that is not six unambiguous characters", async () => {
+      for (const proctorCode of ["ABC12", "ABCDEFG", "ABCDE0", "abcdef", "ABCDEI"]) {
+        const message = await refused(() => db.assessment.create({ data: assessment({ proctorCode }) }));
+        expect(message).toMatch(/Assessment_proctor_code_check/);
+      }
+      const row = await db.assessment.create({ data: assessment({ proctorCode: "K7MX3P" }), select: { proctorCode: true } });
+      expect(row.proctorCode).toBe("K7MX3P");
     });
 
     it("a draft may still be edited freely", async () => {

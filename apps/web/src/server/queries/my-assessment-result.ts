@@ -5,6 +5,7 @@ import {
   parseAttemptLayout,
   questionVersionFor,
   scoreAttempt,
+  settleHandIn,
   type AttemptResult,
   type CodingMarkingInput,
   type Verdict,
@@ -154,12 +155,35 @@ export async function myAssessmentResult(args: {
       testResults: true,
       passedCases: true,
       totalCases: true,
+      sourceSha256: true,
+    },
+  });
+  /**
+   * This sitting's checks that earned marks: a hand-in byte-identical to a
+   * program that already passed counts as passed (`settleHandIn`), and the
+   * candidate is shown that judging's per-test outcome, which is the one
+   * their mark came from.
+   */
+  const passedChecks = await db.submission.findMany({
+    where: { checkAttemptId: attempt.id, userId: args.userId, status: "DONE", verdict: { in: ["AC", "PARTIAL"] } },
+    select: {
+      problemVersionId: true,
+      verdict: true,
+      score: true,
+      maxScore: true,
+      status: true,
+      language: true,
+      testResults: true,
+      passedCases: true,
+      totalCases: true,
+      sourceSha256: true,
     },
   });
   const latest = new Map<string, (typeof submissions)[number]>();
   for (const submission of submissions) {
     if (!latest.has(submission.problemVersionId)) latest.set(submission.problemVersionId, submission);
   }
+  for (const [version, handIn] of latest) latest.set(version, settleHandIn(handIn, passedChecks).row);
 
   const paper = attempt.assessment;
   const mcqById = new Map(paper.mcqs.map((m) => [m.id, m]));
@@ -178,13 +202,19 @@ export async function myAssessmentResult(args: {
   /** Which problem each coding question asked this candidate (question pools). */
   const versionOf = (problem: (typeof paper.problems)[number]): string =>
     questionVersionFor({ question: problem, drawn, answered: (version) => latest.has(version) });
-  const titleOf = (problem: (typeof paper.problems)[number]): string => {
-    const version = versionOf(problem);
-    return (
-      problem.alternatives.find((alternative) => alternative.problemVersionId === version)?.problemVersion.title ??
-      problem.problemVersion.title
-    );
-  };
+  /**
+   * Titles paper-wide by version: a pooled question's draw is among its own
+   * alternatives, but a random set's may be any problem of the set.
+   */
+  const titleByVersion = new Map<string, string>();
+  for (const problem of paper.problems) {
+    titleByVersion.set(problem.problemVersionId, problem.problemVersion.title);
+    for (const alternative of problem.alternatives) {
+      titleByVersion.set(alternative.problemVersionId, alternative.problemVersion.title);
+    }
+  }
+  const titleOf = (problem: (typeof paper.problems)[number]): string =>
+    titleByVersion.get(versionOf(problem)) ?? problem.problemVersion.title;
 
   const mcqs = laid.flatMap((entry) => {
     const row = mcqById.get(entry.mcqId);

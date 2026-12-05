@@ -148,7 +148,23 @@ export default async function AttemptPage({ params }: { params: Promise<{ slug: 
    * this to the accepted set before it uses it.
    */
   const recoveredLanguages: Record<string, string> = {};
+  /**
+   * The newest code first (trial-run fix): `AttemptAnswer` is overwritten
+   * on every save and never capped, while the snapshot timeline stops at
+   * 200 -- so a long sitting reloaded near the end came back to whatever
+   * the 200th snapshot held. The timeline is only the fallback, for a
+   * question with no answer row (a sitting from before the table).
+   */
+  const answers = await db.attemptAnswer.findMany({
+    where: { attemptId: attempt.id },
+    select: { questionId: true, language: true, source: true },
+  });
+  for (const answer of answers) {
+    recovered[answer.questionId] = answer.source;
+    recoveredLanguages[answer.questionId] = answer.language;
+  }
   for (const { questionId } of latestSnapshots) {
+    if (questionId in recovered) continue;
     const { readSnapshotTimeline } = await import("@/lib/exam/snapshots");
     const timeline = await readSnapshotTimeline({ attemptId: attempt.id, questionId });
     const last = timeline[timeline.length - 1];

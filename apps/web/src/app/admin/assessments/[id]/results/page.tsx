@@ -12,7 +12,9 @@ import {
   getAssessmentAttendance,
   getAssessmentResults,
   type AssessmentAttendance,
+  type LiveQuestion,
 } from "@/server/queries/admin-assessment-results";
+import { LiveRefresh } from "@/components/admin/assessments/live-refresh";
 import { ModerateQuestion } from "@/components/admin/assessments/moderate-question";
 import { RejudgePaper } from "@/components/admin/assessments/rejudge-paper";
 import { ReleaseResults } from "@/components/admin/assessments/release-results";
@@ -61,6 +63,7 @@ export default async function AssessmentResultsPage({ params }: { params: Promis
           Out of <strong>{formatMarks(results.maxPoints)}</strong> marks · {assessment.slug}
         </p>
         <p className="text-sm text-muted">{describeScope(scope)}</p>
+        <LiveRefresh active={results.inProgress > 0} />
         {results.rows.length > 0 ? (
           <p>
             {/* A plain link, not a form: a GET that streams a file needs no
@@ -200,9 +203,27 @@ export default async function AssessmentResultsPage({ params }: { params: Promis
                         </td>
                         <td className={`${TD} tabular-nums`}>{row.result ? percent(row.result.percent) : "—"}</td>
                         <td className={`${TD} text-xs`}>
-                          {row.result === null
-                            ? "—"
-                            : `${row.result.coding.accepted} accepted · ${row.result.coding.partial} partial · ${row.result.coding.rejected} wrong · ${row.result.coding.blank} blank`}
+                          {row.result === null ? (
+                            row.live === null ? (
+                              "—"
+                            ) : (
+                              <LiveChecks questions={row.live.questions} />
+                            )
+                          ) : (
+                            [
+                              `${row.result.coding.accepted} accepted`,
+                              `${row.result.coding.partial} partial`,
+                              `${row.result.coding.rejected} wrong`,
+                              `${row.result.coding.blank} blank`,
+                              // Never silently left out: a question still in
+                              // the judge's queue, or one the judge failed
+                              // on, is neither right nor wrong yet.
+                              row.result.coding.pending > 0 ? `${row.result.coding.pending} judging` : null,
+                              row.result.coding.unjudged > 0 ? `${row.result.coding.unjudged} judge failed` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                          )}
                           {row.result && row.result.mcq.maxPoints > 0 ? (
                             <span className="block text-muted">
                               MCQ {row.result.mcq.correct}/{row.result.mcq.marks.length} right
@@ -241,16 +262,19 @@ export default async function AssessmentResultsPage({ params }: { params: Promis
                           ) : null}
                         </td>
                         <td className={`${TD} text-xs`}>
-                          {row.result === null ? (
-                            <span className="text-muted">still sitting</span>
+                          {row.result === null && row.live === null ? (
+                            <span className="text-muted">—</span>
                           ) : (
                             <Link
                               href={`/admin/assessments/${id}/results/${row.attemptId}/script`}
                               className="text-primary underline-offset-2 hover:underline"
                             >
-                              Read it
+                              {row.result === null ? "Watch code" : "Read it"}
                             </Link>
                           )}
+                          {row.live?.lastSavedAt ? (
+                            <span className="block text-muted">saved {formatCampusDateTime(row.live.lastSavedAt)}</span>
+                          ) : null}
                         </td>
                       </tr>
                     ))}
@@ -367,6 +391,57 @@ export default async function AssessmentResultsPage({ params }: { params: Promis
  * this page knows none of them; what it can do is name the candidates so
  * somebody can ask.
  */
+const LIVE_LABEL: Readonly<Record<LiveQuestion["state"], string>> = {
+  accepted: "passed",
+  partial: "partly passed",
+  wrong: "failed",
+  judging: "being judged",
+  failed: "judge failed",
+  none: "not checked yet",
+};
+
+const LIVE_TONE: Readonly<Record<LiveQuestion["state"], string>> = {
+  accepted: "border-success/50 bg-success-subtle text-success",
+  partial: "border-warning/50 bg-warning-subtle text-warning",
+  wrong: "border-danger/50 bg-danger-subtle text-danger",
+  judging: "border-info/50 bg-info-subtle text-info",
+  failed: "border-danger/50 bg-danger-subtle text-danger",
+  none: "border-border text-muted",
+};
+
+/**
+ * A sitting in progress, question by question, as its "Submit code"
+ * checks left it. A check is not the mark -- the hand-in is -- so this is
+ * labelled as what it is.
+ */
+function LiveChecks({ questions }: { questions: readonly LiveQuestion[] }) {
+  if (questions.length === 0) return <span className="text-muted">no programs on this paper</span>;
+  return (
+    <span className="block">
+      <span className="mb-1 block text-muted">Live, from their checks:</span>
+      <span className="flex flex-wrap gap-1">
+        {questions.map((q) => {
+          const detail =
+            q.state === "none"
+              ? LIVE_LABEL.none
+              : `${LIVE_LABEL[q.state]}${q.totalCases > 0 && q.state !== "judging" ? ` (${q.passedCases}/${q.totalCases} tests)` : ""}, checked ${q.checks} time${q.checks === 1 ? "" : "s"}`;
+          return (
+            <span
+              key={q.position}
+              title={`Q${q.position}: ${detail}`}
+              className={`rounded border px-1.5 py-0.5 tabular-nums ${LIVE_TONE[q.state]}`}
+            >
+              Q{q.position}{" "}
+              {q.state === "none" ? "—" : q.state === "judging" ? "…" : q.state === "accepted" ? "✓" : q.state === "partial" ? `${q.passedCases}/${q.totalCases}` : "✗"}
+              <span className="sr-only">: {detail}</span>
+            </span>
+          );
+        })}
+      </span>
+    </span>
+  );
+}
+
 function Attendance({ attendance }: { attendance: AssessmentAttendance | null }) {
   if (attendance === null) return null;
   const { expected, sat, absent, truncated, audience } = attendance;

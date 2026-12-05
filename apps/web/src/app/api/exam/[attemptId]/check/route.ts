@@ -183,6 +183,7 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
     language,
     source: body.data.source,
     trigger: "RUN",
+    revision: "CHECK",
     atMs: body.data.atMs,
   });
 
@@ -204,6 +205,13 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
       // Deliberately none: see the header. This is what keeps a check out
       // of every mark.
       assessmentAttemptId: null,
+      /**
+       * But it does belong to this sitting, and saying so is what lets
+       * staff watch checks land while the paper is being sat, and lets
+       * the marking recognise a hand-in byte-identical to a program that
+       * already passed here (`settleHandIn`). Never read as a mark.
+       */
+      checkAttemptId: guard.attempt.id,
       source: { create: { source: body.data.source } },
     },
     select: { id: true },

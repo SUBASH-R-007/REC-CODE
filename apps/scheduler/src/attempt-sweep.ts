@@ -1,6 +1,7 @@
 import type { Db } from "@recx/db";
 import { appendAuditEntries } from "@recx/db/audit";
 import { autoSubmitExpired, markDisconnectedAttempts } from "@recx/db/attempt";
+import { handInFinishedAttempts } from "@recx/db/attempt-hand-in";
 import { endExamBrowserSittings, examBrowserSittingsOfAttempts } from "@recx/db/exam-browser";
 import {
   ATTEMPT_AUTO_SUBMIT_BATCH,
@@ -37,6 +38,9 @@ import type { Logger } from "pino";
  * passed" would eventually disagree.
  */
 
+/** Sittings handed in per pass. Each is one short transaction. */
+const AUTO_HAND_IN_BATCH = 25;
+
 export interface AttemptSweepReport {
   /** REC Exam Browser sittings ended with them (Phase 14h). */
   examBrowserSittingsEnded?: number;
@@ -44,6 +48,14 @@ export interface AttemptSweepReport {
   autoSubmitted: number;
   /** Sittings moved to DISCONNECTED for going quiet. */
   disconnected: number;
+  /**
+   * Auto-finished sittings whose code was handed in to the judge (trial-run
+   * fix): AUTO_SUBMITTED, EXPIRED and TERMINATED create no Submission of
+   * their own, so without this pass their programs were never marked.
+   */
+  handedIn?: number;
+  /** Of those, how many failed and will be retried on the next pass. */
+  handInFailed?: number;
   /**
    * The worst lateness in this batch, in milliseconds. A number that keeps
    * climbing means the sweep is behind and candidates are being finalised
@@ -156,6 +168,34 @@ export class AttemptSweepJob {
           { count: submitted.length, worstLateMs: Math.round(report.worstLateMs) },
           "attempts auto-submitted at their deadline",
         );
+      }
+
+      /**
+       * Then hand in what auto-finished sittings had written (trial-run
+       * fix). After the auto-submit above, so a sitting finalised in this
+       * pass is judged in this pass too, and behind its own catch: a
+       * hand-in that fails is retried next tick, and must not stop the
+       * presence pass below.
+       */
+      try {
+        const handIn = await handInFinishedAttempts(this.db, {
+          limit: AUTO_HAND_IN_BATCH,
+          dryRun: this.dryRun,
+        });
+        report.handedIn = handIn.handedIn.length;
+        report.handInFailed = handIn.failed;
+        if (handIn.handedIn.length > 0) {
+          this.log.info(
+            {
+              sittings: handIn.handedIn.length,
+              submissions: handIn.handedIn.reduce((sum, row) => sum + row.submissionIds.length, 0),
+            },
+            "auto-finished sittings handed in to the judge",
+          );
+        }
+        if (handIn.failed > 0) this.log.error({ failed: handIn.failed }, "some auto-finished sittings could not be handed in");
+      } catch (error) {
+        this.log.error({ err: error }, "auto hand-in pass failed");
       }
 
       // Then presence. DISCONNECTED is a presence state and never a flag

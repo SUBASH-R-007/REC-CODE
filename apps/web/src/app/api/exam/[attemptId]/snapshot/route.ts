@@ -122,9 +122,16 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
   }
 
   const result = await writeSnapshot(guard, body.data);
+  /**
+   * "Stored" to the candidate means their newest code is on the server
+   * (`AttemptAnswer`), which the snapshot cap no longer touches. A sitting
+   * past its 200 snapshots used to be told "copy your code to be safe" on
+   * every save for the rest of the paper -- true then, because nothing
+   * newer was kept, and the reason work was lost on a reload.
+   */
   return json({
-    stored: result.stored,
-    reason: result.reason ?? null,
+    stored: result.saved || result.stored,
+    reason: result.saved ? null : (result.reason ?? null),
     contentHash: result.contentHash,
     count: result.count,
   });

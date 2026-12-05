@@ -106,6 +106,9 @@ export const GUARD_FUNCTIONS = [
   "recx_refuse_consent_change",
   // 20261201120000_question_pools
   "recx_refuse_misplaced_question_alternative",
+  // 20261205100000_assessment_trial_fixes (it also replaces
+  // recx_refuse_published_assessment_change: terms editable until CLOSED)
+  "recx_refuse_code_revision_change",
 ] as const;
 export type GuardFunction = (typeof GUARD_FUNCTIONS)[number];
 
@@ -765,6 +768,9 @@ export const GUARD_TRIGGERS: readonly GuardTrigger[] = [
   { name: "TotpRecoveryCode_no_unspend", timing: "BEFORE UPDATE", table: "TotpRecoveryCode", fn: "recx_refuse_recovery_code_change", level: "ROW" },
   { name: "SecondFactorChallenge_no_reset", timing: "BEFORE UPDATE", table: "SecondFactorChallenge", fn: "recx_refuse_second_factor_challenge_change", level: "ROW" },
   { name: "TotpCredential_role_only", timing: "BEFORE INSERT", table: "TotpCredential", fn: "recx_refuse_totp_for_role", level: "ROW" },
+  // 20261205100000_assessment_trial_fixes: a candidate's code history is
+  // never rewritten (the 30-day purge deletes; nothing updates).
+  { name: "AttemptCodeRevision_append_only", timing: "BEFORE UPDATE", table: "AttemptCodeRevision", fn: "recx_refuse_code_revision_change", level: "ROW" },
 ];
 
 /** Every table that has at least one guard trigger. */
@@ -881,7 +887,7 @@ export const DROPPED_GUARDS: ReadonlyArray<{
 ];
 
 /** The last migration whose CHECK constraints this list is complete for (later migrations add theirs here). */
-export const CHECK_CATALOG_THROUGH = "20261202100000_publish_without_review";
+export const CHECK_CATALOG_THROUGH = "20261205100000_assessment_trial_fixes";
 
 /** Every hand-written CHECK constraint (Prisma generates none), by the migration that creates it. */
 export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; migration: string }> = [
@@ -1572,6 +1578,23 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
   // Publishing a new problem without a second admin's review: only a
   // frozen (published) revision may say it was published that way.
   { name: "ProblemVersion_review_skipped_when_frozen", table: "ProblemVersion", migration: "20261202100000_publish_without_review" },
+  ...(
+    [
+      // The trial-run fixes: a candidate's newest code and its history keep
+      // the snapshot's own bounds, a proctor code is six unambiguous
+      // characters, and a random set's group id is short.
+      ["AttemptAnswer_source_check", "AttemptAnswer"],
+      ["AttemptAnswer_hash_check", "AttemptAnswer"],
+      ["AttemptAnswer_atMs_check", "AttemptAnswer"],
+      ["AttemptCodeRevision_source_check", "AttemptCodeRevision"],
+      ["AttemptCodeRevision_hash_check", "AttemptCodeRevision"],
+      ["AttemptCodeRevision_atMs_check", "AttemptCodeRevision"],
+      ["AttemptHandIn_source_check", "AttemptHandIn"],
+      ["AttemptHandIn_submissions_check", "AttemptHandIn"],
+      ["Assessment_proctor_code_check", "Assessment"],
+      ["AssessmentProblem_bank_group_check", "AssessmentProblem"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261205100000_assessment_trial_fixes" })),
 ];
 
 /**

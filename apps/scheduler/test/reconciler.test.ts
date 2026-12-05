@@ -15,7 +15,10 @@ describe("tickDidWork", () => {
   });
 
   it("starts with every retention table at zero and no hold", () => {
-    expect(emptyReport(false).retention).toEqual({ hold: "none", purged: { SubmissionTestDetail: 0 } });
+    expect(emptyReport(false).retention).toEqual({
+      hold: "none",
+      purged: { SubmissionTestDetail: 0, AttemptCodeRevision: 0, AttemptAnswer: 0 },
+    });
   });
 
   it("does not count a legal hold on its own (it is logged separately, once per tick)", () => {
@@ -32,6 +35,7 @@ describe("tickDidWork", () => {
     ["an exhausted row", (r) => (r.failed = 1)],
     ["a deleted run", (r) => (r.runsDeleted = 1)],
     ["a purged test detail", (r) => (r.retention.purged.SubmissionTestDetail = 1)],
+    ["a purged code revision", (r) => (r.retention.purged.AttemptCodeRevision = 1)],
     ["an added job", (r) => (r.jobs.added = 1)],
     ["a deferred enqueue", (r) => (r.jobs.deferred = 1)],
     ["a capped phase", (r) => r.capped.push("retention:SubmissionTestDetail")],
