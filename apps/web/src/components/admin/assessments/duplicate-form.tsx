@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Copy } from "lucide-react";
 import { Button, Field, Input, useToast } from "@recx/design";
 import { duplicateAssessment } from "@/server/actions/admin-assessments";
+import { campusInputToIso } from "./campus-time";
 
 /**
  * Set this paper again, for another section or another year (Phase 13l).
@@ -50,8 +51,8 @@ export function DuplicateAssessmentForm({
             assessmentId,
             title: String(data.get("copyTitle") ?? ""),
             slug: String(data.get("copySlug") ?? ""),
-            opensAt: String(data.get("copyOpensAt") ?? ""),
-            closesAt: String(data.get("copyClosesAt") ?? ""),
+            opensAt: campusInputToIso(String(data.get("copyOpensAt") ?? "")),
+            closesAt: campusInputToIso(String(data.get("copyClosesAt") ?? "")),
           });
           if (!result.ok) {
             setError(result.error);

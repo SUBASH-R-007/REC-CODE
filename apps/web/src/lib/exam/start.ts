@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { headers } from "next/headers";
 import type { AssessmentAttempt, Prisma } from "@recx/db";
 import {
@@ -9,6 +9,7 @@ import {
   drawnVersions,
   isFinished,
   matchesAnyCidr,
+  normaliseProctorCode,
   requiresDeviceAssertion,
   paperQuestionCount,
   parseAttemptLayout,
@@ -28,6 +29,7 @@ import { acceptedLanguagesFor } from "@/lib/exam/language";
 import { attemptLayoutOf } from "@/lib/exam/layout";
 import { consumeLoaner, freshAssertionFor } from "@/lib/exam/webauthn";
 import { hashUserAgent, requestIp, requestIpHash } from "@/lib/ip";
+import { hitRateLimit, peekRateLimit, type RateLimitRule } from "@/lib/rate-limit";
 
 /**
  * Starting and resuming a sitting (Phase 6c).
@@ -79,7 +81,14 @@ export type StartRefusal =
    * route asking again, because a page is a courtesy and a route is the
    * rule.
    */
-  | "needs_consent";
+  | "needs_consent"
+  /**
+   * The paper has a proctor code (trial-run fix) and none was typed, or
+   * the one typed is not it, or too many wrong ones were typed recently.
+   */
+  | "needs_proctor_code"
+  | "wrong_proctor_code"
+  | "proctor_code_locked";
 
 export const START_REFUSAL_MESSAGES: Readonly<Record<StartRefusal, string>> = Object.freeze({
   not_found: "That assessment does not exist.",
@@ -111,7 +120,28 @@ export const START_REFUSAL_MESSAGES: Readonly<Record<StartRefusal, string>> = Ob
     "This assessment uses Safe Exam Browser, but its exam keys are not set up. Tell your invigilator — this is a setup problem, not something you have done.",
   recx_browser_required:
     "This assessment is sat in REC Exam Browser. Launch it from the readiness check — the button there installs it if this machine does not have it yet.",
+  needs_proctor_code: "Type the proctor code your invigilator gives you in the room, then start.",
+  wrong_proctor_code: "That is not this assessment's proctor code. Check it with your invigilator and type it again.",
+  proctor_code_locked:
+    "Too many wrong proctor codes. Wait five minutes, then ask your invigilator for the code and try again.",
 });
+
+/**
+ * Wrong proctor codes a candidate may type for one paper (trial-run fix).
+ * The code space is 31^6, about 887 million, so ten guesses per five
+ * minutes makes guessing it pointless while leaving room for typos.
+ */
+export const PROCTOR_CODE_RATE_LIMIT = { limit: 10, windowMs: 5 * 60_000 } as const satisfies RateLimitRule;
+
+/**
+ * Whether `typed` is the paper's proctor code. Constant-time over equal
+ * lengths, and lengths are not secret: every code is six characters.
+ */
+export function proctorCodeMatches(expected: string, typed: string): boolean {
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(normaliseProctorCode(typed), "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 /**
  * The hall this sitting belongs to, if one is open for this paper.
@@ -252,6 +282,8 @@ export async function startOrResumeAttempt(args: {
   readonly sessionId: string | null;
   /** The seat an invigilator put this candidate in (LAB_SUPERVISED). */
   readonly seatLabel?: string | null;
+  /** What the candidate typed as the proctor code, if anything. */
+  readonly proctorCode?: string | null;
 }): Promise<StartResult> {
   const now = new Date();
 
@@ -269,6 +301,7 @@ export async function startOrResumeAttempt(args: {
       audienceDepartmentCode: true,
       audienceSection: true,
       seedSecret: true,
+      proctorCode: true,
       /** Which languages the paper may be answered in (Phase 13a). */
       allowedLanguages: true,
       // `allowedLanguages` per question (Phase 13c): the narrowing a
@@ -280,6 +313,9 @@ export async function startOrResumeAttempt(args: {
           position: true,
           points: true,
           allowedLanguages: true,
+          // Random sets: questions sharing a group draw that many different
+          // problems from everything the group may be drawn from.
+          bankGroup: true,
           // Phase 16f: an OUTPUT_ONLY question is answered in a box, not
           // written in a language, and the layout freezes which it is.
           // Phase 16g: and a debugging question's budget is frozen with
@@ -345,6 +381,31 @@ export async function startOrResumeAttempt(args: {
       return refuse(spent === 1 && assessment.maxAttempts === 1 ? "finished" : "no_attempts_left");
     }
     if (spent >= assessment.maxAttempts) return refuse("no_attempts_left");
+  }
+
+  /**
+   * The proctor code (trial-run fix), for a new sitting and a resume alike:
+   * resuming from the readiness page is how a sitting is continued on
+   * another machine, and that machine has to be in the room too. A reload
+   * of the exam page itself does not come through here, so a candidate
+   * already sitting is never asked twice.
+   *
+   * After the paper's own refusals, so "this assessment is not open" is
+   * not hidden behind a code nobody has been given yet; before the hall
+   * and the kiosk checks, so a wrong code costs nothing and reveals
+   * nothing about the room. Wrong codes are counted per candidate per
+   * paper and capped, and the comparison is constant-time.
+   */
+  if (assessment.proctorCode !== null) {
+    const typed = args.proctorCode ?? "";
+    if (typed.trim() === "") return refuse("needs_proctor_code");
+    const bucket = `proctor-code:${args.userId}:${assessment.id}`;
+    const room = await peekRateLimit(bucket, PROCTOR_CODE_RATE_LIMIT);
+    if (!room.allowed) return refuse("proctor_code_locked");
+    if (!proctorCodeMatches(assessment.proctorCode, typed)) {
+      await hitRateLimit(bucket, PROCTOR_CODE_RATE_LIMIT);
+      return refuse("wrong_proctor_code");
+    }
   }
 
   /**
@@ -662,7 +723,7 @@ export async function startOrResumeAttempt(args: {
     examSessionId: hall?.id ?? null,
   } satisfies Omit<Prisma.AssessmentAttemptUncheckedCreateInput, "layout">;
 
-  const pooled = assessment.problems.some((problem) => problem.alternatives.length > 0);
+  const pooled = assessment.problems.some((problem) => problem.alternatives.length > 0 || problem.bankGroup !== null);
   const { row, layout } = pooled
     ? await db.$transaction(async (tx) => {
         /**
@@ -702,6 +763,7 @@ export async function startOrResumeAttempt(args: {
             id: problem.id,
             position: problem.position,
             pool: [problem.problemVersionId, ...problem.alternatives.map((alternative) => alternative.problemVersionId)],
+            group: problem.bankGroup,
           })),
           previous,
           seed,

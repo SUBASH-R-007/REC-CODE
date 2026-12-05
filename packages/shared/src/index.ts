@@ -40,6 +40,7 @@ export * from "./exam-moderation";
 export * from "./exam-result";
 export * from "./exam-randomise";
 export * from "./exam-pools";
+export * from "./proctor-code";
 export * from "./paper-languages";
 export * from "./cidr";
 export * from "./seb";

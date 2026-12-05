@@ -281,14 +281,19 @@ describe.skipIf(!ENABLED)("authoring an assessment against recx_test", () => {
     const published = await actions.setAssessmentStatus({ assessmentId: id, to: "PUBLISHED" });
     expect(published.ok, published.ok ? "" : published.error).toBe(true);
 
-    // Published: the question set is fixed, and so are the terms.
-    const late = await actions.addAssessmentProblem({
-      assessmentId: id,
-      problemSlug: publishedProblemSlug,
-      position: "2",
-      points: "1",
-    });
+    // Published (trial-run change): the questions stay editable until the
+    // paper is opened for candidates.
+    const question = await db.assessmentProblem.findFirstOrThrow({ where: { assessmentId: id }, select: { id: true } });
+    const remarked = await actions.setQuestionPoints({ assessmentProblemId: question.id, points: "2" });
+    expect(remarked.ok, remarked.ok ? "" : remarked.error).toBe(true);
+
+    // Open: the question set is fixed, and so are the proctor mode and the
+    // placement flag, which candidates may be sitting under.
+    const opened = await actions.setAssessmentStatus({ assessmentId: id, to: "OPEN" });
+    expect(opened.ok, opened.ok ? "" : opened.error).toBe(true);
+    const late = await actions.setQuestionPoints({ assessmentProblemId: question.id, points: "3" });
     expect(late.ok).toBe(false);
+    if (!late.ok) expect(late.error).toMatch(/questions are fixed/);
     await expect(
       db.assessment.update({ where: { id }, data: { proctorMode: "ADVISORY" } }),
     ).rejects.toThrow();
@@ -308,8 +313,16 @@ describe.skipIf(!ENABLED)("authoring an assessment against recx_test", () => {
       const step = await actions.setAssessmentStatus({ assessmentId: id, to });
       expect(step.ok, step.ok ? "" : `${to}: ${step.error}`).toBe(true);
     }
+    // Reopening a closed paper is allowed (trial-run change), and audited.
     const back = await actions.setAssessmentStatus({ assessmentId: id, to: "OPEN" });
-    expect(back.ok).toBe(false);
+    expect(back.ok, back.ok ? "" : back.error).toBe(true);
+    for (const to of ["CLOSED", "ARCHIVED"] as const) {
+      const step = await actions.setAssessmentStatus({ assessmentId: id, to });
+      expect(step.ok, step.ok ? "" : `${to}: ${step.error}`).toBe(true);
+    }
+    // ARCHIVED is final.
+    const revived = await actions.setAssessmentStatus({ assessmentId: id, to: "OPEN" });
+    expect(revived.ok).toBe(false);
   }, 180_000);
   /**
    * The multiple-choice half of a paper (Phase 12r), as an author meets it.
@@ -407,7 +420,7 @@ describe.skipIf(!ENABLED)("authoring an assessment against recx_test", () => {
       if (!added.ok) expect(added.error).toMatch(/one numbered list|already a coding question/i);
     }, 90_000);
 
-    it("removes one while the paper is a draft, and refuses once published", async () => {
+    it("removes one while the paper is a draft, and refuses once it is open", async () => {
       const assessmentId = await draft();
       const added = await actions.addAssessmentMcq(mcq({ assessmentId, position: 60 }));
       expect(added.ok, added.ok ? "" : added.error).toBe(true);
@@ -416,15 +429,20 @@ describe.skipIf(!ENABLED)("authoring an assessment against recx_test", () => {
       expect(gone.ok, gone.ok ? "" : gone.error).toBe(true);
       expect(await db.assessmentMcq.count({ where: { id: added.data.id } })).toBe(0);
 
-      // And once the paper is published, the question set is fixed.
+      // Published, a question can still be added (trial-run change); once
+      // the paper is open for candidates, the question set is fixed.
       const kept = await actions.addAssessmentMcq(mcq({ assessmentId, position: 61 }));
       expect(kept.ok).toBe(true);
       await actions.addAssessmentProblem({ assessmentId, problemSlug: publishedProblemSlug, position: 62, points: 10 });
       const published = await actions.setAssessmentStatus({ assessmentId, to: "PUBLISHED" });
       expect(published.ok, published.ok ? "" : published.error).toBe(true);
-      const late = await actions.addAssessmentMcq(mcq({ assessmentId, position: 63 }));
+      const stillOpen = await actions.addAssessmentMcq(mcq({ assessmentId, position: 63 }));
+      expect(stillOpen.ok, stillOpen.ok ? "" : stillOpen.error).toBe(true);
+      const opened = await actions.setAssessmentStatus({ assessmentId, to: "OPEN" });
+      expect(opened.ok, opened.ok ? "" : opened.error).toBe(true);
+      const late = await actions.addAssessmentMcq(mcq({ assessmentId, position: 64 }));
       expect(late.ok).toBe(false);
-      if (!late.ok) expect(late.error).toMatch(/question set is fixed/i);
+      if (!late.ok) expect(late.error).toMatch(/questions are fixed/i);
     }, 120_000);
   });
 

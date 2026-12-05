@@ -15,6 +15,7 @@ import {
   scheduleExamSession,
   setAssessmentStatus,
 } from "@/server/actions/admin-assessments";
+import { campusInputToIso } from "./campus-time";
 
 /**
  * The assessment admin's forms (Phase 12a).
@@ -84,8 +85,8 @@ export function CreateAssessmentForm() {
             instructions: String(data.get("instructions") ?? ""),
             proctorMode: mode,
             affectsPlacementEligibility: placement,
-            opensAt: String(data.get("opensAt") ?? ""),
-            closesAt: String(data.get("closesAt") ?? ""),
+            opensAt: campusInputToIso(String(data.get("opensAt") ?? "")),
+            closesAt: campusInputToIso(String(data.get("closesAt") ?? "")),
             durationMinutes: String(data.get("durationMinutes") ?? ""),
             maxAttempts: String(data.get("maxAttempts") ?? "1"),
             maxFocusWarnings: String(data.get("maxFocusWarnings") ?? "3"),
@@ -495,8 +496,8 @@ export function ScheduleHallForm({ assessmentId, needsAllowlist }: { assessmentI
             assessmentId,
             label: String(data.get("label") ?? ""),
             room: String(data.get("room") ?? "") || null,
-            startsAt: String(data.get("startsAt") ?? ""),
-            endsAt: String(data.get("endsAt") ?? ""),
+            startsAt: campusInputToIso(String(data.get("startsAt") ?? "")),
+            endsAt: campusInputToIso(String(data.get("endsAt") ?? "")),
             capacity: String(data.get("capacity") ?? "60"),
             allowedCidrs: cidrs,
           });
@@ -561,10 +562,17 @@ export function StatusButtons({ assessmentId, status }: { assessmentId: string; 
   const [pending, start] = useTransition();
 
   const NEXT: Record<string, Array<{ to: string; label: string }>> = {
-    DRAFT: [{ to: "PUBLISHED", label: "Publish (the terms stop being editable)" }],
-    PUBLISHED: [{ to: "OPEN", label: "Open it for candidates" }],
+    DRAFT: [{ to: "PUBLISHED", label: "Publish" }],
+    // Questions stay editable after publishing, until this: once anybody
+    // can sit the paper, what they are asked is fixed.
+    PUBLISHED: [{ to: "OPEN", label: "Open it for candidates (questions are fixed from then on)" }],
     OPEN: [{ to: "CLOSED", label: "Close it" }],
-    CLOSED: [{ to: "ARCHIVED", label: "Archive it" }],
+    // Reopening: a paper closed too early, or one a cohort has to sit
+    // again, need not become a new paper.
+    CLOSED: [
+      { to: "OPEN", label: "Reopen it for candidates" },
+      { to: "ARCHIVED", label: "Archive it" },
+    ],
     ARCHIVED: [],
   };
 

@@ -29,6 +29,9 @@ import { questionSeed, xoshiro128ss } from "./exam-randomise";
  */
 const POOL_SALT = 0x5eed_9001;
 
+/** The same, for a random set's draw: a stream of its own again. */
+const SET_SALT = 0x5e7_b0a2;
+
 export interface PooledQuestion {
   /** The AssessmentProblem row -- the question, not the problem. */
   readonly id: string;
@@ -38,6 +41,13 @@ export interface PooledQuestion {
    * own first. A pool of one is an ordinary question.
    */
   readonly pool: readonly string[];
+  /**
+   * Random sets ("give each candidate n of these K, never one twice"):
+   * questions sharing a group draw n DIFFERENT problems from the union of
+   * their pools, n being how many questions the group has. Null or absent
+   * is an ordinary question or an ordinary pool.
+   */
+  readonly group?: string | null;
 }
 
 /**
@@ -81,7 +91,22 @@ export function drawPaper(args: {
   readonly seed: number;
 }): Map<string, string> {
   const drawn = new Map<string, string>();
+  const groups = new Map<string, PooledQuestion[]>();
   for (const question of args.questions) {
+    if (!question.group) continue;
+    const members = groups.get(question.group) ?? [];
+    members.push(question);
+    groups.set(question.group, members);
+  }
+  for (const question of args.questions) {
+    if (drawn.has(question.id)) continue;
+    const members = question.group ? groups.get(question.group) : undefined;
+    if (members !== undefined) {
+      for (const [id, version] of drawSet({ slots: members, previous: args.previous, seed: args.seed })) {
+        drawn.set(id, version);
+      }
+      continue;
+    }
     const before = args.previous?.get(question.id);
     drawn.set(
       question.id,
@@ -93,6 +118,55 @@ export function drawPaper(args: {
       }),
     );
   }
+  return drawn;
+}
+
+/**
+ * One random set: as many DIFFERENT problems as the set has questions,
+ * from everything any of its questions may be drawn from.
+ *
+ * The pools rule holds for a set as a whole: the candidate who started
+ * just before this one had some of the set's problems, and those are used
+ * only when there are not enough others to go round. The order the
+ * problems land in the set's numbers is random too, so two candidates with
+ * overlapping sets are unlikely to meet the same problem at the same
+ * number.
+ *
+ * Every question's own pool is part of the union, and the database keeps a
+ * version once per paper, so the union always has at least one problem per
+ * question; the fallback below covers a caller that broke that.
+ */
+function drawSet(args: {
+  readonly slots: readonly PooledQuestion[];
+  readonly previous: ReadonlyMap<string, string> | null;
+  readonly seed: number;
+}): Map<string, string> {
+  const slots = [...args.slots].sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+  const union = [...new Set(slots.flatMap((slot) => slot.pool))];
+  const before = new Set(
+    slots.map((slot) => args.previous?.get(slot.id)).filter((version): version is string => version !== undefined),
+  );
+  const random = xoshiro128ss(questionSeed((args.seed ^ SET_SALT) >>> 0, slots[0]?.position ?? 0));
+  const shuffle = (versions: string[]): string[] => {
+    for (let i = versions.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(random() * (i + 1));
+      [versions[i], versions[j]] = [versions[j]!, versions[i]!];
+    }
+    return versions;
+  };
+  const chosen = [
+    ...shuffle(union.filter((version) => !before.has(version))),
+    ...shuffle(union.filter((version) => before.has(version))),
+  ].slice(0, slots.length);
+
+  const drawn = new Map<string, string>();
+  slots.forEach((slot, i) => {
+    const version = chosen[i];
+    drawn.set(
+      slot.id,
+      version ?? drawFromPool({ pool: slot.pool, seed: args.seed, position: slot.position }),
+    );
+  });
   return drawn;
 }
 

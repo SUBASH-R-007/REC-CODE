@@ -224,7 +224,8 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
         { closesAt: new Date("2026-12-02T13:00:00.000Z") },
         { durationSec: 1800 },
         { maxAttempts: 3 },
-        { proctorMode: "ADVISORY" as const },
+        // Not the column default (ADVISORY): an update to the same value is no change.
+        { proctorMode: "REMOTE_MONITORED" as const },
       ]) {
         const message = await refused(() => db.assessment.update({ where: { id: row.id }, data }));
         expect(message).toMatch(/is closed/);

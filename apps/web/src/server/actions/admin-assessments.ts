@@ -1,5 +1,6 @@
 "use server";
 
+import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
@@ -17,6 +18,7 @@ import {
   parseCidr,
   parseSebKey,
   mayAffectPlacement,
+  makeProctorCode,
   requiresCidrAllowlist,
   type QuestionModeration,
 } from "@recx/shared";
@@ -41,11 +43,42 @@ import { acceptedLanguagesFor } from "@/lib/exam/language";
  * frozen problem version, and — new in Phase 12a — that an assessment is
  * always proctored.
  *
- * What these actions deliberately cannot do: change the terms of an
- * assessment that has left DRAFT. `Assessment_published_immutable` refuses
- * it in the database, and nothing here tries. A candidate's result must mean
- * what it meant when they sat it.
+ * What may change, and until when (trial-run fix, December 2026):
+ *
+ *   - **The terms** -- title, instructions, window, duration, attempts,
+ *     focus rules, audience -- until the paper is CLOSED. Every sitting
+ *     copies what it needs when it starts, so an edit reaches only the
+ *     sittings that start afterwards. The proctor mode and placement flag
+ *     only until it is OPEN, because candidates may be sitting under them.
+ *     `Assessment_published_immutable` holds the same lines in the
+ *     database. A CLOSED paper can be reopened, which is its own act.
+ *   - **The questions** -- add, remove, pool, edit, re-mark -- until the
+ *     paper is opened for candidates, and never once anybody has sat it:
+ *     a sitting's layout names its questions, and a question that changed
+ *     under it would be marked against something nobody was asked.
+ *
+ * A candidate's result must mean what it meant when they sat it; that is
+ * the line both rules keep.
  */
+
+/** The statuses in which a paper's questions may still change. */
+const QUESTIONS_EDITABLE: readonly string[] = ["DRAFT", "PUBLISHED"];
+const QUESTIONS_FIXED_MESSAGE =
+  "This paper's questions are fixed: it has been opened for candidates. Use moderation on the results page, or duplicate the paper.";
+
+/**
+ * Refuse a question edit once the paper has opened, or once anybody has
+ * sat it -- the second can only be true of a paper that opened, but it is
+ * the reason, so it is asked directly rather than inferred from a status.
+ */
+async function assertQuestionsEditable(assessmentId: string, status: string): Promise<void> {
+  if (!QUESTIONS_EDITABLE.includes(status)) throw new ValidationError(QUESTIONS_FIXED_MESSAGE);
+  const sat = await db.assessment.findUnique({
+    where: { id: assessmentId },
+    select: { _count: { select: { attempts: true } } },
+  });
+  if ((sat?._count.attempts ?? 0) > 0) throw new ValidationError(QUESTIONS_FIXED_MESSAGE);
+}
 
 const dateFromInput = (field: string) =>
   z
@@ -80,13 +113,7 @@ const intFromInput = (options: { min: number; max: number; label: string }) =>
 
 const idSchema = z.string().trim().min(1).max(64);
 
-const createSchema = z
-  .object({
-    slug: z
-      .string()
-      .trim()
-      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lower-case words joined by hyphens, e.g. cse-2027-midsem.")
-      .max(80),
+const termsObject = z.object({
     title: z.string().trim().min(1, "Give the assessment a title.").max(ASSESSMENT_LIMITS.title.max),
     instructions: z
       .string()
@@ -121,8 +148,10 @@ const createSchema = z
     audienceBatchYear: intFromInput({ min: 2000, max: 2100, label: "The batch" }).nullable().optional(),
     audienceDepartmentCode: z.string().trim().max(16).nullable().optional(),
     audienceSection: z.string().trim().max(4).nullable().optional(),
-  })
-  .superRefine((value, ctx) => {
+  });
+
+/** The rules the terms keep together, for a new paper and an edited one alike. */
+function refineTerms(value: z.infer<typeof termsObject>, ctx: z.RefinementCtx): void {
     if (value.closesAt <= value.opensAt) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -148,7 +177,17 @@ const createSchema = z
         message: "A section needs a batch and a department too.",
       });
     }
-  });
+}
+
+const createSchema = termsObject
+  .extend({
+    slug: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lower-case words joined by hyphens, e.g. cse-2027-midsem.")
+      .max(80),
+  })
+  .superRefine(refineTerms);
 export type CreateAssessmentInput = z.input<typeof createSchema>;
 
 export async function createAssessment(
@@ -238,9 +277,7 @@ export async function addAssessmentProblem(
       select: { id: true, slug: true, status: true },
     });
     if (!assessment) throw new NotFoundError("That assessment was not found.");
-    if (assessment.status !== "DRAFT") {
-      throw new ValidationError("A published assessment's question set is fixed. Create another assessment instead.");
-    }
+    await assertQuestionsEditable(assessment.id, assessment.status);
 
     // The mirror of the check in addAssessmentMcq: one numbered list, and
     // the author hears about it in words rather than as a reference code.
@@ -466,9 +503,7 @@ export async function addAssessmentMcq(
       select: { id: true, status: true },
     });
     if (!assessment) throw new NotFoundError("That assessment was not found.");
-    if (assessment.status !== "DRAFT") {
-      throw new ValidationError("A published assessment's question set is fixed. Create another assessment instead.");
-    }
+    await assertQuestionsEditable(assessment.id, assessment.status);
 
     const options = parsed.options
       .split(/\r?\n/)
@@ -541,9 +576,7 @@ export async function removeAssessmentMcq(
       select: { id: true, position: true, assessment: { select: { id: true, status: true } } },
     });
     if (!row) throw new NotFoundError("That question was not found.");
-    if (row.assessment.status !== "DRAFT") {
-      throw new ValidationError("A published assessment's question set is fixed.");
-    }
+    await assertQuestionsEditable(row.assessment.id, row.assessment.status);
     await db.assessmentMcq.delete({ where: { id: row.id } });
     await audit({
       actorId: actor.id,
@@ -583,14 +616,13 @@ export async function removeAssessmentProblem(
         position: true,
         points: true,
         allowedLanguages: true,
+        bankGroup: true,
         assessment: { select: { id: true, status: true } },
         alternatives: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { problemVersionId: true } },
       },
     });
     if (!row) throw new NotFoundError("That question was not found.");
-    if (row.assessment.status !== "DRAFT") {
-      throw new ValidationError("A published assessment's question set is fixed.");
-    }
+    await assertQuestionsEditable(row.assessment.id, row.assessment.status);
     const [next, ...rest] = row.alternatives;
     if (next === undefined) {
       await db.assessmentProblem.delete({ where: { id: row.id } });
@@ -606,6 +638,8 @@ export async function removeAssessmentProblem(
             position: row.position,
             points: row.points,
             allowedLanguages: row.allowedLanguages,
+            // A random set keeps its number: only the problem left it.
+            bankGroup: row.bankGroup,
           },
           select: { id: true },
         });
@@ -654,9 +688,7 @@ export async function removeAssessmentProblemAlternative(
       },
     });
     if (!row) throw new NotFoundError("That problem was not found in this question's pool.");
-    if (row.assessment.status !== "DRAFT") {
-      throw new ValidationError("A published assessment's question set is fixed.");
-    }
+    await assertQuestionsEditable(row.assessment.id, row.assessment.status);
     await db.assessmentProblemAlternative.delete({ where: { id: row.id } });
     // The question's own problem plus the alternatives left after this one.
     const poolSize = row.assessmentProblem._count.alternatives;
@@ -763,7 +795,9 @@ const NEXT: Record<string, readonly string[]> = {
   DRAFT: ["PUBLISHED", "ARCHIVED"],
   PUBLISHED: ["OPEN", "ARCHIVED"],
   OPEN: ["CLOSED"],
-  CLOSED: ["ARCHIVED"],
+  // Reopening (trial-run fix): a paper closed too early, or one a cohort
+  // has to sit again, need not become a new paper. Audited like every move.
+  CLOSED: ["OPEN", "ARCHIVED"],
   ARCHIVED: [],
 };
 
@@ -1147,6 +1181,7 @@ export async function setQuestionLanguages(
         id: true,
         position: true,
         allowedLanguages: true,
+        bankGroup: true,
         assessment: { select: { id: true, slug: true, status: true, allowedLanguages: true } },
         problemVersion: { select: { title: true } },
       },
@@ -1189,7 +1224,15 @@ export async function setQuestionLanguages(
       throw new ConflictError("That is already what this question accepts.");
     }
 
-    await db.assessmentProblem.update({ where: { id: question.id }, data: { allowedLanguages: wanted } });
+    // A random set's numbers accept the same languages, since any of its
+    // problems may land at any of them: they move together.
+    await db.assessmentProblem.updateMany({
+      where:
+        question.bankGroup === null
+          ? { id: question.id }
+          : { assessmentId: question.assessment.id, bankGroup: question.bankGroup },
+      data: { allowedLanguages: wanted },
+    });
 
     await audit({
       actorId: actor.id,
@@ -1435,6 +1478,8 @@ export async function duplicateAssessment(
             points: true,
             problemVersionId: true,
             allowedLanguages: true,
+            // Random sets too: a set's name is only unique within its paper.
+            bankGroup: true,
             // Question pools travel with the copy, at the same revisions.
             alternatives: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { problemVersionId: true } },
           },
@@ -1492,6 +1537,7 @@ export async function duplicateAssessment(
             position: problem.position,
             points: problem.points,
             allowedLanguages: problem.allowedLanguages,
+            bankGroup: problem.bankGroup,
           })),
         });
         const pooled = source.problems.filter((problem) => problem.alternatives.length > 0);
@@ -1549,4 +1595,526 @@ export async function duplicateAssessment(
     revalidatePath("/admin/assessments");
     return { id: copy.id, slug: copy.slug, questions };
   }, "duplicateAssessment");
+}
+
+// ── Trial-run fixes (December 2026) ────────────────────────────────────
+
+const proctorCodeSchema = z.object({
+  assessmentId: idSchema,
+  /** "on" makes one if there is none, "regenerate" replaces it, "off" removes it. */
+  mode: z.enum(["on", "off", "regenerate"]),
+});
+export type SetAssessmentProctorCodeInput = z.input<typeof proctorCodeSchema>;
+
+/**
+ * The proctor code: an optional code the invigilator reads out in the room,
+ * typed by each candidate on the readiness page before a sitting starts.
+ *
+ * Made by the server, never typed by staff, so it is always six characters
+ * from the unambiguous alphabet and never "123456". Changeable at any time
+ * before the paper is archived -- regenerating mid-exam is how a code that
+ * leaked out of the room is withdrawn, and it does not touch anybody
+ * already sitting (a reload of the exam page never asks again). The code
+ * itself is not put in the audit row: the row records that it changed.
+ */
+export async function setAssessmentProctorCode(
+  input: SetAssessmentProctorCodeInput,
+): Promise<ActionResult<{ proctorCode: string | null }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = proctorCodeSchema.parse(input);
+    const assessment = await db.assessment.findUnique({
+      where: { id: parsed.assessmentId },
+      select: { id: true, slug: true, status: true, proctorCode: true },
+    });
+    if (!assessment) throw new NotFoundError("That assessment was not found.");
+    if (assessment.status === "ARCHIVED") throw new ValidationError("An archived assessment cannot be changed.");
+
+    const next =
+      parsed.mode === "off"
+        ? null
+        : parsed.mode === "on" && assessment.proctorCode !== null
+          ? assessment.proctorCode
+          : makeProctorCode((n) => randomInt(n));
+    if (next === assessment.proctorCode) return { proctorCode: next };
+
+    await db.assessment.update({ where: { id: assessment.id }, data: { proctorCode: next } });
+    await audit({
+      actorId: actor.id,
+      action: "assessment.proctor_code_changed",
+      entityType: "Assessment",
+      entityId: assessment.id,
+      sensitivity: "SENSITIVE",
+      metadata: {
+        slug: assessment.slug,
+        mode: parsed.mode,
+        enabled: String(next !== null),
+        status: assessment.status,
+      },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(`/admin/assessments/${assessment.id}`);
+    return { proctorCode: next };
+  }, "setAssessmentProctorCode");
+}
+
+const termsSchema = termsObject.extend({ assessmentId: idSchema }).superRefine(refineTerms);
+export type UpdateAssessmentTermsInput = z.input<typeof termsSchema>;
+
+/** The terms an edit compares, for the audit row's list of what moved. */
+const AUDITED_TERMS = [
+  "title",
+  "opensAt",
+  "closesAt",
+  "durationSec",
+  "maxAttempts",
+  "maxFocusWarnings",
+  "onLimit",
+  "strictMode",
+  "refuseOutsidePaste",
+  "sitInPopup",
+  "proctorMode",
+  "affectsPlacementEligibility",
+  "audienceBatchYear",
+  "audienceDepartmentCode",
+  "audienceSection",
+] as const;
+
+/**
+ * Change a paper's terms (trial-run fix): "the admin can change the details
+ * of the test, including timing and attempts, as long as the test is not
+ * marked closed."
+ *
+ *   - DRAFT and PUBLISHED: everything.
+ *   - OPEN: everything but the proctor mode and the placement flag, which
+ *     candidates may be sitting under right now. A new window, duration
+ *     or attempt limit reaches the sittings that start afterwards; a
+ *     sitting in progress keeps the deadline it started with.
+ *   - CLOSED and ARCHIVED: nothing. Reopen a closed paper first.
+ *
+ * The same rules a new paper keeps (`refineTerms`), plus one a new paper
+ * cannot hit: moving a published paper to a lab-supervised mode needs
+ * every hall it already has to carry a network allowlist, since the
+ * allowlist is the enforcement.
+ */
+export async function updateAssessmentTerms(
+  input: UpdateAssessmentTermsInput,
+): Promise<ActionResult<{ changed: string[] }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = termsSchema.parse(input);
+
+    const current = await db.assessment.findUnique({
+      where: { id: parsed.assessmentId },
+      select: {
+        id: true,
+        slug: true,
+        status: true,
+        title: true,
+        instructions: true,
+        opensAt: true,
+        closesAt: true,
+        durationSec: true,
+        maxAttempts: true,
+        maxFocusWarnings: true,
+        onLimit: true,
+        strictMode: true,
+        refuseOutsidePaste: true,
+        sitInPopup: true,
+        proctorMode: true,
+        affectsPlacementEligibility: true,
+        audienceBatchYear: true,
+        audienceDepartmentCode: true,
+        audienceSection: true,
+        sessions: { select: { allowedCidrs: true } },
+      },
+    });
+    if (!current) throw new NotFoundError("That assessment was not found.");
+    if (current.status === "CLOSED" || current.status === "ARCHIVED") {
+      throw new ValidationError(
+        current.status === "CLOSED"
+          ? "This assessment is closed, so its terms are the ones it was sat under. Reopen it to change them."
+          : "An archived assessment cannot be changed.",
+      );
+    }
+
+    const next = {
+      title: parsed.title,
+      instructions: parsed.instructions,
+      opensAt: parsed.opensAt,
+      closesAt: parsed.closesAt,
+      durationSec: parsed.durationMinutes * 60,
+      maxAttempts: parsed.maxAttempts,
+      maxFocusWarnings: parsed.maxFocusWarnings,
+      onLimit: parsed.onLimit,
+      strictMode: parsed.strictMode,
+      refuseOutsidePaste: parsed.refuseOutsidePaste,
+      sitInPopup: parsed.sitInPopup,
+      proctorMode: parsed.proctorMode as typeof current.proctorMode,
+      affectsPlacementEligibility: parsed.affectsPlacementEligibility,
+      audienceBatchYear: parsed.audienceBatchYear ?? null,
+      audienceDepartmentCode: parsed.audienceDepartmentCode || null,
+      audienceSection: parsed.audienceSection || null,
+    };
+
+    if (
+      current.status === "OPEN" &&
+      (next.proctorMode !== current.proctorMode ||
+        next.affectsPlacementEligibility !== current.affectsPlacementEligibility)
+    ) {
+      throw new ValidationError(
+        "This assessment is open, so candidates may be sitting it: its proctor mode and placement setting cannot change now.",
+      );
+    }
+    if (
+      requiresCidrAllowlist(next.proctorMode) &&
+      current.status !== "DRAFT" &&
+      (current.sessions.length === 0 || current.sessions.some((hall) => hall.allowedCidrs.length === 0))
+    ) {
+      throw new ValidationError(
+        "A lab-supervised assessment needs every hall to have its network allowlist. Schedule or fix the halls first.",
+      );
+    }
+
+    const comparable = (value: unknown) => (value instanceof Date ? value.toISOString() : value);
+    const changed = AUDITED_TERMS.filter((key) => comparable(next[key]) !== comparable(current[key]));
+    const instructionsChanged = next.instructions !== current.instructions;
+    if (changed.length === 0 && !instructionsChanged) return { changed: [] };
+
+    // Conditional on the status it was read in, so a paper closed in the
+    // meantime is refused rather than edited.
+    const moved = await db.assessment.updateMany({
+      where: { id: current.id, status: current.status },
+      data: next,
+    });
+    if (moved.count !== 1) throw new ConflictError("Somebody else changed this assessment. Reload the page.");
+
+    await audit({
+      actorId: actor.id,
+      action: "assessment.terms_changed",
+      entityType: "Assessment",
+      entityId: current.id,
+      sensitivity: "SENSITIVE",
+      metadata: {
+        slug: current.slug,
+        status: current.status,
+        changed: Object.fromEntries(
+          changed.map((key) => [key, { from: String(comparable(current[key])), to: String(comparable(next[key])) }]),
+        ),
+        ...(instructionsChanged ? { instructions: "changed" } : {}),
+      },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath("/admin/assessments");
+    revalidatePath(`/admin/assessments/${current.id}`);
+    return { changed: [...changed, ...(instructionsChanged ? ["instructions"] : [])] };
+  }, "updateAssessmentTerms");
+}
+
+const updateMcqSchema = z.object({
+  assessmentMcqId: idSchema,
+  points: intFromInput({ min: 1, max: 10_000, label: "Points" }),
+  stem: z.string().trim().min(1, "Write the question.").max(4_000, "That question is too long."),
+  options: z.string().max(4_000, "Those options are too long."),
+  /** 1-based, as the author sees them. */
+  answer: intFromInput({ min: 1, max: 8, label: "The answer" }),
+  explanation: z.string().trim().max(4_000, "That note is too long.").nullable().optional(),
+});
+export type UpdateAssessmentMcqInput = z.input<typeof updateMcqSchema>;
+
+/**
+ * Edit a multiple-choice question in place (trial-run fix), until the
+ * paper opens. The same rules as adding one: two to eight distinct
+ * options, one per line, and an answer that is one of them.
+ */
+export async function updateAssessmentMcq(
+  input: UpdateAssessmentMcqInput,
+): Promise<ActionResult<{ position: number; options: number }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = updateMcqSchema.parse(input);
+    const row = await db.assessmentMcq.findUnique({
+      where: { id: parsed.assessmentMcqId },
+      select: { id: true, position: true, assessment: { select: { id: true, status: true } } },
+    });
+    if (!row) throw new NotFoundError("That question was not found.");
+    await assertQuestionsEditable(row.assessment.id, row.assessment.status);
+
+    const options = parsed.options
+      .split(/\r?\n/)
+      .map((option) => option.trim())
+      .filter((option) => option.length > 0);
+    if (options.length < 2) throw new ValidationError("Give at least two options, one per line. One option is not a choice.");
+    if (options.length > 8) throw new ValidationError("Eight options is the most a question can have.");
+    if (new Set(options).size !== options.length) throw new ValidationError("Two of those options are identical.");
+    if (parsed.answer > options.length) {
+      throw new ValidationError(`There are only ${options.length} options, so the answer cannot be number ${parsed.answer}.`);
+    }
+
+    await db.assessmentMcq.update({
+      where: { id: row.id },
+      data: {
+        stem: parsed.stem,
+        options,
+        correctIndex: parsed.answer - 1,
+        points: parsed.points,
+        explanation: parsed.explanation || null,
+      },
+    });
+    await audit({
+      actorId: actor.id,
+      action: "assessment.mcq_edited",
+      entityType: "Assessment",
+      entityId: row.assessment.id,
+      sensitivity: "SENSITIVE",
+      // Never the answer, as when it was added.
+      metadata: { position: String(row.position), options: String(options.length), points: String(parsed.points) },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(`/admin/assessments/${row.assessment.id}`);
+    return { position: row.position, options: options.length };
+  }, "updateAssessmentMcq");
+}
+
+const pointsSchema = z.object({
+  assessmentProblemId: idSchema,
+  points: intFromInput({ min: 1, max: 10_000, label: "Points" }),
+});
+export type SetQuestionPointsInput = z.input<typeof pointsSchema>;
+
+/**
+ * Re-mark a coding question (trial-run fix), until the paper opens. Every
+ * question of a random set is worth the same -- a candidate is given any
+ * of its problems at any of its numbers -- so a set's questions move
+ * together.
+ */
+export async function setQuestionPoints(
+  input: SetQuestionPointsInput,
+): Promise<ActionResult<{ position: number; points: number; questions: number }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = pointsSchema.parse(input);
+    const row = await db.assessmentProblem.findUnique({
+      where: { id: parsed.assessmentProblemId },
+      select: { id: true, position: true, points: true, bankGroup: true, assessment: { select: { id: true, status: true } } },
+    });
+    if (!row) throw new NotFoundError("That question was not found.");
+    await assertQuestionsEditable(row.assessment.id, row.assessment.status);
+
+    const moved = await db.assessmentProblem.updateMany({
+      where:
+        row.bankGroup === null
+          ? { id: row.id }
+          : { assessmentId: row.assessment.id, bankGroup: row.bankGroup },
+      data: { points: parsed.points },
+    });
+    await audit({
+      actorId: actor.id,
+      action: "assessment.question_points_changed",
+      entityType: "Assessment",
+      entityId: row.assessment.id,
+      sensitivity: "SENSITIVE",
+      metadata: {
+        position: String(row.position),
+        from: String(row.points),
+        to: String(parsed.points),
+        questions: String(moved.count),
+      },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(`/admin/assessments/${row.assessment.id}`);
+    return { position: row.position, points: parsed.points, questions: moved.count };
+  }, "setQuestionPoints");
+}
+
+// ── Random sets ────────────────────────────────────────────────────────
+
+const randomSetSchema = z.object({
+  assessmentId: idSchema,
+  /** The coding questions to gather, as AssessmentProblem ids. */
+  questionIds: z.array(idSchema).min(2, "Tick at least two questions to make a set.").max(200),
+  /** How many each candidate is given: the set keeps this many numbers. */
+  count: intFromInput({ min: 1, max: 100, label: "The number each candidate gets" }),
+  points: intFromInput({ min: 1, max: 10_000, label: "Points" }),
+});
+export type MakeRandomSetInput = z.input<typeof randomSetSchema>;
+
+/**
+ * Random sets (trial-run request): "give a list of questions and hand each
+ * candidate n of them at random, without repetition."
+ *
+ * Made from coding questions already on the paper, so every problem has
+ * already passed the pinning rules `addAssessmentProblem` keeps. The set
+ * keeps the n lowest of their numbers; every other problem ticked (and any
+ * problem already pooled under one of them) becomes one more problem the
+ * set's numbers draw from. When a candidate starts, `drawPaper` gives them
+ * n DIFFERENT problems out of the whole set, avoiding the ones the
+ * candidate who started just before them had, in a random order.
+ *
+ * Every number of a set is worth the same, since any problem may land at
+ * any of them, and accepts the same languages -- so the questions ticked
+ * must already agree on languages, and `points` is set on all of them.
+ *
+ * All of it in one transaction holding the paper's row, so it cannot
+ * interleave with the paper being opened: questions are fixed the moment
+ * anybody can sit it.
+ */
+export async function makeRandomSet(
+  input: MakeRandomSetInput,
+): Promise<ActionResult<{ positions: number[]; problems: number; count: number }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = randomSetSchema.parse(input);
+    const ids = [...new Set(parsed.questionIds)];
+    if (ids.length < 2) throw new ValidationError("Tick at least two questions to make a set.");
+
+    const result = await db.$transaction(async (tx) => {
+      const [paper] = await tx.$queryRaw<Array<{ id: string; status: string; slug: string }>>`
+        SELECT "id", "status"::text AS "status", "slug" FROM "public"."Assessment"
+         WHERE "id" = ${parsed.assessmentId} FOR UPDATE`;
+      if (!paper) throw new NotFoundError("That assessment was not found.");
+      if (!QUESTIONS_EDITABLE.includes(paper.status)) throw new ValidationError(QUESTIONS_FIXED_MESSAGE);
+      // Counted through the paper, as `assertQuestionsEditable` does: whether
+      // anybody at all has sat it, not who.
+      const sat = await tx.assessment.findUnique({
+        where: { id: paper.id },
+        select: { _count: { select: { attempts: true } } },
+      });
+      if ((sat?._count.attempts ?? 0) > 0) throw new ValidationError(QUESTIONS_FIXED_MESSAGE);
+
+      const rows = await tx.assessmentProblem.findMany({
+        where: { id: { in: ids }, assessmentId: paper.id },
+        orderBy: { position: "asc" },
+        select: {
+          id: true,
+          position: true,
+          bankGroup: true,
+          allowedLanguages: true,
+          moderation: true,
+          problemVersionId: true,
+          alternatives: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { problemVersionId: true } },
+        },
+      });
+      if (rows.length !== ids.length) throw new NotFoundError("One of those questions is not on this paper.");
+      const grouped = rows.find((row) => row.bankGroup !== null);
+      if (grouped) {
+        throw new ValidationError(
+          `Question ${grouped.position} is already in a random set. Split that set first, or leave it out.`,
+        );
+      }
+      const languages = (row: (typeof rows)[number]) => normalisePaperLanguages(row.allowedLanguages).join(",");
+      if (rows.some((row) => languages(row) !== languages(rows[0]!))) {
+        throw new ValidationError(
+          "Those questions accept different languages. Every number of a set must accept the same, since any problem may land at any of them: make them match first.",
+        );
+      }
+      if (rows.some((row) => row.moderation !== "NONE")) {
+        throw new ValidationError("One of those questions has been awarded or withdrawn, so it cannot join a set.");
+      }
+
+      const problems = rows.flatMap((row) => [row.problemVersionId, ...row.alternatives.map((a) => a.problemVersionId)]);
+      if (parsed.count >= problems.length) {
+        throw new ValidationError(
+          `Those questions hold ${problems.length} problems, so a candidate given ${parsed.count} would get all of them. Give fewer than ${problems.length}, or tick more questions.`,
+        );
+      }
+      if (parsed.count > rows.length) {
+        throw new ValidationError(
+          `Tick at least ${parsed.count} questions: the set uses their numbers, one per problem a candidate is given.`,
+        );
+      }
+
+      const slots = rows.slice(0, parsed.count);
+      const folded = rows.slice(parsed.count);
+      // The problems that lose their own number, in paper order, dealt out
+      // over the set's numbers so no number carries them all.
+      const moving = folded.flatMap((row) => [row.problemVersionId, ...row.alternatives.map((a) => a.problemVersionId)]);
+      if (folded.length > 0) {
+        // Cascades to their alternatives; every version is re-pinned below.
+        await tx.assessmentProblem.deleteMany({ where: { id: { in: folded.map((row) => row.id) } } });
+      }
+      if (moving.length > 0) {
+        try {
+          await tx.assessmentProblemAlternative.createMany({
+            data: moving.map((problemVersionId, i) => ({
+              assessmentProblemId: slots[i % slots.length]!.id,
+              assessmentId: paper.id,
+              problemVersionId,
+            })),
+          });
+        } catch {
+          // The pin rules are re-checked on every alternative: a problem
+          // held for quality since it was added cannot move. Nothing has
+          // changed -- the transaction is rolled back with this.
+          throw new ValidationError(
+            "One of those problems can no longer be pinned to a paper (it may have been put on hold since it was added). Remove it from the paper, then make the set.",
+          );
+        }
+      }
+      const group = `set-${randomInt(2 ** 40).toString(36)}`;
+      await tx.assessmentProblem.updateMany({
+        where: { id: { in: slots.map((slot) => slot.id) } },
+        data: { bankGroup: group, points: parsed.points },
+      });
+      return { paper, positions: slots.map((slot) => slot.position), problems: problems.length, folded };
+    });
+
+    await audit({
+      actorId: actor.id,
+      action: "assessment.random_set_made",
+      entityType: "Assessment",
+      entityId: result.paper.id,
+      sensitivity: "SENSITIVE",
+      metadata: {
+        slug: result.paper.slug,
+        positions: result.positions.join(","),
+        folded: result.folded.map((row) => row.position).join(","),
+        problems: String(result.problems),
+        count: String(parsed.count),
+        points: String(parsed.points),
+      },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(`/admin/assessments/${result.paper.id}`);
+    return { positions: result.positions, problems: result.problems, count: parsed.count };
+  }, "makeRandomSet");
+}
+
+const splitSetSchema = z.object({ assessmentProblemId: idSchema });
+export type SplitRandomSetInput = z.input<typeof splitSetSchema>;
+
+/**
+ * Undo a random set: its numbers become ordinary pools again, each keeping
+ * the problems listed under it (one of them per candidate). A problem can
+ * then be taken out of a pool, or the set made again differently.
+ */
+export async function splitRandomSet(
+  input: SplitRandomSetInput,
+): Promise<ActionResult<{ questions: number }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = splitSetSchema.parse(input);
+    const row = await db.assessmentProblem.findUnique({
+      where: { id: parsed.assessmentProblemId },
+      select: { bankGroup: true, assessment: { select: { id: true, slug: true, status: true } } },
+    });
+    if (!row) throw new NotFoundError("That question was not found.");
+    if (row.bankGroup === null) throw new ValidationError("That question is not in a random set.");
+    await assertQuestionsEditable(row.assessment.id, row.assessment.status);
+    const moved = await db.assessmentProblem.updateMany({
+      where: { assessmentId: row.assessment.id, bankGroup: row.bankGroup },
+      data: { bankGroup: null },
+    });
+    await audit({
+      actorId: actor.id,
+      action: "assessment.random_set_split",
+      entityType: "Assessment",
+      entityId: row.assessment.id,
+      sensitivity: "SENSITIVE",
+      metadata: { slug: row.assessment.slug, questions: String(moved.count) },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(`/admin/assessments/${row.assessment.id}`);
+    return { questions: moved.count };
+  }, "splitRandomSet");
 }

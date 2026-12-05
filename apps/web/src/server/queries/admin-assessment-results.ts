@@ -271,6 +271,7 @@ export async function getAssessmentResults(
             // Question pools: a candidate's answer to this question may be
             // against any of these, whichever they drew.
             alternatives: { select: { problemVersionId: true } },
+            bankGroup: true,
           },
         },
         mcqs: {
@@ -477,6 +478,7 @@ interface Paper {
     readonly problemVersionId: string;
     readonly problemVersion: { readonly title: string; readonly problem: { readonly displayCode: string } };
     readonly alternatives: ReadonlyArray<{ readonly problemVersionId: string }>;
+    readonly bankGroup: string | null;
     readonly moderation: QuestionModeration;
     readonly moderationReason: string | null;
   }>;
@@ -633,13 +635,23 @@ function summarise(rows: readonly AttemptResultRow[], paper: Paper, rejudgeable:
         moderation: problem.moderation,
         moderationReason: problem.moderationReason,
         position: problem.position,
-        label:
-          `${problem.problemVersion.problem.displayCode} · ${problem.problemVersion.title}` +
-          // A pool is marked as one question; say so, or the label names
-          // a problem most of the cohort never saw.
-          (problem.alternatives.length > 0
-            ? ` (or ${problem.alternatives.length} other${problem.alternatives.length === 1 ? "" : "s"}, drawn per candidate)`
-            : ""),
+        label: (() => {
+          // A random set: any of its problems may be at this number, so
+          // the label names the set rather than one problem of it.
+          if (problem.bankGroup !== null) {
+            const set = paper.problems.filter((other) => other.bankGroup === problem.bankGroup);
+            const problems = set.reduce((sum, other) => sum + 1 + other.alternatives.length, 0);
+            return `Random set: ${set.length} of ${problems} problems, drawn per candidate`;
+          }
+          return (
+            `${problem.problemVersion.problem.displayCode} · ${problem.problemVersion.title}` +
+            // A pool is marked as one question; say so, or the label names
+            // a problem most of the cohort never saw.
+            (problem.alternatives.length > 0
+              ? ` (or ${problem.alternatives.length} other${problem.alternatives.length === 1 ? "" : "s"}, drawn per candidate)`
+              : "")
+          );
+        })(),
         maxPoints: problem.points,
         fullMarks: marks.filter((m) => m.outcome === "accepted").length,
         partial: marks.filter((m) => m.outcome === "partial").length,

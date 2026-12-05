@@ -16,6 +16,7 @@ import {
   PROCTORING_CONSENT_LABEL,
   PROCTORING_CONSENT_POINTS,
 } from "@recx/shared/consent";
+import { PROCTOR_CODE_LENGTH, normaliseProctorCode } from "@recx/shared/proctor-code";
 import { recordProctoringConsent } from "@/server/actions/consent";
 import { clockSkew, powerState, type ClockSkew, type PowerState } from "@/lib/exam/machine-readiness";
 
@@ -81,6 +82,7 @@ export function ReadinessCheck({
   fullscreenHeld = false,
   alreadyConsented = false,
   consentContact,
+  needsProctorCode = false,
 }: {
   readonly slug: string;
   readonly durationMinutes: number;
@@ -129,6 +131,12 @@ export function ReadinessCheck({
   readonly alreadyConsented?: boolean;
   /** The named contact SPEC §6 asks to be on screen; null until one is set. */
   readonly consentContact?: { name: string; email: string; office: string | null } | null;
+  /**
+   * The paper has a proctor code (trial-run fix): the Start form asks for
+   * it and the start route checks it. Only whether one exists ever reaches
+   * this page.
+   */
+  readonly needsProctorCode?: boolean;
 }) {
   const [passed, setPassed] = useState<Record<CheckId, boolean>>({
     // Already true inside REC Exam Browser: the application holds the
@@ -231,7 +239,9 @@ export function ReadinessCheck({
     };
   }, []);
 
-  const ready = Object.values(passed).every(Boolean) && consented;
+  const [proctorCode, setProctorCode] = useState("");
+  const codeTyped = !needsProctorCode || normaliseProctorCode(proctorCode).length === PROCTOR_CODE_LENGTH;
+  const ready = Object.values(passed).every(Boolean) && consented && codeTyped;
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8 p-6">
@@ -462,6 +472,31 @@ export function ReadinessCheck({
             opened.focus();
           }}
         >
+          {needsProctorCode ? (
+            <div className="mb-3">
+              <label htmlFor="proctor-code" className="block text-sm font-medium text-text">
+                Proctor code
+              </label>
+              <p id="proctor-code-hint" className="text-xs text-text-secondary">
+                Your invigilator gives this to the room. Six letters and numbers.
+              </p>
+              <input
+                id="proctor-code"
+                name="proctorCode"
+                value={proctorCode}
+                onChange={(event) => setProctorCode(event.target.value)}
+                aria-describedby="proctor-code-hint"
+                required
+                maxLength={12}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                inputMode="text"
+                className="mt-1 w-40 rounded-md border border-border bg-surface px-3 py-2 font-mono text-base uppercase tracking-widest text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              />
+            </div>
+          ) : null}
           <button
             type="submit"
             disabled={!ready}
@@ -476,7 +511,9 @@ export function ReadinessCheck({
         </form>
         {!ready ? (
           <p className="text-xs text-text-secondary">
-            Finish the checks above and tick the box to start. Your clock starts when you do.
+            {needsProctorCode
+              ? "Finish the checks above, tick the box and type the proctor code to start. Your clock starts when you do."
+              : "Finish the checks above and tick the box to start. Your clock starts when you do."}
           </p>
         ) : null}
       </div>

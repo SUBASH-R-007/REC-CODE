@@ -138,3 +138,105 @@ describe("questionVersionFor: which problem a finished paper is marked against",
     ).toBe("pv-1");
   });
 });
+
+describe("drawPaper: random sets (n of K, never one twice)", () => {
+  // Three numbers drawing from six problems, beside an ordinary question.
+  const paper = [
+    { id: "q1", position: 1, pool: ["pv-1"] },
+    { id: "s2", position: 2, pool: ["pv-a", "pv-d"], group: "set-1" },
+    { id: "s3", position: 3, pool: ["pv-b", "pv-e"], group: "set-1" },
+    { id: "s4", position: 4, pool: ["pv-c", "pv-f"], group: "set-1" },
+  ];
+  const SET = ["pv-a", "pv-b", "pv-c", "pv-d", "pv-e", "pv-f"];
+  const setOf = (drawn: Map<string, string>) => ["s2", "s3", "s4"].map((id) => drawn.get(id)!);
+
+  it("gives every candidate as many DIFFERENT problems as the set has numbers, all from the set", () => {
+    for (let seed = 0; seed < 2_000; seed++) {
+      const drawn = drawPaper({ questions: paper, previous: null, seed: seed * 2_654_435_761 });
+      const set = setOf(drawn);
+      expect(new Set(set).size).toBe(3);
+      for (const version of set) expect(SET).toContain(version);
+      expect(drawn.get("q1")).toBe("pv-1");
+    }
+  });
+
+  it("any problem may land at any of the set's numbers, not only its own pool's", () => {
+    const at = new Map<string, Set<string>>();
+    for (let seed = 0; seed < 3_000; seed++) {
+      const drawn = drawPaper({ questions: paper, previous: null, seed: seed * 7_919 + 1 });
+      for (const id of ["s2", "s3", "s4"]) {
+        const seen = at.get(id) ?? new Set<string>();
+        seen.add(drawn.get(id)!);
+        at.set(id, seen);
+      }
+    }
+    for (const id of ["s2", "s3", "s4"]) expect([...at.get(id)!].sort()).toEqual(SET);
+  });
+
+  it("two candidates starting one after the other share no problem while the set has enough to go round", () => {
+    let previous: Map<string, string> | null = null;
+    for (let candidate = 0; candidate < 1_000; candidate++) {
+      const drawn = drawPaper({ questions: paper, previous, seed: (candidate * 2_246_822_519) >>> 0 });
+      if (previous !== null) {
+        const before = new Set(setOf(previous));
+        for (const version of setOf(drawn)) expect(before.has(version)).toBe(false);
+      }
+      previous = drawn;
+    }
+  });
+
+  it("with fewer than twice as many problems as numbers, reuses as few of the predecessor's as it can", () => {
+    const tight = [
+      { id: "t1", position: 1, pool: ["pv-a", "pv-d"], group: "g" },
+      { id: "t2", position: 2, pool: ["pv-b"], group: "g" },
+      { id: "t3", position: 3, pool: ["pv-c"], group: "g" },
+    ];
+    const previous = new Map([
+      ["t1", "pv-a"],
+      ["t2", "pv-b"],
+      ["t3", "pv-c"],
+    ]);
+    for (let seed = 0; seed < 500; seed++) {
+      const drawn = drawPaper({ questions: tight, previous, seed });
+      const set = ["t1", "t2", "t3"].map((id) => drawn.get(id)!);
+      expect(new Set(set).size).toBe(3);
+      expect(set).toContain("pv-d");
+    }
+  });
+
+  it("is deterministic for a seed", () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const once = drawPaper({ questions: paper, previous: null, seed });
+      expect(drawPaper({ questions: paper, previous: null, seed })).toEqual(once);
+    }
+  });
+
+  it("is random: every problem of the set is given to roughly half the cohort", () => {
+    const counts = new Map<string, number>();
+    for (let seed = 0; seed < 3_000; seed++) {
+      for (const version of setOf(drawPaper({ questions: paper, previous: null, seed: seed * 104_729 }))) {
+        counts.set(version, (counts.get(version) ?? 0) + 1);
+      }
+    }
+    // 3 of 6 each time: 1,500 expected per problem.
+    for (const version of SET) {
+      expect(counts.get(version)).toBeGreaterThan(1_300);
+      expect(counts.get(version)).toBeLessThan(1_700);
+    }
+  });
+
+  it("two sets on one paper draw independently and never share a problem", () => {
+    const two = [
+      { id: "a1", position: 1, pool: ["pv-a1", "pv-a2"], group: "A" },
+      { id: "a2", position: 2, pool: ["pv-a3"], group: "A" },
+      { id: "b1", position: 3, pool: ["pv-b1", "pv-b2", "pv-b3"], group: "B" },
+    ];
+    for (let seed = 0; seed < 500; seed++) {
+      const drawn = drawPaper({ questions: two, previous: null, seed });
+      expect(["pv-a1", "pv-a2", "pv-a3"]).toContain(drawn.get("a1"));
+      expect(["pv-a1", "pv-a2", "pv-a3"]).toContain(drawn.get("a2"));
+      expect(drawn.get("a1")).not.toBe(drawn.get("a2"));
+      expect(["pv-b1", "pv-b2", "pv-b3"]).toContain(drawn.get("b1"));
+    }
+  });
+});

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { seeOther } from "@/lib/http/form-body";
+import { readFormBody, seeOther } from "@/lib/http/form-body";
 import { requireActionUser } from "@/lib/auth/guards";
 import { AppError } from "@/lib/errors";
 import { SESSION_COOKIE, hashSessionToken } from "@/lib/auth/session-token";
@@ -76,11 +76,21 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   // The request itself, because containment is checked HERE now and not only
   // on the next request: the hall's CIDR allowlist needs the client address
   // and the Safe Exam Browser key is a hash of the URL (Phase 12s).
+  /**
+   * The readiness form's one field (trial-run fix): the proctor code, for
+   * a paper that has one. Read from a bounded body; a body that will not
+   * parse is simply no code, which the start logic refuses with the
+   * sentence that asks for it.
+   */
+  const form = await readFormBody(request);
+  const proctorCode = form?.get("proctorCode") ?? null;
+
   const started = await startOrResumeAttempt({
     request,
     slug,
     userId: user.id,
     sessionId: session?.id ?? null,
+    proctorCode,
   });
   if (!started.ok) {
     const to =
