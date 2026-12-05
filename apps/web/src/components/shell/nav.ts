@@ -162,11 +162,13 @@ export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
 /** The five-item bottom bar below 1024 px. */
 export const MOBILE_NAV: readonly ShellNavItem[] = Object.freeze([DASHBOARD_ITEM, PROBLEMS, SHEETS, LEADERBOARD, PROFILE]);
 
-/** Footer links of the sidebar (and palette commands). */
+/**
+ * Footer links of the sidebar (and palette commands). Only the help page:
+ * /judge is linked from the help page and the workspace's time-limit note,
+ * and /accessibility from the account menu.
+ */
 export const SECONDARY_NAV: readonly ShellNavItem[] = Object.freeze([
   item("/help", "How judging works", "help", "Verdicts, compare modes, time limits and hints"),
-  item("/judge", "Judge specifications", "judge", "Compiler versions, flags, limits and verdict rules"),
-  item("/accessibility", "Accessibility", "accessibility", "Our accessibility statement and how to report a barrier"),
 ]);
 
 /** Groups that have at least one item — the only ones the shell renders. */

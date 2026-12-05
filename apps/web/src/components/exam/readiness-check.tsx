@@ -339,13 +339,19 @@ export function ReadinessCheck({
         <DeviceCheck slug={slug} required={needsDevice} onVerified={() => pass("device")} />
       </ol>
 
-      {/* The consent moment. */}
+      {/*
+        The consent moment. The full list is one click away rather than
+        always open: it is still on this page before the clock starts and
+        before anything is agreed to, and the words are exactly the ones the
+        consent record hashes (PROCTORING_CONSENT_VERSION is unchanged).
+      */}
       <section className="rounded-lg border border-border bg-elevated p-4">
-        <h2 className="text-sm font-semibold text-text">What is recorded during this sitting</h2>
+        <h2 className="text-sm font-semibold text-text">Monitoring</h2>
         <p className="mt-1 text-xs text-text-secondary">
-          This is the complete list. A person reviews anything unusual — nothing about this sitting is decided
-          automatically, and none of it is shown to recruiters.
+          This sitting is monitored. A person reviews anything unusual; nothing is decided automatically.
         </p>
+        <details className="mt-3 text-xs text-text-secondary">
+          <summary className="cursor-pointer font-medium text-text">What is recorded during this sitting</summary>
         <ul className="mt-3 flex flex-col gap-1.5 text-xs text-text-secondary">
           {MONITORED_SIGNALS.map((signal) => (
             <li key={signal} className="flex gap-2">
@@ -369,6 +375,7 @@ export function ReadinessCheck({
             </li>
           ))}
         </ul>
+        </details>
         <p className="mt-3 text-xs text-text-secondary">
           {consentContact ? (
             <>
