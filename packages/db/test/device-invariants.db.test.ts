@@ -225,10 +225,17 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
     it("is consumed once", async () => {
       await clearDevices();
       const loaner = await device({ isLoaner: true });
-      await db.deviceRegistration.update({ where: { id: loaner.id }, data: { loanConsumedAt: new Date() } });
+      const consumedAt = new Date();
+      await db.deviceRegistration.update({ where: { id: loaner.id }, data: { loanConsumedAt: consumedAt } });
+      // A clearly different moment: the guard refuses a CHANGE, and two
+      // `new Date()` calls can land in the same millisecond -- writing the
+      // same value back is no change, and was let through (flaky in CI).
       expect(
         await refused(() =>
-          db.deviceRegistration.update({ where: { id: loaner.id }, data: { loanConsumedAt: new Date() } }),
+          db.deviceRegistration.update({
+            where: { id: loaner.id },
+            data: { loanConsumedAt: new Date(consumedAt.getTime() + 60_000) },
+          }),
         ),
       ).toMatch(/a loan is consumed once/);
     });
