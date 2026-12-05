@@ -109,6 +109,8 @@ export const GUARD_FUNCTIONS = [
   // 20261205100000_assessment_trial_fixes (it also replaces
   // recx_refuse_published_assessment_change: terms editable until CLOSED)
   "recx_refuse_code_revision_change",
+  // 20261206100000_named_cohorts
+  "recx_refuse_closed_audience_change",
 ] as const;
 export type GuardFunction = (typeof GUARD_FUNCTIONS)[number];
 
@@ -771,6 +773,16 @@ export const GUARD_TRIGGERS: readonly GuardTrigger[] = [
   // 20261205100000_assessment_trial_fixes: a candidate's code history is
   // never rewritten (the 30-day purge deletes; nothing updates).
   { name: "AttemptCodeRevision_append_only", timing: "BEFORE UPDATE", table: "AttemptCodeRevision", fn: "recx_refuse_code_revision_change", level: "ROW" },
+  // 20261206100000_named_cohorts: an assessment's audience rows are never
+  // edited, and are added or removed only while the paper is not CLOSED or
+  // ARCHIVED.
+  {
+    name: "AssessmentAudience_paper_editable",
+    timing: "BEFORE INSERT OR UPDATE OR DELETE",
+    table: "AssessmentAudience",
+    fn: "recx_refuse_closed_audience_change",
+    level: "ROW",
+  },
 ];
 
 /** Every table that has at least one guard trigger. */
@@ -887,7 +899,7 @@ export const DROPPED_GUARDS: ReadonlyArray<{
 ];
 
 /** The last migration whose CHECK constraints this list is complete for (later migrations add theirs here). */
-export const CHECK_CATALOG_THROUGH = "20261205100000_assessment_trial_fixes";
+export const CHECK_CATALOG_THROUGH = "20261206100000_named_cohorts";
 
 /** Every hand-written CHECK constraint (Prisma generates none), by the migration that creates it. */
 export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; migration: string }> = [
@@ -1595,6 +1607,19 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["AssessmentProblem_bank_group_check", "AssessmentProblem"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261205100000_assessment_trial_fixes" })),
+  ...(
+    [
+      // Named cohorts: a name is 1-80 characters and its key is the
+      // lower-cased name; an audience row is a cohort or a class, never both
+      // and never neither, and a section needs a batch and a department.
+      ["NamedCohort_name_check", "NamedCohort"],
+      ["NamedCohort_name_key_check", "NamedCohort"],
+      ["NamedCohort_description_check", "NamedCohort"],
+      ["AssessmentAudience_target_check", "AssessmentAudience"],
+      ["AssessmentAudience_section_check", "AssessmentAudience"],
+      ["AssessmentAudience_class_check", "AssessmentAudience"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261206100000_named_cohorts" })),
 ];
 
 /**
@@ -1756,5 +1781,27 @@ export const PARTIAL_UNIQUE_INDEXES = [
     columns: ["problemVersionId", "reporterId"],
     nullsNotDistinct: false,
     where: String.raw`"?status"?\s*=\s*'OPEN'`,
+  },
+  /**
+   * 20261206100000_named_cohorts. The same target twice in one paper's
+   * audience is one target: a cohort once, and a class once -- the class
+   * one NULLS NOT DISTINCT, since "CSE, every batch" is a class whose unset
+   * batch is part of what it says.
+   */
+  {
+    name: "AssessmentAudience_cohort_once",
+    table: "AssessmentAudience",
+    migration: "20261206100000_named_cohorts",
+    columns: ["assessmentId", "cohortId"],
+    nullsNotDistinct: false,
+    where: String.raw`"?cohortId"?\s+IS\s+NOT\s+NULL`,
+  },
+  {
+    name: "AssessmentAudience_class_once",
+    table: "AssessmentAudience",
+    migration: "20261206100000_named_cohorts",
+    columns: ["assessmentId", "batchYear", "departmentCode", "section"],
+    nullsNotDistinct: true,
+    where: String.raw`"?cohortId"?\s+IS\s+NULL`,
   },
 ] as const;

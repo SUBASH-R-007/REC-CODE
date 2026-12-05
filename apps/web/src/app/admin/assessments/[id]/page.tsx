@@ -5,6 +5,9 @@ import { Badge, ButtonLink, Card, CardHeader, EmptyState } from "@recx/design";
 import { requireAdminScopePage } from "@/lib/auth/scope";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import { getAssessmentDetail } from "@/server/queries/admin-assessments";
+import { listNamedCohortOptions } from "@/server/queries/admin-cohorts";
+import { describeAudience, resolveAudience } from "@/lib/exam/audience";
+import { AudienceForm } from "@/components/admin/assessments/audience-form";
 import {
   AddMcqForm,
   AddQuestionForm,
@@ -61,8 +64,26 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
    */
   await requireAdminScopePage();
   const { id } = await params;
-  const assessment = await getAssessmentDetail(id);
+  const [assessment, cohortOptions] = await Promise.all([getAssessmentDetail(id), listNamedCohortOptions()]);
   if (!assessment) notFound();
+  /** Who sits it, both ways a paper can say so (lib/exam/audience.ts). */
+  const audience = resolveAudience({
+    legacy: {
+      batchYear: assessment.audienceBatchYear,
+      departmentCode: assessment.audienceDepartmentCode,
+      section: assessment.audienceSection,
+    },
+    rows: assessment.audienceTargets,
+  });
+  const cohortNames = new Map(
+    [
+      ...cohortOptions.map((c) => [c.id, c.name] as const),
+      ...assessment.audienceTargets.flatMap((t) =>
+        t.cohortId !== null && t.cohortName !== null ? [[t.cohortId, t.cohortName] as const] : [],
+      ),
+    ],
+  );
+  const audienceLines = describeAudience(audience, cohortNames);
   // A Config Key alone proves the right .seb file, not SEB: a hall with no
   // Browser Exam Key lets an ordinary browser forge the header.
   const hallsOpenToForgery =
@@ -180,12 +201,8 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
             <dd>{assessment.affectsPlacementEligibility ? "May count towards eligibility" : "Does not count"}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-text-secondary">Audience</dt>
-            <dd>
-              {[assessment.audienceBatchYear, assessment.audienceDepartmentCode, assessment.audienceSection]
-                .filter(Boolean)
-                .join(" · ") || "Everybody"}
-            </dd>
+            <dt className="text-xs uppercase tracking-wide text-text-secondary">Who sits it</dt>
+            <dd>{audienceLines.join("; ")}</dd>
           </div>
         </dl>
         {termsEditable ? (
@@ -209,9 +226,6 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
                   strictMode: assessment.strictMode,
                   refuseOutsidePaste: assessment.refuseOutsidePaste,
                   sitInPopup: assessment.sitInPopup,
-                  audienceBatchYear: assessment.audienceBatchYear,
-                  audienceDepartmentCode: assessment.audienceDepartmentCode,
-                  audienceSection: assessment.audienceSection,
                 }}
               />
             </div>
@@ -242,6 +256,41 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
             code={assessment.proctorCode}
             archived={assessment.status === "ARCHIVED"}
           />
+        </div>
+      </Card>
+
+      {/**
+        * Who sits it (December 2026): everybody, or any mix of named
+        * cohorts and classes. Editable until the paper is closed, like the
+        * terms; the database keeps a closed paper's audience besides.
+        */}
+      <Card className="mb-6 p-5">
+        <CardHeader
+          title="Who sits it"
+          subtitle="Everyone, or only chosen cohorts and classes. A candidate in any one of them may sit it."
+        />
+        <div className="mt-4">
+          {termsEditable ? (
+            <AudienceForm
+              assessmentId={assessment.id}
+              status={assessment.status}
+              initial={{ everyone: audience.everyone, cohortIds: audience.cohortIds, classes: audience.classes }}
+              cohorts={cohortOptions}
+            />
+          ) : (
+            <>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-text">
+                {audienceLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-text-secondary">
+                {assessment.status === "CLOSED"
+                  ? "Closed: this is who it was set for. Reopen it to change who sits it."
+                  : "Archived: nothing here changes any more."}
+              </p>
+            </>
+          )}
         </div>
       </Card>
 

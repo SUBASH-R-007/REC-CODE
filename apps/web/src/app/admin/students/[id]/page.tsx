@@ -6,6 +6,8 @@ import { requireAdminScopePage, requireScopedStudentPage } from "@/lib/auth/scop
 import { formatCohort } from "@/lib/admin/cohort";
 import { displayFor } from "@/lib/judge/view";
 import { getStudentDetail } from "@/server/queries/admin-students";
+import { listNamedCohortOptions, namedCohortsOfStudent } from "@/server/queries/admin-cohorts";
+import { StudentCohortsPanel } from "@/components/admin/cohorts/named-cohort-forms";
 import { PLAN_KINDS } from "@/components/plans/kinds";
 import {
   AccountStatusBadge,
@@ -37,7 +39,11 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
   const { user, scope } = await requireAdminScopePage();
   const { id } = await params;
   const student = await requireScopedStudentPage(scope, id);
-  const detail = await getStudentDetail(student);
+  const [detail, cohortsOf, cohortOptions] = await Promise.all([
+    getStudentDetail(student),
+    namedCohortsOfStudent(scope, student.scopedId),
+    listNamedCohortOptions(),
+  ]);
   const name = `${student.firstName} ${student.lastName}`;
   const stats = detail.stats;
 
@@ -138,6 +144,22 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
           </div>
         </Card>
       </div>
+
+      {/* Named cohorts (December 2026): a student may be in any number. */}
+      <Card className="mt-6">
+        <CardHeader
+          title="Cohorts"
+          subtitle={`Class: ${formatCohort(student)}. Named cohorts are groups on top of it; an assessment can be set for them.`}
+        />
+        <div className="px-5 pb-5 pt-3">
+          <StudentCohortsPanel
+            userId={student.scopedId}
+            studentLabel={name}
+            memberOf={cohortsOf}
+            options={cohortOptions}
+          />
+        </div>
+      </Card>
 
       <Card className="mt-6 overflow-hidden">
         <CardHeader title="Recent submissions" subtitle="The last 20, as metadata only. Source code is not shown here." />

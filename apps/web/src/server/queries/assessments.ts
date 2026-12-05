@@ -9,6 +9,7 @@ import {
   type PaperLanguageView,
 } from "@recx/shared";
 import { db } from "@/lib/db";
+import { assessmentsForStudentWhere } from "@/lib/exam/audience";
 
 /**
  * A student's own assessments (Phase 6c).
@@ -16,7 +17,8 @@ import { db } from "@/lib/db";
  * Audience scoping is done in the WHERE clause rather than filtered in
  * TypeScript afterwards: a null audience dimension means "every value of that
  * dimension", so the query asks for assessments whose audience is either
- * unset or equal to this student's. Doing it in SQL means an assessment set
+ * unset or equal to this student's -- or, since named cohorts, that are set
+ * for a cohort they are in (lib/exam/audience.ts). Doing it in SQL means an assessment set
  * for another department is never loaded in the first place, which is the
  * shape `tests/repo/student-exposure.test.ts` expects of every student query.
  *
@@ -125,11 +127,9 @@ export const listMyAssessments = cache(async (user: {
         { status: { in: ["PUBLISHED", "OPEN", "CLOSED"] } },
         { status: "ARCHIVED", attempts: { some: { userId: user.id } } },
       ],
-      AND: [
-        { OR: [{ audienceBatchYear: null }, { audienceBatchYear: user.batchYear }] },
-        { OR: [{ audienceDepartmentCode: null }, { audienceDepartmentCode: user.departmentCode }] },
-        { OR: [{ audienceSection: null }, { audienceSection: user.section }] },
-      ],
+      // Named cohorts (December 2026): the class columns, or any target
+      // -- a cohort they are in, or their class. lib/exam/audience.ts.
+      AND: [assessmentsForStudentWhere(user)],
     },
     orderBy: [{ opensAt: "desc" }],
     /**

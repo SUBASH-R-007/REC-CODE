@@ -152,9 +152,6 @@ export interface EditableTerms {
   strictMode: boolean;
   refuseOutsidePaste: boolean;
   sitInPopup: boolean;
-  audienceBatchYear: number | null;
-  audienceDepartmentCode: string | null;
-  audienceSection: string | null;
 }
 
 /**
@@ -203,9 +200,6 @@ export function EditTermsForm({
             strictMode: data.get("editStrictMode") === "on",
             refuseOutsidePaste: data.get("editRefuseOutsidePaste") === "on",
             sitInPopup: data.get("editSitInPopup") === "on",
-            audienceBatchYear: String(data.get("editAudienceBatchYear") ?? "") || null,
-            audienceDepartmentCode: String(data.get("editAudienceDepartmentCode") ?? "") || null,
-            audienceSection: String(data.get("editAudienceSection") ?? "") || null,
           });
           if (!result.ok) {
             setError(result.error);
@@ -321,32 +315,7 @@ export function EditTermsForm({
         </Field>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Batch (optional)" htmlFor="editAudienceBatchYear">
-          <Input
-            id="editAudienceBatchYear"
-            name="editAudienceBatchYear"
-            inputMode="numeric"
-            defaultValue={terms.audienceBatchYear === null ? "" : String(terms.audienceBatchYear)}
-          />
-        </Field>
-        <Field label="Department (optional)" htmlFor="editAudienceDepartmentCode">
-          <Input
-            id="editAudienceDepartmentCode"
-            name="editAudienceDepartmentCode"
-            maxLength={16}
-            defaultValue={terms.audienceDepartmentCode ?? ""}
-          />
-        </Field>
-        <Field label="Section (optional)" htmlFor="editAudienceSection" hint="Needs a batch and a department.">
-          <Input
-            id="editAudienceSection"
-            name="editAudienceSection"
-            maxLength={4}
-            defaultValue={terms.audienceSection ?? ""}
-          />
-        </Field>
-      </div>
+      <p className="text-xs text-text-secondary">Who sits it is set in its own panel, &ldquo;Who sits it&rdquo;.</p>
 
       <label className="flex items-start gap-2 text-sm text-text">
         <input type="checkbox" name="editStrictMode" defaultChecked={terms.strictMode} className="mt-1" />

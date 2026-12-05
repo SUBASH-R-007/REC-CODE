@@ -703,6 +703,11 @@ model User {
   driveDecisionsMade DriveEligibilityDecision[] @relation("DriveDecisionsMade")
   profileExports     ProfileExport[]            @relation("ProfileExports")
 
+  /// Named cohorts an admin put this student in (December 2026). Any
+  /// number: a student's class is batch/department/section above, and a
+  /// named cohort is a group on top of it ("Placement batch 1").
+  namedCohortMemberships NamedCohortMember[]
+
   @@index([status, lastActiveAt])
   @@index([batchYear, departmentCode, section])
 }
@@ -3199,9 +3204,92 @@ model Assessment {
   examBrowserSittings ExamBrowserSitting[]
   /// What each candidate agreed to before sitting it (Phase 16e).
   consentRecords      ConsentRecord[]
+  /// Who sits it, when it is not everybody (December 2026). See
+  /// AssessmentAudience: with no rows the three audience columns above
+  /// decide, exactly as before; with rows, a candidate must match one.
+  audienceTargets     AssessmentAudience[]
 
   @@index([status, opensAt(sort: Desc)])
   @@index([opensAt])
+}
+
+/// A named group of students (December 2026: "a student is not restricted
+/// to a single cohort"). A student's CLASS is still the batch, department
+/// and section REC Learning records on User; a named cohort is a group an
+/// admin puts together on top of that -- "Placement batch 1", "Trial
+/// group" -- from any classes, and a student may be in any number.
+///
+/// What it is for: an assessment can be set for chosen cohorts alone
+/// (AssessmentAudience). Nothing else reads it, so being in a cohort grants
+/// nothing by itself: no admin sees a student through a cohort who is not
+/// in their AdminScope already.
+///
+/// Enforced by the database:
+///   - CHECK NamedCohort_name_check: 1-80 characters, not blank;
+///   - unique nameKey (the name lower-cased, spaces collapsed), so two
+///     cohorts cannot differ only in case;
+///   - an AssessmentAudience row refers to it ON DELETE RESTRICT: a cohort
+///     a paper is set for cannot be deleted from under the paper.
+model NamedCohort {
+  id          String   @id @default(cuid())
+  name        String
+  nameKey     String   @unique
+  description String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members   NamedCohortMember[]
+  audiences AssessmentAudience[]
+}
+
+/// One student in one named cohort. The pair is the key, so a student is in
+/// a cohort once; deleting the cohort deletes its memberships.
+model NamedCohortMember {
+  cohortId  String
+  cohort    NamedCohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id])
+  addedById String
+  addedAt   DateTime    @default(now())
+
+  @@id([cohortId, userId])
+  @@index([userId])
+}
+
+/// One target of an assessment's audience (December 2026): a named cohort,
+/// or a class (batch / department / section, a null meaning every value).
+/// A candidate who matches ANY row may sit the paper.
+///
+/// With no rows, Assessment.audienceBatchYear / DepartmentCode / Section
+/// decide, as they always have (all null = everybody), so every paper made
+/// before this table means what it meant. Saving an audience with targets
+/// writes them all here and clears those three columns.
+///
+/// Enforced by the database:
+///   - CHECK AssessmentAudience_target_check: a cohort row names a cohort
+///     and no class; a class row names no cohort and at least a batch or a
+///     department;
+///   - CHECK AssessmentAudience_section_check: a section needs a batch and
+///     a department, as on Assessment;
+///   - unique indexes AssessmentAudience_cohort_once and _class_once (the
+///     latter NULLS NOT DISTINCT): the same target twice is one target;
+///   - trigger AssessmentAudience_paper_editable: rows never change, and
+///     are added or removed only while the paper is not CLOSED or ARCHIVED
+///     -- a closed paper's audience is who it was set for.
+model AssessmentAudience {
+  id             String       @id @default(cuid())
+  assessmentId   String
+  assessment     Assessment   @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  cohortId       String?
+  cohort         NamedCohort? @relation(fields: [cohortId], references: [id], onDelete: Restrict)
+  batchYear      Int?
+  departmentCode String?
+  section        String?
+  createdAt      DateTime     @default(now())
+
+  @@index([assessmentId])
+  @@index([cohortId])
 }
 
 /// One problem in an assessment, at a PINNED frozen version — never
@@ -3598,9 +3686,9 @@ model AssessmentAttempt {
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
 
-  snapshots  AttemptSnapshot[]
+  snapshots     AttemptSnapshot[]
   /// One row per MCQ this candidate answered (Phase 12r).
-  mcqAnswers AssessmentMcqAnswer[]
+  mcqAnswers    AssessmentMcqAnswer[]
   /// The newest code per question, and its history (December 2026).
   answers       AttemptAnswer[]
   codeRevisions AttemptCodeRevision[]

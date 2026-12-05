@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ButtonLink, Card } from "@recx/design";
-import { requirePageRole } from "@/lib/auth/guards";
+import { requireAdminScopePage } from "@/lib/auth/scope";
+import { listNamedCohortOptions } from "@/server/queries/admin-cohorts";
 import { CreateAssessmentForm } from "@/components/admin/assessments/assessment-forms";
 
 export const metadata: Metadata = { title: "New assessment" };
@@ -11,7 +12,11 @@ export const metadata: Metadata = { title: "New assessment" };
  * freezes the terms.
  */
 export default async function NewAssessmentPage() {
-  await requirePageRole("ADMIN", "SUPER_ADMIN");
+  // The scoped guard: this page now reads from a module that reads students
+  // (the named cohorts' list), and tests/repo/admin-scope.test.ts R8 asks
+  // such a page to load its scope. Same roles as before.
+  await requireAdminScopePage();
+  const cohorts = await listNamedCohortOptions();
 
   return (
     <div className="max-w-3xl">
@@ -19,7 +24,7 @@ export default async function NewAssessmentPage() {
         <div>
           <h1 className="font-display text-2xl font-semibold text-text">New assessment</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Saved as a draft. The window, duration, proctor mode and placement flag are locked once published.
+            Saved as a draft. Its terms and who sits it can be changed until it is closed.
           </p>
         </div>
         <ButtonLink href="/admin/assessments" variant="outline">
@@ -27,7 +32,7 @@ export default async function NewAssessmentPage() {
         </ButtonLink>
       </div>
       <Card className="p-5">
-        <CreateAssessmentForm />
+        <CreateAssessmentForm cohorts={cohorts} />
       </Card>
     </div>
   );

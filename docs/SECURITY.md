@@ -524,12 +524,13 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `judge.operate` | staff | - | - | yes | - | yes | 4 actions, 1 page |
 | `students.view` | staff | - | - | yes | - | yes | 5 pages |
 | `inactivity.review` | staff | - | - | yes | - | yes | 2 actions, 1 page |
+| `cohorts.manage` | staff | - | - | yes | - | yes | 7 actions, 3 pages |
 | `students.signOut` | staff | - | - | yes | - | yes | 1 action, 1 page |
 | `students.temporaryPassword` | staff | - | - | yes | - | yes | 1 action, 1 page |
 | `roster.import` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
 | `plans.manage` | staff | - | - | yes | - | yes | 11 actions, 6 pages |
 | `contests.manage` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
-| `assessments.manage` | staff | - | - | yes | - | yes | 20 actions, 1 route, 6 pages |
+| `assessments.manage` | staff | - | - | yes | - | yes | 21 actions, 1 route, 6 pages |
 | `announcements.manage` | staff | - | - | yes | - | yes | 3 actions, 3 pages |
 | `accommodations.request` | staff | - | - | yes | - | yes | 2 actions, 3 pages |
 | `aptitude.authoring` | staff | - | - | yes | - | yes | 6 actions, 2 routes, 5 pages |

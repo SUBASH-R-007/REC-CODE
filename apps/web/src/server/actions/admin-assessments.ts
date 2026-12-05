@@ -22,6 +22,7 @@ import {
   requiresCidrAllowlist,
   type QuestionModeration,
 } from "@recx/shared";
+import { Prisma, type DbTx } from "@recx/db";
 import { audit } from "@/lib/audit";
 import { requireActionRole } from "@/lib/auth/guards";
 import { db } from "@/lib/db";
@@ -113,6 +114,15 @@ const intFromInput = (options: { min: number; max: number; label: string }) =>
 
 const idSchema = z.string().trim().min(1).max(64);
 
+/** Named cohorts: at most this many cohorts, and this many classes, in one audience. */
+const MAX_AUDIENCE_TARGETS = 100;
+
+/** Every one of these named cohorts exists, or a NotFoundError. */
+async function requireCohorts(cohortIds: readonly string[], client: DbTx | typeof db = db): Promise<void> {
+  const found = await client.namedCohort.count({ where: { id: { in: [...cohortIds] } } });
+  if (found !== cohortIds.length) throw new NotFoundError("One of those cohorts no longer exists. Reload the page.");
+}
+
 const termsObject = z.object({
     title: z.string().trim().min(1, "Give the assessment a title.").max(ASSESSMENT_LIMITS.title.max),
     instructions: z
@@ -150,8 +160,11 @@ const termsObject = z.object({
     audienceSection: z.string().trim().max(4).nullable().optional(),
   });
 
+type TermsValue = Omit<z.infer<typeof termsObject>, "audienceBatchYear" | "audienceDepartmentCode" | "audienceSection"> &
+  Partial<Pick<z.infer<typeof termsObject>, "audienceBatchYear" | "audienceDepartmentCode" | "audienceSection">>;
+
 /** The rules the terms keep together, for a new paper and an edited one alike. */
-function refineTerms(value: z.infer<typeof termsObject>, ctx: z.RefinementCtx): void {
+function refineTerms(value: TermsValue, ctx: z.RefinementCtx): void {
     if (value.closesAt <= value.opensAt) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -186,6 +199,11 @@ const createSchema = termsObject
       .trim()
       .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lower-case words joined by hyphens, e.g. cse-2027-midsem.")
       .max(80),
+    /**
+     * Named cohorts (December 2026): set the paper for these cohorts --
+     * and the class above, if one is given -- instead of a class alone.
+     */
+    audienceCohortIds: z.array(idSchema).max(MAX_AUDIENCE_TARGETS).optional().default([]),
   })
   .superRefine(refineTerms);
 export type CreateAssessmentInput = z.input<typeof createSchema>;
@@ -200,28 +218,52 @@ export async function createAssessment(
     const existing = await db.assessment.findUnique({ where: { slug: parsed.slug }, select: { id: true } });
     if (existing) throw new ConflictError("An assessment already uses that address.");
 
-    const assessment = await db.assessment.create({
-      data: {
-        slug: parsed.slug,
-        title: parsed.title,
-        instructions: parsed.instructions,
-        proctorMode: parsed.proctorMode as never,
-        affectsPlacementEligibility: parsed.affectsPlacementEligibility,
-        opensAt: parsed.opensAt,
-        closesAt: parsed.closesAt,
-        durationSec: parsed.durationMinutes * 60,
-        maxAttempts: parsed.maxAttempts,
-        maxFocusWarnings: parsed.maxFocusWarnings,
-        onLimit: parsed.onLimit,
-        strictMode: parsed.strictMode,
-        refuseOutsidePaste: parsed.refuseOutsidePaste,
-        sitInPopup: parsed.sitInPopup,
-        audienceBatchYear: parsed.audienceBatchYear ?? null,
-        audienceDepartmentCode: parsed.audienceDepartmentCode || null,
-        audienceSection: parsed.audienceSection || null,
-        createdById: actor.id,
-      },
-      select: { id: true, slug: true },
+    const cohortIds = [...new Set(parsed.audienceCohortIds)];
+    if (cohortIds.length > 0) await requireCohorts(cohortIds);
+    const classTarget = {
+      batchYear: parsed.audienceBatchYear ?? null,
+      departmentCode: parsed.audienceDepartmentCode || null,
+      section: parsed.audienceSection || null,
+    };
+    // With cohorts, every target is a row and the class columns stay empty
+    // (lib/exam/audience.ts); without, the class columns, as always.
+    const byTargets = cohortIds.length > 0;
+
+    const assessment = await db.$transaction(async (tx) => {
+      const created = await tx.assessment.create({
+        data: {
+          slug: parsed.slug,
+          title: parsed.title,
+          instructions: parsed.instructions,
+          proctorMode: parsed.proctorMode as never,
+          affectsPlacementEligibility: parsed.affectsPlacementEligibility,
+          opensAt: parsed.opensAt,
+          closesAt: parsed.closesAt,
+          durationSec: parsed.durationMinutes * 60,
+          maxAttempts: parsed.maxAttempts,
+          maxFocusWarnings: parsed.maxFocusWarnings,
+          onLimit: parsed.onLimit,
+          strictMode: parsed.strictMode,
+          refuseOutsidePaste: parsed.refuseOutsidePaste,
+          sitInPopup: parsed.sitInPopup,
+          audienceBatchYear: byTargets ? null : classTarget.batchYear,
+          audienceDepartmentCode: byTargets ? null : classTarget.departmentCode,
+          audienceSection: byTargets ? null : classTarget.section,
+          createdById: actor.id,
+        },
+        select: { id: true, slug: true },
+      });
+      if (byTargets) {
+        await tx.assessmentAudience.createMany({
+          data: [
+            ...cohortIds.map((cohortId) => ({ assessmentId: created.id, cohortId })),
+            ...(classTarget.batchYear !== null || classTarget.departmentCode !== null
+              ? [{ assessmentId: created.id, ...classTarget }]
+              : []),
+          ],
+        });
+      }
+      return created;
     });
 
     await audit({
@@ -1471,6 +1513,8 @@ export async function duplicateAssessment(
         audienceBatchYear: true,
         audienceDepartmentCode: true,
         audienceSection: true,
+        // Named cohorts: the copy is set for the same cohorts and classes.
+        audienceTargets: { select: { cohortId: true, batchYear: true, departmentCode: true, section: true } },
         problems: {
           orderBy: { position: "asc" },
           select: {
@@ -1571,6 +1615,11 @@ export async function duplicateAssessment(
           })),
         });
       }
+      if (source.audienceTargets.length > 0) {
+        await tx.assessmentAudience.createMany({
+          data: source.audienceTargets.map((target) => ({ assessmentId: created.id, ...target })),
+        });
+      }
       return created;
     });
 
@@ -1658,7 +1707,15 @@ export async function setAssessmentProctorCode(
   }, "setAssessmentProctorCode");
 }
 
-const termsSchema = termsObject.extend({ assessmentId: idSchema }).superRefine(refineTerms);
+/**
+ * The audience is not edited here: it has its own action and panel
+ * (setAssessmentAudience), because it is now a list of cohorts and classes.
+ * An edit of the terms leaves it exactly as it was.
+ */
+const termsSchema = termsObject
+  .omit({ audienceBatchYear: true, audienceDepartmentCode: true, audienceSection: true })
+  .extend({ assessmentId: idSchema })
+  .superRefine(refineTerms);
 export type UpdateAssessmentTermsInput = z.input<typeof termsSchema>;
 
 /** The terms an edit compares, for the audit row's list of what moved. */
@@ -1675,9 +1732,6 @@ const AUDITED_TERMS = [
   "sitInPopup",
   "proctorMode",
   "affectsPlacementEligibility",
-  "audienceBatchYear",
-  "audienceDepartmentCode",
-  "audienceSection",
 ] as const;
 
 /**
@@ -1723,9 +1777,6 @@ export async function updateAssessmentTerms(
         sitInPopup: true,
         proctorMode: true,
         affectsPlacementEligibility: true,
-        audienceBatchYear: true,
-        audienceDepartmentCode: true,
-        audienceSection: true,
         sessions: { select: { allowedCidrs: true } },
       },
     });
@@ -1752,9 +1803,6 @@ export async function updateAssessmentTerms(
       sitInPopup: parsed.sitInPopup,
       proctorMode: parsed.proctorMode as typeof current.proctorMode,
       affectsPlacementEligibility: parsed.affectsPlacementEligibility,
-      audienceBatchYear: parsed.audienceBatchYear ?? null,
-      audienceDepartmentCode: parsed.audienceDepartmentCode || null,
-      audienceSection: parsed.audienceSection || null,
     };
 
     if (
@@ -2117,4 +2165,149 @@ export async function splitRandomSet(
     revalidatePath(`/admin/assessments/${row.assessment.id}`);
     return { questions: moved.count };
   }, "splitRandomSet");
+}
+
+// ── Named cohorts: who sits it (December 2026) ─────────────────────────────
+
+const classTargetSchema = z
+  .object({
+    batchYear: z
+      .union([z.string().trim(), z.number(), z.null()])
+      .transform((value, ctx) => {
+        if (value === null || value === "") return null;
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 2000 || n > 2100) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A batch must be a year between 2000 and 2100." });
+          return z.NEVER;
+        }
+        return n;
+      }),
+    departmentCode: z
+      .string()
+      .trim()
+      .max(16, "A department code is at most 16 characters.")
+      .nullable()
+      .transform((v) => v || null),
+    section: z
+      .string()
+      .trim()
+      .max(4, "A section is at most 4 characters.")
+      .nullable()
+      .transform((v) => v || null),
+  })
+  .superRefine((value, ctx) => {
+    if (value.batchYear === null && value.departmentCode === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Each class needs a batch, a department, or both." });
+    }
+    if (value.section !== null && (value.batchYear === null || value.departmentCode === null)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A section needs a batch and a department too." });
+    }
+  });
+
+const audienceSchema = z
+  .object({
+    assessmentId: idSchema,
+    /** True: everybody. The lists are then ignored. */
+    everyone: z.boolean(),
+    cohortIds: z.array(idSchema).max(MAX_AUDIENCE_TARGETS, `At most ${MAX_AUDIENCE_TARGETS} cohorts.`).default([]),
+    classes: z.array(classTargetSchema).max(MAX_AUDIENCE_TARGETS, `At most ${MAX_AUDIENCE_TARGETS} classes.`).default([]),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.everyone && value.cohortIds.length === 0 && value.classes.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["cohortIds"],
+        message: "Choose at least one cohort or class, or set it for everyone.",
+      });
+    }
+  });
+export type SetAssessmentAudienceInput = z.input<typeof audienceSchema>;
+
+/**
+ * Who sits this paper: everybody, or any mix of named cohorts and classes
+ * (December 2026: "give option to conduct assessment to specific cohorts
+ * alone or everyone"). A candidate who matches any one target may sit it.
+ *
+ * Saved whole: the old targets go, the new ones are written, and the three
+ * class columns on Assessment are cleared, so after a save the rows alone
+ * say who it is for (lib/exam/audience.ts reads both, for papers saved
+ * before this).
+ *
+ * Editable while the paper is DRAFT, PUBLISHED or OPEN -- the same rule as
+ * its terms. On an OPEN paper this reaches candidates who START afterwards;
+ * a sitting already in progress is not taken away from anybody by it until
+ * they need to start again. CLOSED and ARCHIVED: never (and the database
+ * refuses too, AssessmentAudience_paper_editable).
+ */
+export async function setAssessmentAudience(
+  input: SetAssessmentAudienceInput,
+): Promise<ActionResult<{ targets: number }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = audienceSchema.parse(input);
+    const cohortIds = parsed.everyone ? [] : [...new Set(parsed.cohortIds)];
+    const classKey = (c: { batchYear: number | null; departmentCode: string | null; section: string | null }) =>
+      `${c.batchYear ?? ""}|${c.departmentCode ?? ""}|${c.section ?? ""}`;
+    const classes = parsed.everyone
+      ? []
+      : [...new Map(parsed.classes.map((c) => [classKey(c), c] as const)).values()];
+
+    const saved = await db.$transaction(async (tx) => {
+      // Locked, so a status change cannot slip between the check and the write.
+      const locked = await tx.$queryRaw<Array<{ id: string; slug: string; status: string }>>`
+        SELECT "id", "slug", "status"::text AS "status" FROM "Assessment" WHERE "id" = ${parsed.assessmentId} FOR UPDATE`;
+      const paper = locked[0];
+      if (!paper) throw new NotFoundError("That assessment was not found.");
+      if (paper.status === "CLOSED" || paper.status === "ARCHIVED") {
+        throw new ValidationError(
+          paper.status === "CLOSED"
+            ? "This assessment is closed, so its audience is the one it was sat under. Reopen it to change who sits it."
+            : "An archived assessment cannot be changed.",
+        );
+      }
+      if (cohortIds.length > 0) await requireCohorts(cohortIds, tx);
+
+      await tx.assessmentAudience.deleteMany({ where: { assessmentId: paper.id } });
+      const rows = [
+        ...cohortIds.map((cohortId) => ({ assessmentId: paper.id, cohortId })),
+        ...classes.map((c) => ({ assessmentId: paper.id, ...c })),
+      ];
+      if (rows.length > 0) {
+        try {
+          await tx.assessmentAudience.createMany({ data: rows });
+        } catch (error) {
+          // A cohort deleted between the check above and this insert.
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+            throw new NotFoundError("One of those cohorts no longer exists. Reload the page.");
+          }
+          throw error;
+        }
+      }
+      await tx.assessment.update({
+        where: { id: paper.id },
+        data: { audienceBatchYear: null, audienceDepartmentCode: null, audienceSection: null },
+      });
+      return { slug: paper.slug, status: paper.status, targets: rows.length };
+    });
+
+    await audit({
+      actorId: actor.id,
+      action: "assessment.audience_changed",
+      entityType: "Assessment",
+      entityId: parsed.assessmentId,
+      sensitivity: "SENSITIVE",
+      metadata: {
+        slug: saved.slug,
+        status: saved.status,
+        everyone: String(parsed.everyone),
+        cohorts: cohortIds.length,
+        classes: classes.map(classKey),
+      },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(`/admin/assessments/${parsed.assessmentId}`);
+    revalidatePath("/admin/assessments");
+    revalidatePath("/assessments");
+    return { targets: saved.targets };
+  }, "setAssessmentAudience");
 }

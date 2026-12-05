@@ -2454,7 +2454,7 @@ the saved revisions. Code history is kept 30 days
 | | DRAFT | PUBLISHED | OPEN | CLOSED | ARCHIVED |
 |---|---|---|---|---|---|
 | Questions, points, multiple-choice text, random sets | yes | yes, until anybody has sat it | no | no | no |
-| Window, clock, attempts, title, instructions, audience, watching options | yes | yes | yes (new sittings only) | reopen first | no |
+| Window, clock, attempts, title, instructions, who sits it (§2.32), watching options | yes | yes | yes (new sittings only) | reopen first | no |
 | Proctor mode, placement flag | yes | yes | no | no | no |
 | Proctor code | yes | yes | yes | yes | no |
 
@@ -2485,6 +2485,38 @@ switch for every live policy. Off means the nightly job only reports; it does
 not lift restrictions already in place (`/admin/inactivity` does that).
 
 ---
+
+### 2.32 Named cohorts, and who sits a paper (December 2026)
+
+**Deploying it.** One migration, `20261206100000_named_cohorts`
+(`pnpm db:migrate`), then restart web and scheduler together. Nothing is
+backfilled: every existing paper keeps its batch/department/section
+audience and means exactly what it meant.
+
+**Named cohorts** (`/admin/cohorts`, then a cohort's own page). A student's
+**class** is still batch, department and section from REC Learning. A
+**named cohort** is a group staff make on top of it ("Placement batch 1",
+"Trial group"), from any classes; a student can be in any number. Fill one
+by pasting roll numbers or emails, by adding a whole class (its current
+students, once -- later joiners are not added), or from a student's own
+page. An ADMIN adds and removes only students in their AdminScope; a roll
+number outside it is reported as "not found", like an unknown one. A cohort
+is deleted by typing its name, only when no paper is set for it, and (for
+an ADMIN) only when every member is in their scope.
+
+**Who sits a paper** (the paper's page, "Who sits it"): **Everyone**, or
+**only chosen cohorts and classes** -- any mix; a candidate in any one of
+them may sit it. Editable until the paper is CLOSED, like its terms (the
+database refuses a change to a closed paper's audience). On an OPEN paper a
+change reaches candidates who start afterwards; somebody taken out cannot
+start or resume. The new-assessment form can tick cohorts at creation, and
+a duplicated paper keeps its audience. The student list, the start check,
+the results page's "who did not sit it" and the inactivity sweep's 72-hour
+hold all read the same rule (`apps/web/src/lib/exam/audience.ts`).
+
+Audited as `cohort.created`, `cohort.renamed`, `cohort.deleted`,
+`cohort.members_added`, `cohort.member_added`, `cohort.member_removed` and
+`assessment.audience_changed` (SENSITIVE).
 
 ## 3. Gate log
 

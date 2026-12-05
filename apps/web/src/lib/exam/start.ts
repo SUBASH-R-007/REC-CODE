@@ -25,6 +25,7 @@ import { hasConsented } from "@/lib/exam/consent";
 import { mintAttemptToken, setAttemptCookie } from "@/lib/exam/attempt-token";
 import { checkContainment } from "@/lib/exam/containment";
 import { endExamBrowserSitting, examBrowserSittingClaimedBy } from "@/lib/exam/exam-browser";
+import { audienceMatches, resolveAudience, type PaperAudience } from "@/lib/exam/audience";
 import { acceptedLanguagesFor } from "@/lib/exam/language";
 import { attemptLayoutOf } from "@/lib/exam/layout";
 import { consumeLoaner, freshAssertionFor } from "@/lib/exam/webauthn";
@@ -95,7 +96,7 @@ export const START_REFUSAL_MESSAGES: Readonly<Record<StartRefusal, string>> = Ob
   needs_consent:
     "Read what is recorded during this assessment and tick the box to agree before starting.",
   not_open: "This assessment is not open right now. Check the window with your department.",
-  not_your_audience: "This assessment is not set for your batch, department or section.",
+  not_your_audience: "This assessment is not set for you: it is for other classes or cohorts.",
   no_attempts_left: "You have used all your attempts at this assessment.",
   finished: "You have already finished this assessment.",
   needs_lab_session:
@@ -250,19 +251,6 @@ async function accommodationFor(userId: string, now: Date) {
   });
 }
 
-function audienceMatches(
-  assessment: { audienceBatchYear: number | null; audienceDepartmentCode: string | null; audienceSection: string | null },
-  user: { batchYear: number | null; departmentCode: string | null; section: string | null },
-): boolean {
-  // A null audience dimension means "every value of that dimension".
-  if (assessment.audienceBatchYear !== null && assessment.audienceBatchYear !== user.batchYear) return false;
-  if (assessment.audienceDepartmentCode !== null && assessment.audienceDepartmentCode !== user.departmentCode) {
-    return false;
-  }
-  if (assessment.audienceSection !== null && assessment.audienceSection !== user.section) return false;
-  return true;
-}
-
 /**
  * Start a new sitting, or return the one already in progress.
  *
@@ -300,6 +288,8 @@ export async function startOrResumeAttempt(args: {
       audienceBatchYear: true,
       audienceDepartmentCode: true,
       audienceSection: true,
+      // Named cohorts (December 2026): any mix of cohorts and classes.
+      audienceTargets: { select: { cohortId: true, batchYear: true, departmentCode: true, section: true } },
       seedSecret: true,
       proctorCode: true,
       /** Which languages the paper may be answered in (Phase 13a). */
@@ -350,7 +340,28 @@ export async function startOrResumeAttempt(args: {
     where: { id: args.userId },
     select: { batchYear: true, departmentCode: true, section: true },
   });
-  if (!audienceMatches(assessment, user)) return refuse("not_your_audience");
+  const paperAudience: PaperAudience = {
+    legacy: {
+      batchYear: assessment.audienceBatchYear,
+      departmentCode: assessment.audienceDepartmentCode,
+      section: assessment.audienceSection,
+    },
+    rows: assessment.audienceTargets,
+  };
+  // Only the paper's own cohorts are asked about, never the student's list.
+  const paperCohortIds = resolveAudience(paperAudience).cohortIds;
+  const memberOf =
+    paperCohortIds.length === 0
+      ? new Set<string>()
+      : new Set(
+          (
+            await db.namedCohortMember.findMany({
+              where: { userId: args.userId, cohortId: { in: [...paperCohortIds] } },
+              select: { cohortId: true },
+            })
+          ).map((m) => m.cohortId),
+        );
+  if (!audienceMatches(paperAudience, user, memberOf)) return refuse("not_your_audience");
 
   // ── An existing sitting ────────────────────────────────────────────────
   const existing = await db.assessmentAttempt.findFirst({

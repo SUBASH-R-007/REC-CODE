@@ -19,6 +19,7 @@ import { EXAM_BROWSER_SIGNAL_KINDS } from "@recx/shared/exam-browser";
 import type { AccountStatus } from "@recx/db";
 import { scopedStudentWhere, type StudentScope } from "@/lib/auth/scope";
 import { db } from "@/lib/db";
+import { describeAudience, invitedStudentsWhere, resolveAudience, type PaperAudience } from "@/lib/exam/audience";
 
 /**
  * What a paper came to, for the people who set it (Phase 12y).
@@ -931,15 +932,11 @@ export interface AssessmentAttendance {
   /** True when `absent` is the cap rather than everybody. */
   readonly truncated: boolean;
   /**
-   * The audience, as the paper states it. A null dimension means every
-   * value of it, which is also what makes "expected" a real number rather
-   * than a guess.
+   * The audience, as the paper states it, one line per target ("Cohort:
+   * Placement batch 1", "Class: 2027 · CSE"), or ["Everyone"]. Stating it
+   * is what makes "expected" a real number rather than a guess.
    */
-  readonly audience: {
-    readonly batchYear: number | null;
-    readonly departmentCode: string | null;
-    readonly section: string | null;
-  };
+  readonly audienceLabels: readonly string[];
 }
 
 /** At most this many names on one page; a college-wide paper has thousands. */
@@ -954,12 +951,12 @@ export const ABSENT_ROW_LIMIT = 500;
  * afterwards. Until now "Nobody has sat this paper yet" and "forty of a
  * hundred and twenty sat it" rendered as the same empty-ish table.
  *
- * Expected is not invented here: `Assessment.audienceBatchYear`,
- * `audienceDepartmentCode` and `audienceSection` already decide whose
- * `/assessments` list a paper appears on (`server/queries/assessments.ts`),
- * with a null dimension meaning every value of it. This asks the same
- * question of the same columns, so the two can never disagree about who was
- * invited — then takes away everybody who has an attempt row, and narrows
+ * Expected is not invented here: the paper's audience -- its class columns
+ * and, since named cohorts, its AssessmentAudience targets -- already
+ * decides whose `/assessments` list a paper appears on
+ * (`server/queries/assessments.ts`). This asks the same question through the
+ * same module (`lib/exam/audience.ts`), so the two can never disagree about
+ * who was invited — then takes away everybody who has an attempt row, and narrows
  * the whole thing to the reader's own AdminScope like every staff read of a
  * candidate.
  *
@@ -976,21 +973,37 @@ export async function getAssessmentAttendance(
 ): Promise<AssessmentAttendance | null> {
   const paper = await db.assessment.findUnique({
     where: { id: assessmentId },
-    select: { audienceBatchYear: true, audienceDepartmentCode: true, audienceSection: true },
+    select: {
+      audienceBatchYear: true,
+      audienceDepartmentCode: true,
+      audienceSection: true,
+      audienceTargets: {
+        select: {
+          cohortId: true,
+          batchYear: true,
+          departmentCode: true,
+          section: true,
+          cohort: { select: { name: true } },
+        },
+      },
+    },
   });
   if (!paper) return null;
 
-  const audience = {
-    batchYear: paper.audienceBatchYear,
-    departmentCode: paper.audienceDepartmentCode,
-    section: paper.audienceSection,
+  const audience: PaperAudience = {
+    legacy: {
+      batchYear: paper.audienceBatchYear,
+      departmentCode: paper.audienceDepartmentCode,
+      section: paper.audienceSection,
+    },
+    rows: paper.audienceTargets,
   };
-  /** A null dimension constrains nothing; a set one must match exactly. */
+  const cohortNames = new Map(
+    paper.audienceTargets.flatMap((t) => (t.cohortId !== null && t.cohort ? [[t.cohortId, t.cohort.name] as const] : [])),
+  );
+  /** Everybody the paper is set for, in the statuses that count. */
   const invited = {
-    status: { in: ["ACTIVE", "SOFT_RESTRICTED"] satisfies AccountStatus[] },
-    ...(audience.batchYear === null ? {} : { batchYear: audience.batchYear }),
-    ...(audience.departmentCode === null ? {} : { departmentCode: audience.departmentCode }),
-    ...(audience.section === null ? {} : { section: audience.section }),
+    AND: [{ status: { in: ["ACTIVE", "SOFT_RESTRICTED"] satisfies AccountStatus[] } }, invitedStudentsWhere(audience)],
   };
 
   const [expected, sat, absent] = await Promise.all([
@@ -1026,6 +1039,6 @@ export async function getAssessmentAttendance(
       section: user.section,
     })),
     truncated: absent.length > ABSENT_ROW_LIMIT,
-    audience,
+    audienceLabels: describeAudience(resolveAudience(audience), cohortNames),
   };
 }
