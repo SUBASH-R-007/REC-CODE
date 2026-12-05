@@ -75,9 +75,11 @@ describe("the sentence at the end of a sitting", () => {
      * told plainly that they are done.
      */
     expect(ATTEMPT_REVOKE_MESSAGES.submitted).toMatch(/already been submitted/);
-    const bar = read("src/components/exam/exam-bottom-bar.tsx");
-    expect(bar).toContain("const message = handedIn");
-    expect(bar).toContain("Handed in. Your answers are saved");
+    // The finished screen that replaces the sitting once it is over.
+    const finished = read("src/components/exam/exam-finished.tsx");
+    expect(finished).toContain("const message = handedIn");
+    expect(finished).toContain("Handed in. Your answers are saved");
+    expect(finished).toContain("Close test");
     // Set only on the success path, so a 409 — this sitting was finished
     // somewhere else — still reads as the refusal it is.
     const session = read("src/components/exam/exam-session.tsx");

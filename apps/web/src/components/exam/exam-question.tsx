@@ -35,6 +35,10 @@ export function ExamQuestion({
   languages,
   language,
   onLanguageChange,
+  onRun,
+  running = false,
+  onCheck,
+  checking = false,
 }: {
   readonly question: ExamQuestionView;
   readonly source: string;
@@ -58,6 +62,20 @@ export function ExamQuestion({
   /** The one this question is being answered in. */
   readonly language: string;
   readonly onLanguageChange: (key: string) => void;
+  /**
+   * Run the samples. On the editor's own toolbar, beside the code it runs,
+   * rather than in the bottom bar between the navigation and Submit test.
+   * Absent on a question with no samples.
+   */
+  readonly onRun?: () => void;
+  readonly running?: boolean;
+  /**
+   * "Submit code": judge this answer against every test, hidden ones
+   * included, without handing the paper in. Absent on an output-only
+   * question.
+   */
+  readonly onCheck?: () => void;
+  readonly checking?: boolean;
 }) {
   const noteId = useId();
   const languageId = useId();
@@ -206,6 +224,32 @@ export function ExamQuestion({
               <span className="font-medium text-text">Language:</span> {active?.label ?? language}
             </span>
           )}
+          {onRun || onCheck ? (
+            <div className="ml-auto flex items-center gap-2">
+              {onRun ? (
+                <button
+                  type="button"
+                  onClick={onRun}
+                  disabled={running || checking}
+                  title="Run your code on the sample tests shown in the question."
+                  className="rounded-md border border-primary/40 bg-primary-subtle px-3 py-1.5 text-sm font-medium text-text disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {running ? "Running…" : "Run samples"}
+                </button>
+              ) : null}
+              {onCheck ? (
+                <button
+                  type="button"
+                  onClick={onCheck}
+                  disabled={checking || running}
+                  title="Judge against every test, hidden ones included. Does not hand in your paper."
+                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-fg disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {checking ? "Judging…" : "Submit code"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         {/*
           Phase 16g. A debugging question's rule and a LIVE count, on the

@@ -27,10 +27,23 @@ import { ExamQuestion } from "@/components/exam/exam-question";
 import type { PaperLanguageView } from "@recx/shared";
 import type { EditorPrefs } from "@/components/editor/editor-types";
 import { ExamBottomBar } from "@/components/exam/exam-bottom-bar";
+import { ExamFinished } from "@/components/exam/exam-finished";
 import { TelemetryQueue } from "@/lib/exam/client/telemetry-queue";
 import { displayCount } from "@/lib/exam/client/exam-browser-bridge";
 import { clearAttempt, markSynced, putDraft } from "@/lib/exam/client/draft-store";
 import { sha256Hex } from "@/lib/exam/client/sha256";
+
+/** The last stretch of a sitting, when work is saved every few seconds. */
+const FINAL_MINUTES_MS = 120_000;
+const FINAL_SNAPSHOT_INTERVAL_MS = 5_000;
+/** Hand the paper in this close to the bell, with what is in the editors. */
+const AUTO_HAND_IN_MS = 3_000;
+/**
+ * ...but only when the server's last heartbeat already put the end this
+ * close (three beats' worth). A paused sitting, or a clock nobody has
+ * confirmed, never hands itself in.
+ */
+const AUTO_HAND_IN_TRUST_MS = 40_000;
 
 /**
  * The exam session (Phase 6c): the one client that drives the sitting.
@@ -242,6 +255,10 @@ export function ExamSession({
   const [revoked, setRevoked] = useState<string | null>(null);
   /** Phase 12t: this page handed the paper in, as opposed to being refused. */
   const [handedIn, setHandedIn] = useState(false);
+  /** The hand-in is on its way; the button locks against a second press. */
+  const [submitting, setSubmitting] = useState(false);
+  /** The server's own sentence when it refused the hand-in. */
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>({ kind: "saved", secondsAgo: 0 });
   const [overlay, setOverlay] = useState<{ heading: string; body: string; pending: boolean } | null>(null);
   /**
@@ -302,9 +319,19 @@ export function ExamSession({
   const startedAt = useRef(Date.now());
   const lastBurst = useRef({ atMs: 0, chars: 0 });
 
+  /** The loops read these without re-subscribing, like the source. */
+  const revokedRef = useRef(revoked);
+  const clockRef = useRef(clock);
+  const submittingRef = useRef(false);
+  const submitRef = useRef<((reason: "candidate" | "deadline") => Promise<void>) | null>(null);
+  /** The deadline hand-in is tried once; a refusal is then the server's to finish. */
+  const autoHandInTried = useRef(false);
+
   sourcesRef.current = sources;
   langsRef.current = langs;
   questionIdRef.current = questionId;
+  revokedRef.current = revoked;
+  clockRef.current = clock;
 
   /** Milliseconds into the sitting, as the client believes. Server-clamped. */
   const atMs = useCallback(() => Math.max(0, Date.now() - startedAt.current), []);
@@ -426,6 +453,9 @@ export function ExamSession({
   // ── Snapshots and the write-ahead store ────────────────────────────────
   const persist = useCallback(
     async (trigger: "TICK" | "RUN" | "SUBMIT" | "PASTE") => {
+      // A finished sitting accepts nothing, and asking would only put
+      // "Saving…" back on a screen that is already over.
+      if (revokedRef.current !== null) return;
       const id = questionIdRef.current;
       const source = sourcesRef.current[id];
       if (!id || source === undefined) return;
@@ -641,7 +671,34 @@ export function ExamSession({
           ? { kind: "saved", secondsAgo: Math.round((Date.now() - lastSavedAt.current) / 1000) }
           : state,
       );
-      if (dirty.current && Date.now() - lastSavedAt.current >= SNAPSHOT_INTERVAL_MS) void persist("TICK");
+      if (revokedRef.current !== null) return;
+      /**
+       * Time left, as the server last said and interpolated since. In the
+       * last two minutes the work is saved every few seconds rather than
+       * every thirty, so a sitting that ends at the deadline loses at most
+       * a few seconds of typing.
+       */
+      const clockNow = clockRef.current;
+      const remainingMs = clockNow.msRemaining - (now() - clockNow.at);
+      const interval = remainingMs <= FINAL_MINUTES_MS ? FINAL_SNAPSHOT_INTERVAL_MS : SNAPSHOT_INTERVAL_MS;
+      if (dirty.current && Date.now() - lastSavedAt.current >= interval) void persist("TICK");
+      /**
+       * Hand the paper in at the deadline, with exactly what is in the
+       * editors. Without this a sitting that ran out of time was closed by
+       * the server from its last snapshot; this hands in the candidate's
+       * real final code a moment before the bell. Only when the server's
+       * own last word was that the end is near, so a stale or paused clock
+       * cannot end a sitting early.
+       */
+      if (
+        remainingMs <= AUTO_HAND_IN_MS &&
+        clockNow.msRemaining <= AUTO_HAND_IN_TRUST_MS &&
+        !submittingRef.current &&
+        !autoHandInTried.current
+      ) {
+        autoHandInTried.current = true;
+        void submitRef.current?.("deadline");
+      }
 
       /**
        * One IDLE_GAP per gap, recorded when the gap becomes notable rather
@@ -954,11 +1011,15 @@ export function ExamSession({
       queue.current?.flushOnHide();
       if (dirty.current) void persist("TICK");
     };
-    window.addEventListener("pagehide", onHide);
-    document.addEventListener("visibilitychange", () => {
+    const onVisibilityHidden = () => {
       if (document.visibilityState === "hidden") onHide();
-    });
-    return () => window.removeEventListener("pagehide", onHide);
+    };
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVisibilityHidden);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisibilityHidden);
+    };
   }, [persist]);
 
   // A finished sitting leaves nothing behind on a shared lab machine.
@@ -1103,41 +1164,81 @@ export function ExamSession({
 
   const counts = paletteCounts(progress);
 
-  const submit = useCallback(async () => {
-    // Every answer at once, so the server snapshots and creates submissions
-    // in one pass and the attempt closes last (lib/exam/submit.ts).
-    const answers = questions.map((q) => ({
-      questionId: q.questionId,
-      // Each question's own language (Phase 13a). The submit path creates
-      // one Submission per question and judges each with the toolchain
-      // named here, so a paper answered half in Python and half in C is
-      // judged that way.
-      language: langsRef.current[q.questionId] ?? q.languageKey,
-      source: sourcesRef.current[q.questionId] ?? "",
-    }));
-    setSave({ kind: "saving" });
-    try {
-      const response = await fetch(`/api/exam/${attemptId}/submit`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ answers }),
-      });
-      if (response.status === 409) {
+  const submit = useCallback(
+    async (reason: "candidate" | "deadline" = "candidate") => {
+      // One hand-in at a time: the button, the deadline and a double click
+      // must not race each other to the server.
+      if (submittingRef.current || revokedRef.current !== null) return;
+      submittingRef.current = true;
+      setSubmitting(true);
+      setSubmitError(null);
+      // Every answer at once, so the server snapshots and creates
+      // submissions in one pass and the attempt closes last
+      // (lib/exam/submit.ts).
+      const answers = questions.map((q) => ({
+        questionId: q.questionId,
+        // Each question's own language (Phase 13a). The submit path creates
+        // one Submission per question and judges each with the toolchain
+        // named here, so a paper answered half in Python and half in C is
+        // judged that way.
+        language: langsRef.current[q.questionId] ?? q.languageKey,
+        source: sourcesRef.current[q.questionId] ?? "",
+      }));
+      let finished = false;
+      try {
+        const response = await fetch(`/api/exam/${attemptId}/submit`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ answers }),
+        });
+        const body = (await response.json().catch(() => ({}))) as { error?: string; revokeReason?: string };
+        if (response.status === 409 && body.revokeReason) {
+          // Already over -- by the deadline, the focus limit or another tab.
+          // The work up to that point is recorded; the finished screen says so.
+          finished = true;
+          setStatus("SUBMITTED");
+          setRevoked(body.revokeReason);
+          return;
+        }
+        if (!response.ok) {
+          /**
+           * Refused with the sitting still open: a language the paper does
+           * not accept, a debugging question over its budget, a toolchain
+           * that was switched off. The route's sentence says which and what
+           * to do, and "check your connection" would send the candidate the
+           * wrong way.
+           */
+          setSubmitError(
+            body.error ??
+              (reason === "deadline"
+                ? "Time is up, but your paper could not be handed in from this screen. Your saved work will be marked."
+                : `The paper could not be submitted (${response.status}). Try again.`),
+          );
+          return;
+        }
+        finished = true;
+        dirty.current = false;
+        setSave({ kind: "saved", secondsAgo: 0 });
         setStatus("SUBMITTED");
+        setHandedIn(true);
         setRevoked("submitted");
-        return;
+      } catch {
+        // The sitting is NOT closed, so the candidate can try again -- and
+        // their work is in the write-ahead store either way.
+        setSubmitError(
+          "Could not reach the server, so the paper was not submitted. Your work is saved on this computer; try again.",
+        );
+        setSave(navigator.onLine ? { kind: "failed" } : { kind: "offline", retryInSeconds: 10 });
+      } finally {
+        setSubmitting(false);
+        // A refused hand-in may be tried again; a finished one may not.
+        submittingRef.current = finished;
       }
-      if (!response.ok) throw new Error(String(response.status));
-      setStatus("SUBMITTED");
-      setHandedIn(true);
-      setRevoked("submitted");
-    } catch {
-      // The sitting is NOT closed, so the candidate can try again — and
-      // their work is in the write-ahead store either way.
-      setSave({ kind: "failed" });
-    }
-  }, [attemptId, questions]);
+    },
+    [attemptId, questions],
+  );
+  submitRef.current = submit;
 
   /**
    * Acknowledge the invigilator's message (Phase 12v).
@@ -1184,6 +1285,15 @@ export function ExamSession({
     );
   }
 
+  /**
+   * The sitting is over: the whole exam screen gives way to the finished
+   * view, with its Close test button. Nothing behind it is left mounted to
+   * keep saving, spinning or accepting keystrokes.
+   */
+  if (revoked !== null) {
+    return <ExamFinished handedIn={handedIn} revoked={revoked} status={status} />;
+  }
+
   return (
     <div className="flex h-dvh flex-col">
       {/* 56px glass top bar (SPEC §5). */}
@@ -1224,6 +1334,23 @@ export function ExamSession({
             languages={question.languages}
             language={langs[question.questionId] ?? question.languageKey}
             onLanguageChange={changeLanguage}
+            /*
+              Phase 16f: not on an output-only question, which has no
+              program to run and whose Run would queue a job no node could
+              serve. The route refuses it too.
+            */
+            onRun={
+              question.kind !== "ANSWER" && question.samples.length > 0 ? () => void runSamples() : undefined
+            }
+            running={running}
+            /*
+              "Submit code": every test, hidden ones included, as a check.
+              Not on an output-only question, where checking the answer
+              against the expected one would be the mark itself; the route
+              refuses that too.
+            */
+            onCheck={question.kind !== "ANSWER" ? () => void checkCode() : undefined}
+            checking={checking}
           />
         ) : null}
       </div>
@@ -1293,31 +1420,11 @@ export function ExamSession({
           if (item?.kind === "code") void persist("TICK");
           goTo(Math.min(current + 1, items.length - 1));
         }}
-        /*
-          Phase 16f: and not on an output-only question, which has no
-          program to run and whose Run would queue a job no node could
-          serve. The route refuses it too.
-        */
-        onRun={
-          item?.kind === "code" && question && question.kind !== "ANSWER" && question.samples.length > 0
-            ? () => void runSamples()
-            : undefined
-        }
-        running={running}
-        /*
-          "Submit code", beside Run: every test, hidden ones included, as a
-          check. Not on an output-only question, where checking the answer
-          against the expected one would be the mark itself; the route
-          refuses that too.
-        */
-        onCheck={item?.kind === "code" && question && question.kind !== "ANSWER" ? () => void checkCode() : undefined}
-        checking={checking}
-        onSubmit={() => void submit()}
+        onSubmit={() => void submit("candidate")}
+        submitting={submitting}
+        submitError={submitError}
         answered={counts.answered}
         total={counts.total}
-        status={status}
-        revoked={revoked}
-        handedIn={handedIn}
       />
 
       <FocusOverlay

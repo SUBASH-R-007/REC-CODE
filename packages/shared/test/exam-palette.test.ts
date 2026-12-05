@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   EXAM_BOTTOM_BAR_ACTIONS,
+  SUBMIT_TEST_CONFIRMATION,
+  isSubmitTestConfirmation,
   PALETTE_APPEARANCE,
   PALETTE_STATES,
   isPaletteKey,
@@ -226,5 +228,23 @@ describe("the bottom bar order", () => {
       "Clear response",
       "Save & next",
     ]);
+  });
+});
+
+describe("the typed hand-in confirmation", () => {
+  it("is the two words SUBMIT TEST", () => {
+    expect(SUBMIT_TEST_CONFIRMATION).toBe("SUBMIT TEST");
+  });
+
+  it("accepts the words however they are cased or spaced", () => {
+    for (const typed of ["SUBMIT TEST", "submit test", "  Submit   Test ", "SUBMIT	TEST"]) {
+      expect(isSubmitTestConfirmation(typed)).toBe(true);
+    }
+  });
+
+  it("refuses anything else, including a prefix or an empty box", () => {
+    for (const typed of ["", "SUBMIT", "SUBMITTEST", "SUBMIT TEST NOW", "yes", "SUBMIT TES"]) {
+      expect(isSubmitTestConfirmation(typed)).toBe(false);
+    }
   });
 });

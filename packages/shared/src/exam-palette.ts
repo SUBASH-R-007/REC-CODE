@@ -195,3 +195,19 @@ export const EXAM_BOTTOM_BAR_ACTIONS = [
   { id: "saveAndNext", label: "Save & next" },
 ] as const;
 export type ExamBottomBarAction = (typeof EXAM_BOTTOM_BAR_ACTIONS)[number]["id"];
+
+/**
+ * What a candidate types to hand the paper in. "Submit test" is the one
+ * irreversible control on the screen, and a two-click confirm sits next to
+ * buttons pressed dozens of times; typing the words cannot be done by a
+ * mis-click.
+ */
+export const SUBMIT_TEST_CONFIRMATION = "SUBMIT TEST";
+
+/**
+ * Whether `typed` is the confirmation. Case and spacing are forgiven (Caps
+ * Lock, a double space): the point is a deliberate act, not a spelling test.
+ */
+export function isSubmitTestConfirmation(typed: string): boolean {
+  return typed.trim().replace(/\s+/g, " ").toUpperCase() === SUBMIT_TEST_CONFIRMATION;
+}

@@ -7,6 +7,7 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { Prec } from "@codemirror/state";
@@ -190,8 +191,18 @@ const createCodeMirror: CreateEditor = (host, options) => {
         history(),
         indentOnInput(),
         bracketMatching(),
+        /**
+         * Typing `{`, `(`, `[` or a quote inserts its partner, and Enter
+         * between `{}` opens an indented block -- what Monaco does by
+         * default and what a Java candidate expects. The pair is ONE
+         * transaction with `userEvent: "input.type"`, so the exam's
+         * insertion telemetry reads it as typing (two characters), never
+         * as a paste or a programmatic insert. `closeBracketsKeymap` first,
+         * so Backspace inside an empty pair removes both halves.
+         */
+        closeBrackets(),
         tabSlot.of(tabExtensions(prefs.tabSize)),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         syntaxHighlighting(highlight),
         theme,
         sizeSlot.of(sizeTheme(prefs.fontSize)),

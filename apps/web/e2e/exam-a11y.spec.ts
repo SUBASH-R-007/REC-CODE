@@ -139,6 +139,9 @@ for (const viewport of VIEWPORTS) {
         await settle(candidate);
         findings.push(...(await scan(candidate, "submit-confirming")));
 
+        // Typing the words is the confirmation; the button stays disabled until then.
+        await expect(candidate.getByRole("button", { name: "Yes, submit" })).toBeDisabled();
+        await candidate.getByLabel("Type SUBMIT TEST").fill("SUBMIT TEST");
         await candidate.getByRole("button", { name: "Yes, submit" }).click();
         await expect(candidate.getByText(/Handed in\. Your answers are saved/)).toBeVisible({
           timeout: 120_000,

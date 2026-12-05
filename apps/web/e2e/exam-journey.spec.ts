@@ -250,6 +250,7 @@ test.describe("exam journey", () => {
 
     // ── 10. Hand it in ──
     await candidate.getByRole("button", { name: "Submit test" }).click();
+    await candidate.getByLabel("Type SUBMIT TEST").fill("SUBMIT TEST");
     await candidate.getByRole("button", { name: "Yes, submit" }).click();
     /**
      * The sentence a candidate reads at the one moment that matters most.
@@ -342,6 +343,7 @@ test.describe("exam journey", () => {
     await expect(savePill(candidate)).toContainText(/Saved/, { timeout: 60_000 });
 
     await candidate.getByRole("button", { name: "Submit test" }).click();
+    await candidate.getByLabel("Type SUBMIT TEST").fill("SUBMIT TEST");
     await candidate.getByRole("button", { name: "Yes, submit" }).click();
     await expect(candidate.getByText(/Handed in\. Your answers are saved/)).toBeVisible({
       timeout: 120_000,
