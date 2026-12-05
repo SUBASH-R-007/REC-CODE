@@ -79,6 +79,9 @@ function attemptRow(over: Record<string, unknown> = {}): Record<string, unknown>
     pausedMs: 0,
     tokenHash: TOKEN_HASH,
     lockSessionId: "sess_1",
+    // Not seated in a hall: since a hall's networks apply in every mode
+    // (December 2026), a row that left this out would be looked up as one.
+    examSessionId: null,
     layout: {},
     heartbeatBitmap: null,
     heartbeatSlotSeconds: DEFAULT_HEARTBEAT_SLOT_SECONDS,

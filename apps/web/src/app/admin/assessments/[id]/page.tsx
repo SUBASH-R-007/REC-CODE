@@ -534,7 +534,7 @@ export default async function AdminAssessmentPage({ params }: { params: Promise<
         <p className="mt-1 text-xs text-text-secondary">
           {needsAllowlist
             ? "A lab-supervised sitting needs a hall. Machines outside the hall's network allowlist are refused."
-            : "Optional for this mode. A hall lets you invigilate the sitting."}
+            : "Optional for this mode. A hall lets you invigilate the sitting, and if you list its networks, machines outside them are refused."}
         </p>
         {assessment.sessions.length > 0 ? (
           <div className="mt-4 overflow-x-auto rounded-xl border border-border">

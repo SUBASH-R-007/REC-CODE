@@ -2518,6 +2518,30 @@ Audited as `cohort.created`, `cohort.renamed`, `cohort.deleted`,
 `cohort.members_added`, `cohort.member_added`, `cohort.member_removed` and
 `assessment.audience_changed` (SENSITIVE).
 
+### 2.33 A hall's networks apply in every mode (December 2026)
+
+No migration. Until this change a hall's **Allowed networks** were checked
+only for a lab-supervised paper: on a Safe Exam Browser, REC Exam Browser
+or remote paper the list was saved and never read, though the form said
+"leave blank to accept any network". Now, in every mode, a candidate seated
+in a hall that lists networks is refused at Start and on every save,
+heartbeat and submit when their address is outside them. An empty list
+still accepts any network, and a lab hall still must have one.
+
+Before a sitting:
+
+* **Check what address the server sees from the hall.** Open the site from
+  one hall machine, then read Caddy's access log on the server
+  (`docker logs --tail 20 <caddy container>`, the `remote_ip` field). If
+  the hall reaches the server through NAT, every machine shows one address,
+  and that address -- not the hall's own range -- is what goes in the list.
+* **A sitting already running when this is deployed** is checked from its
+  next request. Deploy between sittings, or make sure its hall's list is
+  right first.
+* **Two halls open for one paper:** a candidate is seated in the hall whose
+  list matches their address; with no match, in a hall with no list if
+  there is one; otherwise in the earliest, which then refuses them.
+
 ## 3. Gate log
 
 Each phase closes only when the gate (§1.6) is green on Windows and Linux.

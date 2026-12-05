@@ -90,11 +90,29 @@ describe("the network allowlist", () => {
     expect(message?.toLowerCase()).not.toMatch(/cheat|malpractice|violation/);
   });
 
-  it("checks nothing for an unsupervised assessment", async () => {
+  // December 2026: a hall's list applies in every mode. Before, only a lab
+  // paper read it, and a kiosk paper's hall stored networks nobody checked.
+  it.each(["ADVISORY", "REMOTE_MONITORED", "KIOSK_SEB", "KIOSK_RECX"])(
+    "refuses a %s candidate outside the networks their hall lists",
+    async (proctorMode) => {
+      h.ip = "49.207.1.1";
+      const result = await checkContainment({ request: request(), attempt: attempt({ proctorMode }) });
+      expect(result).toMatchObject({ ok: false, refusal: "outside_allowlist" });
+      expect(h.findSession).toHaveBeenCalled();
+    },
+  );
+
+  it("lets a non-lab candidate through when their hall lists no networks", async () => {
+    h.examSession = { allowedCidrs: [], label: "Seminar hall" };
     h.ip = "49.207.1.1";
     const result = await checkContainment({ request: request(), attempt: attempt({ proctorMode: "ADVISORY" }) });
-    expect(result.ok).toBe(true);
-    expect(h.findSession).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ ok: true, networkUnrestricted: true });
+  });
+
+  it("checks the network before the kiosk browser, so the refusal names the network", async () => {
+    h.ip = "49.207.1.1";
+    const result = await checkContainment({ request: request(), attempt: attempt({ proctorMode: "KIOSK_SEB" }) });
+    expect(result.refusal).toBe("outside_allowlist");
   });
 
   it("checks nothing when the candidate is not seated in a hall", async () => {

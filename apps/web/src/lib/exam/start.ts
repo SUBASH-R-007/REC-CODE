@@ -158,18 +158,23 @@ export function proctorCodeMatches(expected: string, typed: string): boolean {
  * But a hall can be scheduled for a paper in ANY proctor mode
  * (`scheduleExamSession` only requires an allowlist for the modes that need
  * one), and `ExamSession.attempts` is documented as "candidates sitting in
- * this hall". So every mode is linked: for the modes containment does not
- * check, the link costs nothing and is what makes the invigilator's roster
- * — `where: { examSessionId }` — show the room.
+ * this hall". So every mode is linked: the link is what makes the
+ * invigilator's roster — `where: { examSessionId }` — show the room, and
+ * (December 2026) what applies the hall's networks, if it lists any, in
+ * every mode.
  *
  * Which hall, when a paper has two rooms open at once: the one whose
  * network the candidate is on. Picking arbitrarily was harmless while this
  * lookup only answered "does a hall exist", and stopped being harmless the
  * moment the row's allowlist became the one a sitting is checked against —
  * a candidate in Lab 3 compared against Lab 4's blocks is refused for being
- * exactly where they should be. With no address to go on, or no room
- * matching it, the order is deterministic (earliest, then id) so a
- * candidate is not seated differently on each press.
+ * exactly where they should be. With no room matching the address, a room
+ * with no allowlist (one that accepts any network) is preferred: since a
+ * hall's list applies in every proctor mode (December 2026), a kiosk paper
+ * with one restricted room and one open room must not seat somebody
+ * outside the first into it and refuse them. Otherwise the order is
+ * deterministic (earliest, then id) so a candidate is not seated
+ * differently on each press.
  */
 async function pickHall(args: {
   readonly assessmentId: string;
@@ -194,7 +199,8 @@ async function pickHall(args: {
       if (!verdict.empty && verdict.allowed) return { id: hall.id };
     }
   }
-  return { id: first.id };
+  const open = halls.find((hall) => matchesAnyCidr(null, hall.allowedCidrs).empty);
+  return { id: (open ?? first).id };
 }
 
 export type StartResult =

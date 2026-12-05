@@ -563,7 +563,7 @@ export function ScheduleHallForm({ assessmentId, needsAllowlist }: { assessmentI
         hint={
           needsAllowlist
             ? "CIDR blocks, one per line or comma-separated. Machines outside these networks are refused."
-            : "CIDR blocks, one per line. Leave blank to accept any network."
+            : "CIDR blocks, one per line. Machines outside these networks are refused, on every save and heartbeat. Leave blank to accept any network."
         }
       >
         <textarea

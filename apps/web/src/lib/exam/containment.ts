@@ -44,6 +44,15 @@ import { forwardedMethod, forwardedPath, requestUrlCandidates } from "@/lib/exam
  * leaving the lab network ends the session". The one asymmetry worth knowing:
  * a candidate who starts inside the hall and then leaves it is stopped, and a
  * candidate who was never in it never starts.
+ *
+ * In EVERY proctor mode, not only LAB_SUPERVISED (December 2026). A hall can
+ * be scheduled for a kiosk paper too, and its form has always said "leave
+ * blank to accept any network" -- but the check only ran for a lab paper, so
+ * the networks an admin typed into a Safe Exam Browser or REC Exam Browser
+ * hall were stored and never read, and a candidate with the kiosk browser on
+ * a hostel laptop sat the paper from the hostel. Now a hall's list applies to
+ * whoever is seated in it, whatever the mode; an empty list is still no
+ * restriction, and a lab hall still may not have one (`requiresCidrAllowlist`).
  */
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -110,7 +119,7 @@ export async function checkContainment(args: {
   // ── The hall's network ─────────────────────────────────────────────────
   let invalidCidrs: readonly string[] = [];
   let networkUnrestricted = true;
-  if (mode === "LAB_SUPERVISED" && args.attempt.examSessionId !== null) {
+  if (args.attempt.examSessionId !== null) {
     const session = await db.examSession.findUnique({
       where: { id: args.attempt.examSessionId },
       select: { allowedCidrs: true, label: true },
