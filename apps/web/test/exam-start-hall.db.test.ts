@@ -470,9 +470,9 @@ describe.skipIf(!ENABLED)("starting a sitting, against recx_test", () => {
 
   it("links a paper in any proctor mode, which is what fills the invigilator's roster", async () => {
     // A hall can be scheduled for a paper in any mode, and
-    // `ExamSession.attempts` is "candidates sitting in this hall". For the
-    // modes containment does not check, the link costs nothing and is the
-    // only thing that makes the roster show the room.
+    // `ExamSession.attempts` is "candidates sitting in this hall". The link
+    // is what makes the roster show the room, and (December 2026) what makes
+    // the hall's networks, if it lists any, apply to the sitting.
     const paper = await db.assessment.create({
       data: {
         slug: `${tag}-advisory`,
@@ -536,6 +536,111 @@ describe.skipIf(!ENABLED)("starting a sitting, against recx_test", () => {
         await db.$executeRawUnsafe(`ALTER TABLE "public"."AssessmentAttempt" ENABLE TRIGGER "AssessmentAttempt_machine"`);
       }
       await db.$executeRawUnsafe(`DELETE FROM "ExamSession" WHERE id = $1`, room.id);
+      await db.$executeRawUnsafe(`DELETE FROM "AssessmentMcq" WHERE "assessmentId" = $1`, paper.id);
+      await db.$executeRawUnsafe(`ALTER TABLE "ConsentRecord" DISABLE TRIGGER "ConsentRecord_append_only"`);
+      await db.$executeRawUnsafe(`DELETE FROM "ConsentRecord" WHERE "assessmentId" = $1`, paper.id);
+      await db.$executeRawUnsafe(`ALTER TABLE "ConsentRecord" ENABLE TRIGGER "ConsentRecord_append_only"`);
+      await db.$executeRawUnsafe(`ALTER TABLE "public"."Assessment" DISABLE TRIGGER "Assessment_published_immutable"`);
+      try {
+        await db.$executeRawUnsafe(`DELETE FROM "Assessment" WHERE id = $1`, paper.id);
+      } finally {
+        await db.$executeRawUnsafe(`ALTER TABLE "public"."Assessment" ENABLE TRIGGER "Assessment_published_immutable"`);
+      }
+    }
+  });
+
+  it("applies a hall's networks to a non-lab paper, and seats an outsider in an open hall", async () => {
+    // December 2026: until now only a lab paper read its hall's list, so the
+    // networks typed into a kiosk or advisory paper's hall were never checked.
+    const paper = await db.assessment.create({
+      data: {
+        slug: `${tag}-netlist`,
+        title: "A paper whose hall lists networks",
+        instructions: "Answer it.",
+        status: "OPEN",
+        proctorMode: "ADVISORY",
+        opensAt: new Date(Date.now() - 3_600_000),
+        closesAt: new Date(Date.now() + 3_600_000),
+        durationSec: 3_600,
+        maxAttempts: 1,
+        createdById: actorId,
+      } as never,
+      select: { id: true },
+    });
+    await db.assessmentMcq.create({
+      data: {
+        assessmentId: paper.id,
+        position: 1,
+        stem: "Which of these is a stable sort?",
+        options: ["Quicksort", "Merge sort"],
+        correctIndex: 1,
+        points: 1,
+      } as never,
+      select: { id: true },
+    });
+    const restricted = await db.examSession.create({
+      data: {
+        assessmentId: paper.id,
+        label: "Lab 3",
+        startsAt: new Date(Date.now() - 120_000),
+        endsAt: new Date(Date.now() + 3_600_000),
+        allowedCidrs: ["10.12.0.0/16"],
+        createdById: actorId,
+      },
+      select: { id: true },
+    });
+    const halls = [restricted.id];
+    const { recordConsent } = await import("@/lib/exam/consent");
+    await recordConsent({ userId: studentId, assessmentId: paper.id, ipHash: null });
+    where.ip = "203.0.113.9";
+    try {
+      const refused = await start.startOrResumeAttempt({
+        request: request(),
+        slug: `${tag}-netlist`,
+        userId: studentId,
+        sessionId: null,
+      });
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) expect(refused.refusal).toBe("outside_allowlist");
+      expect(await db.assessmentAttempt.count({ where: { assessmentId: paper.id } })).toBe(0);
+
+      // A second room with no list accepts any network, so the same
+      // candidate is seated there rather than in the earlier, restricted one.
+      const open = await db.examSession.create({
+        data: {
+          assessmentId: paper.id,
+          label: "Seminar hall",
+          startsAt: new Date(Date.now() - 60_000),
+          endsAt: new Date(Date.now() + 3_600_000),
+          createdById: actorId,
+        },
+        select: { id: true },
+      });
+      halls.push(open.id);
+      const admitted = await start.startOrResumeAttempt({
+        request: request(),
+        slug: `${tag}-netlist`,
+        userId: studentId,
+        sessionId: null,
+      });
+      expect(admitted.ok, admitted.ok ? "" : admitted.message).toBe(true);
+      const row = await db.assessmentAttempt.findFirstOrThrow({
+        where: { assessmentId: paper.id, userId: studentId },
+        select: { examSessionId: true },
+      });
+      expect(row.examSessionId).toBe(open.id);
+    } finally {
+      await db.$executeRawUnsafe(
+        `DELETE FROM "AuditLog" WHERE "entityType" = 'AssessmentAttempt' AND "entityId" IN (SELECT id FROM "AssessmentAttempt" WHERE "assessmentId" = $1)`,
+        paper.id,
+      );
+      await db.$executeRawUnsafe(`ALTER TABLE "public"."AssessmentAttempt" DISABLE TRIGGER "AssessmentAttempt_machine"`);
+      try {
+        await db.$executeRawUnsafe(`DELETE FROM "AssessmentAttempt" WHERE "assessmentId" = $1`, paper.id);
+      } finally {
+        await db.$executeRawUnsafe(`ALTER TABLE "public"."AssessmentAttempt" ENABLE TRIGGER "AssessmentAttempt_machine"`);
+      }
+      for (const id of halls) await db.$executeRawUnsafe(`DELETE FROM "ExamSession" WHERE id = $1`, id);
       await db.$executeRawUnsafe(`DELETE FROM "AssessmentMcq" WHERE "assessmentId" = $1`, paper.id);
       await db.$executeRawUnsafe(`ALTER TABLE "ConsentRecord" DISABLE TRIGGER "ConsentRecord_append_only"`);
       await db.$executeRawUnsafe(`DELETE FROM "ConsentRecord" WHERE "assessmentId" = $1`, paper.id);

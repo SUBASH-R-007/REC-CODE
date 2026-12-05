@@ -174,7 +174,10 @@ Recommended for any assessment whose result matters:
    and `docs/RUNBOOK.md` §2.14 installs and verifies it per hall. §8 says
    why this is the only place "no extensions" can be made true.
 2. **An `ExamSession` CIDR allowlist re-verified on every heartbeat**, so a
-   machine that leaves the lab network is flagged at once.
+   machine that leaves the lab network is refused at once. Required for a
+   lab-supervised paper; optional for every other mode, and enforced in
+   every mode when a hall lists networks (December 2026 — until then a
+   kiosk paper's hall stored its list and never checked it).
 3. **A kiosk browser, with server-side verification on every request.**
    Either Safe Exam Browser, checked against its configuration key, or
    **REC Exam Browser** (`docs/EXAM-BROWSER.md`), checked against a key
