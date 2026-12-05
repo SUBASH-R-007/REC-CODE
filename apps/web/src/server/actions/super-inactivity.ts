@@ -408,3 +408,81 @@ export async function setEnforceEnabled(
     return { version: created.version, enabled };
   }, "setEnforceEnabled");
 }
+
+const masterSchema = z
+  .object({ enabled: z.boolean(), confirmation: z.string().trim().max(64).optional() })
+  .strict();
+
+/**
+ * The inactivity rules as one switch (trial-run request): "give the super
+ * admin an option to turn on/off the inactivity ruleset".
+ *
+ * Each live policy -- one for everyone, or one per batch or department --
+ * already has its own enforce switch (`setEnforceEnabled`). This moves all
+ * of them together, through the same `redraft`, so OFF means the nightly job
+ * writes nothing about anybody, whichever policy would have matched them.
+ *
+ * The asymmetry is kept: OFF is one click at any hour; ON needs the same
+ * typed confirmation as one policy, because it is the act that lets a
+ * scheduled job move accounts with nobody in the room. A live policy with no
+ * thresholds at all is left as it is when turning on (enforcing it would do
+ * nothing). Like the single switch, OFF does not undo restrictions already
+ * written: that is `/admin/inactivity`'s job, with a person's name on it.
+ */
+export async function setInactivityRulesEnabled(
+  input: unknown,
+): Promise<ActionResult<{ enabled: boolean; changed: number[] }>> {
+  return runAction(async () => {
+    const actor = await requireSuperAdmin();
+    const { enabled, confirmation } = masterSchema.parse(input);
+    if (enabled && confirmation !== ENFORCE_CONFIRMATION) {
+      throw new ValidationError(
+        `Turning the inactivity rules on needs you to type ${ENFORCE_CONFIRMATION}. Read what the live policy does first.`,
+      );
+    }
+
+    const changed = await db.$transaction(async (tx) => {
+      const live = await tx.inactivityPolicy.findMany({ where: { isActive: true }, orderBy: { version: "asc" } });
+      if (live.length === 0) {
+        throw new ValidationError("No policy is live, so there is nothing to turn on or off. Draft one and make it live.");
+      }
+      const targets = live.filter(
+        (policy) =>
+          policy.enforceEnabled !== enabled &&
+          (!enabled ||
+            policy.nudgeAfterDays !== null ||
+            policy.warnAfterDays !== null ||
+            policy.softRestrictAfterDays !== null ||
+            policy.disableAfterDays !== null),
+      );
+      if (targets.length === 0) {
+        throw new ConflictError(
+          enabled ? "The inactivity rules are already on." : "The inactivity rules are already off (report-only).",
+        );
+      }
+      const moved: Array<{ from: number; to: number }> = [];
+      for (const policy of targets) {
+        const created = await redraft(tx, policy, actor.id, { enforceEnabled: enabled });
+        moved.push({ from: policy.version, to: created.version });
+      }
+      return moved;
+    });
+
+    await audit({
+      actorId: actor.id,
+      action: "inactivity.rules_switched",
+      entityType: "InactivityPolicy",
+      entityId: changed.map((c) => c.to).join(","),
+      sensitivity: "SECURITY",
+      metadata: {
+        enabled,
+        versions: changed.map((c) => `${c.from}->${c.to}`).join(","),
+        policies: changed.length,
+      },
+      ipHash: await requestIpHash(),
+    });
+
+    revalidatePath("/super/settings/inactivity");
+    return { enabled, changed: changed.map((c) => c.to) };
+  }, "setInactivityRulesEnabled");
+}

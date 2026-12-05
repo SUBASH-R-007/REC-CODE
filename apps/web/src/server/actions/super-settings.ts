@@ -187,6 +187,42 @@ export async function setSecondFactorPolicy(input: unknown): Promise<ActionResul
   }, "setSecondFactorPolicy");
 }
 
+/**
+ * The wrong-password lock (trial-run request): on by default; the
+ * super-admin may turn it off, for an exam where a hall of students locking
+ * themselves out costs more than the guessing it stops.
+ *
+ * SECURITY-audited in both directions. Off still keeps the per-address
+ * flood guard (`login-lockout.ts` says why), and never touches the second
+ * factor: an account with an authenticator app is asked for a code either
+ * way.
+ */
+export async function setLoginLockout(input: unknown): Promise<ActionResult<{ enabled: boolean }>> {
+  return runAction(async () => {
+    const actor = await requireSuperAdmin();
+    const { LOGIN_LOCKOUT_SETTING_KEY, forgetLoginLockoutSetting } = await import("@/lib/auth/login-lockout");
+    const enabled = z.object({ enabled: z.boolean() }).parse(input).enabled;
+    const value = enabled ? "true" : "false";
+    await db.platformSetting.upsert({
+      where: { key: LOGIN_LOCKOUT_SETTING_KEY },
+      create: { key: LOGIN_LOCKOUT_SETTING_KEY, value, updatedById: actor.id },
+      update: { value, updatedById: actor.id },
+    });
+    forgetLoginLockoutSetting();
+    await audit({
+      actorId: actor.id,
+      action: "settings.login_lockout_changed",
+      entityType: "PlatformSetting",
+      entityId: LOGIN_LOCKOUT_SETTING_KEY,
+      sensitivity: "SECURITY",
+      metadata: { enabled },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath("/super/settings/policy");
+    return { enabled };
+  }, "setLoginLockout");
+}
+
 export async function setCollegeSebKeys(
   input: SetCollegeSebKeysInput,
 ): Promise<ActionResult<{ configKey: boolean; browserExamKey: boolean }>> {

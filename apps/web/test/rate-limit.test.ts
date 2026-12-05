@@ -38,12 +38,12 @@ const MIN = 60_000;
 const rule = { limit: 5, windowMs: 15 * MIN };
 
 describe("login budgets", () => {
-  it("are 5 per account from one address, 30 per account and 100 per IP hash, per 15 minutes", () => {
+  it("are 5 per account from one address, 30 per account and 100 per IP hash, per 5 minutes", () => {
     // The strict limit is per source, so a stranger's five wrong guesses
     // cannot lock a student out and a hall's typos cannot lock out the hall.
-    expect(LOGIN_RATE_LIMITS.source).toEqual({ limit: 5, windowMs: 15 * MIN });
-    expect(LOGIN_RATE_LIMITS.account).toEqual({ limit: 30, windowMs: 15 * MIN });
-    expect(LOGIN_RATE_LIMITS.ip).toEqual({ limit: 100, windowMs: 15 * MIN });
+    expect(LOGIN_RATE_LIMITS.source).toEqual({ limit: 5, windowMs: 5 * MIN });
+    expect(LOGIN_RATE_LIMITS.account).toEqual({ limit: 30, windowMs: 5 * MIN });
+    expect(LOGIN_RATE_LIMITS.ip).toEqual({ limit: 100, windowMs: 5 * MIN });
   });
 
   it("counts second-factor codes per account across challenges, 10 per 15 minutes", () => {

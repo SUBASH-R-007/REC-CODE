@@ -11,6 +11,7 @@ import { activeInactivityPolicies, inactivityPolicyVersions } from "@/server/que
 import { AutoDisableSwitch } from "@/components/super/auto-disable-switch";
 import { EnforceSwitch } from "@/components/super/enforce-switch";
 import { InactivityPolicyForm } from "@/components/super/inactivity-policy-form";
+import { InactivityMasterSwitch } from "@/components/super/inactivity-master-switch";
 import { PageHeader } from "@/components/super/ui";
 
 export const metadata: Metadata = { title: "Inactivity policy · Super-admin" };
@@ -50,6 +51,17 @@ export default async function SuperInactivityPage() {
           </>
         }
       />
+
+      {/* Trial-run request: the whole ruleset on or off, first on the page. */}
+      <Card>
+        <CardHeader title="Inactivity rules" subtitle="One switch for every live policy." />
+        <CardBody>
+          <InactivityMasterSwitch
+            live={active.length}
+            enforcing={active.filter((policy) => policy.enforceEnabled).length}
+          />
+        </CardBody>
+      </Card>
 
       {/* The "why", verbatim from docs/RUNBOOK.md §2. Not a comment, not a
           tooltip: the argument has to be where the decision is made. */}

@@ -157,6 +157,8 @@ LeetCode, GeeksforGeeks, InterviewBit or anywhere else.
   guesser fills their own bucket rather than locking the student out, and a
   lab behind one NAT address shares only the 100. Still open: someone using
   30 or more addresses can lock one account for 15 minutes.
+  *2026-12-05:* the window is 5 minutes, and the super-admin can turn the
+  per-account lock off altogether (the per-address flood guard stays).
 - Submission/run read APIs return 404 (not 403) to non-owners, so ids cannot
   be enumerated. In-flight caps are enforced under a per-user advisory lock.
 - Statement markdown: raw HTML is rendered as inert text; h1/h2 are demoted;

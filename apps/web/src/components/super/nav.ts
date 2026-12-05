@@ -1,6 +1,6 @@
 /**
  * The /super tree: one separate layout (app/super/layout.tsx) and these
- * sixteen routes, in sidebar order. test/super-nav.test.ts holds every href
+ * eighteen routes, in sidebar order. test/super-nav.test.ts holds every href
  * to an implemented page. Showing a link is never the access check: every
  * page and action guards itself (requireSuperAdminPage / requireSuperAdmin).
  */
@@ -15,6 +15,9 @@ export const SUPER_NAV: readonly SuperNavItem[] = Object.freeze([
   { href: "/super/roles", label: "Roles and scopes" },
   { href: "/super/settings/branding", label: "Branding" },
   { href: "/super/settings/policy", label: "Policy" },
+  // Trial-run request: both pages existed with no way to them but the URL.
+  { href: "/super/settings/inactivity", label: "Inactivity rules" },
+  { href: "/super/calendar", label: "Academic calendar" },
   { href: "/super/settings/judge", label: "Judge settings" },
   { href: "/super/settings/ai", label: "AI helper" },
   { href: "/super/settings/tabs", label: "Student tabs" },

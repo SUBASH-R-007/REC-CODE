@@ -2424,6 +2424,66 @@ live Prometheus, which means fetching one. This phase removed the only part
 that was repository work; what is left is one download and one command, and
 §1.4 stays open on the other three bullets regardless.
 
+### 2.31 After the December 2026 trial run
+
+What changed for staff, and what the redeploy does on its own.
+
+**Deploying it.** One migration, `20261205100000_assessment_trial_fixes`
+(`pnpm db:migrate`), then restart web and scheduler together. On its first
+ticks the scheduler's attempt sweep **marks sittings that finished without
+being judged** -- papers that auto-submitted at the deadline, expired or
+were terminated in the last 30 days -- from the newest saved code, and the
+reconciler sends them to the judge. That includes the trial run's papers,
+so their results move after the redeploy; check the results page before
+releasing anything. Each one is audited as
+`assessment.attempt.handed_in_automatically`.
+
+**Marking.** A hand-in that is byte-for-byte the program the candidate
+already ran through "Submit code" during the sitting, and that earned more
+there, keeps the better result. A deadline rush can no longer turn a passed
+program into a time-limit failure.
+
+**Watching a sitting.** The results page refreshes every 15 seconds while
+anybody is sitting, with each question's latest check as a chip. "Watch
+code" opens the candidate's current code, every check with its program and
+the saved revisions. Code history is kept 30 days
+(`ATTEMPT_CODE_RETENTION_DAYS`), then purged by the reconciler.
+
+**Editing a paper** (`/admin/assessments/<id>`):
+
+| | DRAFT | PUBLISHED | OPEN | CLOSED | ARCHIVED |
+|---|---|---|---|---|---|
+| Questions, points, multiple-choice text, random sets | yes | yes, until anybody has sat it | no | no | no |
+| Window, clock, attempts, title, instructions, audience, watching options | yes | yes | yes (new sittings only) | reopen first | no |
+| Proctor mode, placement flag | yes | yes | no | no | no |
+| Proctor code | yes | yes | yes | yes | no |
+
+A closed paper can be **reopened**; the database still freezes a closed
+paper's terms, so reopen before editing.
+
+**Proctor code.** Turned on per paper. Candidates type it on the readiness
+page, for a new sitting and for a resume on another machine; ten wrong tries
+lock that candidate out of that paper for five minutes. "Make a new code"
+withdraws a leaked one without touching anybody already sitting. The code
+is never written to the audit log.
+
+**Random sets.** Tick several coding questions under "Make a random set" and
+say how many each candidate gets: the set keeps that many of the lowest
+numbers, and every other ticked problem becomes one more those numbers draw
+from. Each candidate gets that many *different* problems, avoiding those of
+the candidate who started just before them in the same hall while there are
+enough to go round. "Split the set" turns it back into ordinary pools.
+
+**Sign-in.** The wrong-password lock waits 5 minutes now, not 15. A
+super-admin can turn it off on `/super/settings/policy`; the per-address
+guard (100 failed sign-ins from one address in 5 minutes) stays, because it
+protects the server rather than an account.
+
+**Inactivity.** `/super/settings/inactivity` (also `/super/inactivity`) is in
+the super-admin sidebar now, beside the academic calendar, and opens with one
+switch for every live policy. Off means the nightly job only reports; it does
+not lift restrictions already in place (`/admin/inactivity` does that).
+
 ---
 
 ## 3. Gate log
