@@ -16,12 +16,12 @@
   },
   "devDependencies": {
     "@recx/shared": "workspace:*",
-    "@types/node": "^22.18.0",
-    "electron": "45.2.3",
+    "@types/node": "^26.6.11",
+    "electron": "45.6.1",
     "electron-builder": "26.18.0",
-    "tsup": "^8.5.0",
-    "typescript": "^5.9.2",
-    "vitest": "^3.2.4"
+    "tsup": "^9.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "author": "Rajalakshmi Engineering College"
 }
