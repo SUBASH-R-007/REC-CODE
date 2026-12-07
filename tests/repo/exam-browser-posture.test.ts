@@ -51,6 +51,17 @@ describe("it finds the application (sanity)", () => {
   });
 });
 
+describe("the main process's own requests trust what the window trusts", () => {
+  it("never calls Node's global fetch: the exchange and the signals go through the exam session", () => {
+    // Node's fetch ignores the operating system's certificate store, so a
+    // college certificate authority installed on the hall's machines opened
+    // the window and still failed the launch exchange.
+    expect(main()).not.toMatch(/(^|[^\w.])fetch\(/m);
+    expect(main()).toMatch(/examSession\(\)\.fetch\(/);
+    expect(main()).toMatch(/exchange\(\{[^}]*fetchImpl: examFetch/);
+  });
+});
+
 describe("the scanner itself", () => {
   it("removes comments and keeps code (self-test)", () => {
     const line = "// not safeStorage\nconst a = 1;";
