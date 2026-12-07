@@ -102,6 +102,22 @@ if (app.isPackaged) {
  */
 const examSession = () => session.fromPartition(EXAM_PARTITION, { cache: false });
 
+/**
+ * The main process's own requests (the launch exchange, the window
+ * signals), through the exam session rather than Node's global `fetch`.
+ *
+ * Node's `fetch` trusts only the certificate list bundled into Node, never
+ * the operating system's store. A college that serves the exam with its own
+ * certificate authority installs that authority on the hall's machines, and
+ * the window -- Chromium's network stack -- then trusts it while Node's
+ * `fetch` still refused the exchange, so no sitting could ever open. The
+ * session's `fetch` is that same Chromium stack, so the exchange trusts
+ * exactly what the window trusts, and certificate errors are refused the
+ * same way. It is also in-memory, so nothing it does reaches the disk.
+ */
+const examFetch: typeof fetch = (input, init) =>
+  examSession().fetch(input instanceof URL ? input.toString() : input, init);
+
 let mainWindow: BrowserWindow | null = null;
 /** Set once the candidate has confirmed they are leaving, so the close guard stands aside. */
 let closing = false;
@@ -131,7 +147,7 @@ const signals = new SignalQueue({
        * sees requests made by the renderer's session. This one is the
        * main process speaking for itself, which is the whole point of it.
        */
-      const response = await fetch(url, {
+      const response = await examFetch(url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -453,7 +469,7 @@ function attachAttestation(): void {
  * tried to point the college's own application at somebody else's server.
  */
 async function openSitting(launchUrl: string): Promise<void> {
-  const outcome = await exchange({ launchUrl, allowedOrigins: originsForThisBuild() });
+  const outcome = await exchange({ launchUrl, allowedOrigins: originsForThisBuild(), fetchImpl: examFetch });
   if (!outcome.ok) {
     const message =
       LAUNCH_FAILURE_MESSAGES[outcome.reason] ??

@@ -30,7 +30,8 @@ export type LaunchOutcome =
  * signed.
  *
  * `fetchImpl` is injected so the whole flow is testable without a network
- * or an Electron runtime; `main.ts` passes the global `fetch`.
+ * or an Electron runtime; `main.ts` passes the exam session's `fetch`,
+ * which trusts the operating system's certificates (Node's own does not).
  */
 export async function exchange(args: {
   readonly launchUrl: string;

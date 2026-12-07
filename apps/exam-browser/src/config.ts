@@ -36,6 +36,8 @@ export const DEV_ORIGIN_VARIABLE = "RECX_EXAM_DEV_ORIGIN";
  */
 export const RELEASE_ORIGINS: readonly string[] = Object.freeze([
   "https://code.rec.edu.in",
+  // The campus deployment, which students reach by address (RUNBOOK 2.34).
+  "https://172.16.0.41",
 ]);
 
 /**
