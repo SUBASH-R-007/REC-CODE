@@ -534,7 +534,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `announcements.manage` | staff | - | - | yes | - | yes | 3 actions, 3 pages |
 | `accommodations.request` | staff | - | - | yes | - | yes | 2 actions, 3 pages |
 | `aptitude.authoring` | staff | - | - | yes | - | yes | 6 actions, 2 routes, 5 pages |
-| `problems.author` | staff | - | - | yes | - | yes | 19 actions, 4 pages |
+| `problems.author` | staff | - | - | yes | - | yes | 20 actions, 4 pages |
 | `problems.validate` | staff | - | - | yes | - | yes | 2 actions, 1 page |
 | `problems.review` | staff | - | - | yes | - | yes | 3 actions |
 | `problems.publish` | staff | - | - | yes | - | yes | 1 action |
@@ -553,7 +553,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `mentor.mock.run` | mentor | - | yes | yes | - | yes | 4 actions, 1 route, 1 page |
 | `mentor.written.grade` | mentor | - | yes | yes | - | yes | 5 actions, 2 pages |
 | `mentor.interviews.review` | mentor | - | yes | yes | - | yes | 1 action, 1 page |
-| `judge.submit` | self-service | yes | yes | yes | yes | yes | 2 actions |
+| `judge.submit` | self-service | yes | yes | yes | yes | yes | 2 actions, 1 route |
 | `drafts.save` | self-service | yes | yes | yes | yes | yes | 1 action, 1 route |
 | `activity.record` | self-service | yes | yes | yes | yes | yes | 1 route |
 | `exam.heartbeat` | self-service | yes | yes | yes | yes | yes | 9 routes |
@@ -579,7 +579,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `account.leave` | self-service | yes | yes | yes | yes | yes | 3 actions |
 | `profile.export` | self-service | yes | yes | yes | yes | yes | 2 actions |
 
-Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/change-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`.
+Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/change-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`, `app/api/problems/seb-config/[slug]/route.ts#GET`.
 <!-- capability-matrix:end -->
 
 ## 5. Browser hardening

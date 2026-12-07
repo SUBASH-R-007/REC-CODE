@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FilePlus2, Upload } from "lucide-react";
+import { FilePlus2, Lock, Upload } from "lucide-react";
 import { ButtonLink, Card, cn, DifficultyBadge, EmptyState, Input, Select } from "@recx/design";
 import { REVIEW_STAGE_LABEL, REVIEW_STAGES } from "@recx/shared/authoring";
 import { requirePageRole } from "@/lib/auth/guards";
@@ -8,6 +8,13 @@ import { listAdminProblems, parseStage } from "@/server/queries/admin-problems";
 import { StageBadge } from "@/components/admin/problems/stage-badge";
 
 export const metadata: Metadata = { title: "Problems" };
+
+/** The marker on a problem whose student access an admin locked (December 2026). */
+const LOCKDOWN_LABEL = {
+  RESTRICTED: "Restricted mode",
+  SEB: "Safe Exam Browser",
+  RECX: "REC Exam Browser",
+} as const;
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -164,6 +171,12 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
                       <div className="font-mono text-xs text-muted">
                         {p.displayCode} · {p.slug}
                       </div>
+                      {p.lockdown !== "NONE" ? (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-xs font-medium text-primary">
+                          <Lock className="h-3 w-3" aria-hidden />
+                          {LOCKDOWN_LABEL[p.lockdown]}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3">
                       <DifficultyBadge difficulty={p.difficulty} />

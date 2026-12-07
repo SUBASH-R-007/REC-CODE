@@ -532,7 +532,9 @@ async function openSitting(launchUrl: string): Promise<void> {
   screen.on("display-removed", watchDisplays);
   signals.start();
 
-  await mainWindow.loadURL(`${outcome.sitting.origin}${readinessPath(outcome.sitting.assessmentSlug)}`);
+  await mainWindow.loadURL(
+    `${outcome.sitting.origin}${outcome.sitting.landingPath ?? readinessPath(outcome.sitting.assessmentSlug)}`,
+  );
 }
 
 /**

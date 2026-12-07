@@ -103,7 +103,7 @@ export async function POST(request: Request): Promise<Response> {
      * reason: an audit row is read by people who should not be able to use
      * what they are reading (docs/EXAM-BROWSER.md §5).
      */
-    metadata: { assessmentId: result.assessmentId, sessionIssued: true, sameAddressAsLaunch: result.launchedElsewhere === null ? null : !result.launchedElsewhere },
+    metadata: { assessmentId: result.assessmentId || null, problemId: result.problemId, sessionIssued: true, sameAddressAsLaunch: result.launchedElsewhere === null ? null : !result.launchedElsewhere },
   });
 
   /**
@@ -121,7 +121,7 @@ export async function POST(request: Request): Promise<Response> {
       entityType: "ExamBrowserSitting",
       entityId: result.sittingId,
       sensitivity: "SECURITY",
-      metadata: { assessmentId: result.assessmentId },
+      metadata: { assessmentId: result.assessmentId || null, problemId: result.problemId },
       ipHash,
     });
   }
@@ -133,6 +133,11 @@ export async function POST(request: Request): Promise<Response> {
       sittingKey: result.sittingKey,
       assessmentId: result.assessmentId,
       assessmentSlug: result.assessmentSlug,
+      // December 2026: where the window opens. A paper's readiness page, or
+      // a practice problem whose lockdown is RECX. Builds from before then
+      // ignore it and build the readiness path from the slug above.
+      problemId: result.problemId,
+      landingPath: result.landingPath,
       /**
        * The one place this value is ever readable. `cache-control:
        * no-store` above is load-bearing for exactly this line.

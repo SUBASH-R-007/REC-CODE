@@ -100,17 +100,25 @@ const hmacHex = (key: string, message: string) => createHmac("sha256", key).upda
  * recoverable, so a caller that loses it mints another — which is cheap,
  * and far better than a token readable out of a table.
  */
-export async function mintLaunchToken(args: {
-  readonly userId: string;
-  readonly assessmentId: string;
-}): Promise<{ readonly token: string; readonly expiresAt: Date }> {
+export async function mintLaunchToken(
+  args:
+    | { readonly userId: string; readonly assessmentId: string; readonly problemId?: undefined }
+    /** A practice problem whose lockdown is RECX (December 2026). */
+    | { readonly userId: string; readonly problemId: string; readonly assessmentId?: undefined },
+): Promise<{ readonly token: string; readonly expiresAt: Date }> {
   // 48 bytes of base64url is 64 characters, inside the shared pattern's
   // 32..128 and well past guessing: 40 random bytes, then the minting
   // address's tag (launchSourceTag).
   const token = Buffer.concat([randomBytes(40), launchSourceTag(await requestIpHash())]).toString("base64url");
   const expiresAt = new Date(Date.now() + LAUNCH_TOKEN_TTL_MS);
   await db.examBrowserSitting.create({
-    data: { userId: args.userId, assessmentId: args.assessmentId, launchTokenHash: sha256(token), expiresAt },
+    data: {
+      userId: args.userId,
+      assessmentId: args.assessmentId ?? null,
+      problemId: args.problemId ?? null,
+      launchTokenHash: sha256(token),
+      expiresAt,
+    },
   });
   return { token, expiresAt };
 }
@@ -149,9 +157,24 @@ export type ExchangeResult =
       readonly ok: true;
       readonly sittingId: string;
       readonly sittingKey: string;
+      /**
+       * The paper, for a sitting launched from an assessment's readiness
+       * page. Empty strings for a practice problem's sitting: the field is
+       * required by every build of the application, so it is always a
+       * string, and a build too old to read `landingPath` lands on a page
+       * that does not exist rather than on some other paper.
+       */
       readonly assessmentId: string;
       /** The application needs the slug, not the id: the readiness page is addressed by slug. */
       readonly assessmentSlug: string;
+      /** The practice problem (December 2026), or null for a paper's sitting. */
+      readonly problemId: string | null;
+      /**
+       * Where the window opens, on the origin it launched from: the paper's
+       * readiness page, or the practice problem itself. Read by builds from
+       * December 2026; older ones build the readiness path from the slug.
+       */
+      readonly landingPath: string;
       /**
        * The session this sitting's window holds. Returned ONCE, like the
        * launch token it was traded for, and stored only as a digest.
@@ -187,9 +210,11 @@ export async function exchangeLaunchToken(token: string): Promise<ExchangeResult
       id: true,
       userId: true,
       assessmentId: true,
+      problemId: true,
       expiresAt: true,
       boundAt: true,
       assessment: { select: { slug: true, durationSec: true } },
+      problem: { select: { slug: true } },
     },
   });
   if (!row) return { ok: false, reason: "unknown", message: EXCHANGE_MESSAGES.unknown };
@@ -203,7 +228,11 @@ export async function exchangeLaunchToken(token: string): Promise<ExchangeResult
   // millisecond early is the same hash.
   const ipHash = await requestIpHash();
   const sessionToken = randomBytes(32).toString("base64url");
-  const sessionExpiresAt = new Date(Date.now() + row.assessment.durationSec * 1000 + EXAM_BROWSER_SESSION_SLACK_MS);
+  // A paper's sitting lasts the paper plus the slack. A practice problem has
+  // no clock, so its window gets the slack alone: four hours, never renewed.
+  const sessionExpiresAt = new Date(
+    Date.now() + (row.assessment ? row.assessment.durationSec * 1000 : 0) + EXAM_BROWSER_SESSION_SLACK_MS,
+  );
 
   /**
    * All three writes or none (Phase 14g).
@@ -257,8 +286,12 @@ export async function exchangeLaunchToken(token: string): Promise<ExchangeResult
     ok: true,
     sittingId: row.id,
     sittingKey: deriveSittingKey(row.id),
-    assessmentId: row.assessmentId,
-    assessmentSlug: row.assessment.slug,
+    assessmentId: row.assessmentId ?? "",
+    assessmentSlug: row.assessment?.slug ?? "",
+    problemId: row.problemId,
+    landingPath: row.assessment
+      ? `/assessments/${row.assessment.slug}/readiness`
+      : `/problems/${row.problem?.slug ?? ""}`,
     sessionToken,
     sessionExpiresAt,
     launchedElsewhere: launchedFromElsewhere(token, ipHash),
@@ -307,6 +340,32 @@ export async function examBrowserSittingClaimedBy(args: {
     select: { id: true },
   });
   return row?.id ?? null;
+}
+
+/**
+ * The REC Exam Browser sitting a request for a practice problem claims
+ * (December 2026): this student's, for this problem, bound and not ended.
+ * The same proof of ownership as `examBrowserSittingClaimedBy`, and the
+ * session the sitting's window was issued, which is what lets a page
+ * render that cannot rebuild the signed URL (`?_rsc=`) be vouched for.
+ */
+export async function problemSittingClaimedBy(args: {
+  readonly request: Request;
+  readonly userId: string;
+  readonly problemId: string;
+}): Promise<{ readonly id: string; readonly sessionId: string | null } | null> {
+  const claimed = args.request.headers.get(RECX_SITTING_HEADER)?.trim() ?? "";
+  if (claimed === "" || claimed.length > 64) return null;
+  return db.examBrowserSitting.findFirst({
+    where: {
+      id: claimed,
+      userId: args.userId,
+      problemId: args.problemId,
+      boundAt: { not: null },
+      endedAt: null,
+    },
+    select: { id: true, sessionId: true },
+  });
 }
 
 /**

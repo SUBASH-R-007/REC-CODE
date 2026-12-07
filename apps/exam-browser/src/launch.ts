@@ -70,6 +70,7 @@ export async function exchange(args: {
           sittingKey?: unknown;
           assessmentId?: unknown;
           assessmentSlug?: unknown;
+          landingPath?: unknown;
           sessionToken?: unknown;
           sessionExpiresAt?: unknown;
           error?: unknown;
@@ -109,6 +110,10 @@ export async function exchange(args: {
         origin: parsed.origin,
         assessmentId: body.assessmentId,
         assessmentSlug: body.assessmentSlug,
+        // December 2026: where the window opens -- a paper's readiness page
+        // or a practice problem. Optional, so a server from before then still
+        // works; anything that is not a plain same-origin path is ignored.
+        landingPath: safeLandingPath(body.landingPath),
         sessionToken: body.sessionToken,
         sessionExpiresAtMs,
       },
@@ -131,3 +136,18 @@ export const LAUNCH_FAILURE_MESSAGES: Readonly<Record<string, string>> = Object.
   exchange_malformed: "The server answered in a way this version does not understand. Tell your invigilator.",
   AbortError: "The server did not answer in time. Check the network and launch again from the readiness check.",
 });
+
+/**
+ * The server's `landingPath`, only if it is a path on the origin the window
+ * is locked to: one leading slash, no scheme, no host, no backslash, no
+ * control characters. Anything else is dropped and the window opens the
+ * readiness page built from the slug, as every earlier build did.
+ */
+export function safeLandingPath(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > 512) return null;
+  if (!value.startsWith("/") || value.startsWith("//")) return null;
+  if (value.includes("\\")) return null;
+  // eslint-disable-next-line no-control-regex -- refusing control characters is the point
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
+  return value;
+}

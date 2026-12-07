@@ -29,6 +29,11 @@ export interface Sitting {
   readonly assessmentId: string;
   readonly assessmentSlug: string;
   /**
+   * Where the window opens (December 2026): the path the server named, or
+   * null to open the paper's readiness page from the slug.
+   */
+  readonly landingPath: string | null;
+  /**
    * The session this window is signed in with (Phase 14g). Set as a cookie
    * once, before the first navigation, and held here for no other reason
    * than that `releaseSitting()` is then the single place where every

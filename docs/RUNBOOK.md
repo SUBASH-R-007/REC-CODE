@@ -2542,6 +2542,44 @@ Before a sitting:
   list matches their address; with no match, in a hall with no list if
   there is one; otherwise in the earliest, which then refuses them.
 
+### 2.34 Locking one practice problem to a browser (December 2026)
+
+**Deploying it.** One migration, `20261207100000_problem_lockdown`
+(`pnpm db:migrate`), then restart web and scheduler together. It adds
+`Problem.lockdown` (default `NONE`, so every existing problem is unchanged)
+and lets an `ExamBrowserSitting` point at a problem instead of a paper (a
+CHECK keeps it to exactly one of the two).
+
+**The setting** (an admin problem's page, "Student access"; the problem
+list shows a lock badge): one of
+
+* **Open** -- the default; nothing changes.
+* **Restricted mode** -- the problem page asks for full screen and covers
+  the editor when the student leaves it, switches tab or window, and blocks
+  copy, cut, paste, drag and the right-click menu. This is enforced by the
+  page only: a determined student with developer tools can get round it.
+  Use it to discourage, not to proctor.
+* **Safe Exam Browser** -- the page and Run/Submit are refused unless the
+  request carries a Safe Exam Browser key the server accepts: the problem's
+  own config key (from the `.seb` file the page offers) or any key saved in
+  the super-admin SEB keys setting.
+* **REC Exam Browser** -- the page and Run/Submit need a signed request
+  from a REC Exam Browser sitting minted for this student and this problem.
+  The student presses "Open in REC Exam Browser" on the problem page. The
+  sitting's session lasts four hours and is never renewed; "Close exam
+  browser" in the header ends it early.
+
+The change applies at once, wherever the problem is opened through
+`/problems/<slug>`, contests included. Assessments are untouched: a paper's
+questions follow the paper's own proctor mode. Audited as
+`problem.lockdown.changed` (SENSITIVE, with from/to).
+
+**REC Exam Browser 1.1.0.** Problem sittings need the desktop app at 1.1.0
+or later, which opens the page the server names (`landingPath`) instead of
+always a paper's readiness page. Rebuild and publish the installers before
+setting any problem to REC Exam Browser; a 1.0.x app opens the wrong page
+for a problem sitting. Raising the version floor is not needed for papers.
+
 ## 3. Gate log
 
 Each phase closes only when the gate (§1.6) is green on Windows and Linux.

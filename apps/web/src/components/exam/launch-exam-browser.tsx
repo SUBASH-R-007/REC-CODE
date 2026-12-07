@@ -14,7 +14,17 @@ import { useState } from "react";
  * So: press, POST, receive a `recx-exam://` URL, hand it to the operating
  * system. Nothing is stored, and pressing again mints another.
  */
-export function LaunchExamBrowser({ slug }: { readonly slug: string }) {
+export function LaunchExamBrowser({
+  slug,
+  launchPath,
+}: {
+  readonly slug: string;
+  /**
+   * Where the token is minted. A paper's readiness page by default; a
+   * practice problem set to REC Exam Browser passes its own (December 2026).
+   */
+  readonly launchPath?: string;
+}) {
   const [state, setState] = useState<"idle" | "minting" | "handed-over">("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -22,7 +32,9 @@ export function LaunchExamBrowser({ slug }: { readonly slug: string }) {
     setState("minting");
     setError(null);
     try {
-      const response = await fetch(`/api/exam/browser/launch/${encodeURIComponent(slug)}`, { method: "POST" });
+      const response = await fetch(launchPath ?? `/api/exam/browser/launch/${encodeURIComponent(slug)}`, {
+        method: "POST",
+      });
       const body = (await response.json().catch(() => null)) as { launchUrl?: string; error?: string } | null;
       if (!response.ok || typeof body?.launchUrl !== "string") {
         setError(body?.error ?? "The launch could not be prepared. Try again, or tell your invigilator.");

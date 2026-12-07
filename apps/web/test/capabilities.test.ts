@@ -410,6 +410,8 @@ describe("route handlers are bound and guarded", () => {
      * with no session is exactly the kind to declare.
      */
     "app/api/exam/seb-config/[slug]/route.ts#GET",
+    /** The same file for a practice problem an admin put behind Safe Exam Browser. */
+    "app/api/problems/seb-config/[slug]/route.ts#GET",
   ];
 
   /** Route methods that must be bound: admin and super trees, plus every mutating API route except judge-node ones. */

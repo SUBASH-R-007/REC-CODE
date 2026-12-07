@@ -479,6 +479,23 @@ is sat in REC Exam Browser and does not allow me to submit"*:
   the session issued only to its window. An ordinary browser has to sign in
   for itself, which is a different session, and is refused as before.
 
+### A sitting for one practice problem (2026-12-06)
+
+An admin can put a single practice problem behind REC Exam Browser
+(`Problem.lockdown = RECX`; RUNBOOK §2.34). The launch is the same token
+exchange, minted by `POST /api/problems/browser/launch/<slug>` instead of a
+paper's readiness page. The sitting row carries `problemId` instead of
+`assessmentId` (a CHECK insists on exactly one). The exchange answers with a
+`landingPath` (`/problems/<slug>`), which 1.1.0 opens instead of a
+readiness page. The application only accepts a same-origin path. With no
+paper clock, the window's session lasts the four-hour slack alone.
+
+The problem page and Run/Submit are verified by
+`apps/web/src/lib/problems/lockdown.ts`, under the same rules as a paper:
+an exact signature for Run and Submit (server actions POSTed to the
+page URL), and a page-render `mismatch` vouched for only by the sitting's
+own session.
+
 ---
 
 ## 6. The honest framing, which is not optional

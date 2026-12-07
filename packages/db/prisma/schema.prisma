@@ -812,6 +812,21 @@ model AuditLog {
 /// Stable identity + a pointer to the live version. No statement content
 /// lives here; title/difficulty are denormalised listing columns refreshed
 /// on publish.
+/// How a student must open one practice problem (December 2026). The
+/// workspace, Run and Submit all read it; assessments have their own
+/// proctor mode and never read this.
+///   NONE       -- as before: any browser.
+///   RESTRICTED -- full screen required, copy/cut/paste/drop/right-click
+///                 blocked in the page. Enforced by the page only.
+///   SEB        -- Safe Exam Browser, verified on the server per request.
+///   RECX       -- REC Exam Browser, verified on the server per request.
+enum ProblemLockdown {
+  NONE
+  RESTRICTED
+  SEB
+  RECX
+}
+
 model Problem {
   id                 String          @id @default(cuid())
   slug               String          @unique
@@ -835,30 +850,36 @@ model Problem {
   qualityHoldReason  String?
   qualityHeldById    String?
   qualityHeldAt      DateTime?
+  /// How a student must open this problem to work on it (December 2026).
+  /// NONE unless an admin turns it on for this one problem. On the
+  /// problem, not a revision: it is how the problem is SAT, not what it
+  /// says, so it changes without a new revision and applies at once.
+  lockdown           ProblemLockdown @default(NONE)
   createdById        String?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
-  versions        ProblemVersion[]             @relation("ProblemVersions")
-  submissions     Submission[]
-  tags            ProblemTag[]
-  companyTags     ProblemCompanyTag[]
-  stat            ProblemStat?
-  statuses        UserProblemStatus[]
-  hintReveals     HintReveal[]
-  editorialViews  EditorialView[]
-  aiAssists       AiAssist[]
-  revisionCards   RevisionCard[]
-  discussion      DiscussionPost[]
-  doubts          DoubtThread[]
-  interviews      InterviewExperienceProblem[]
-  mockInterviews  MockInterview[]
-  activity        ProblemActivity[]
-  studyPlanItems  StudyPlanItem[]
-  bookmarks       Bookmark[]
-  notes           Note[]
-  codeDrafts      CodeDraft[]
-  dailyChallenges DailyChallenge[]
+  versions            ProblemVersion[]             @relation("ProblemVersions")
+  examBrowserSittings ExamBrowserSitting[]
+  submissions         Submission[]
+  tags                ProblemTag[]
+  companyTags         ProblemCompanyTag[]
+  stat                ProblemStat?
+  statuses            UserProblemStatus[]
+  hintReveals         HintReveal[]
+  editorialViews      EditorialView[]
+  aiAssists           AiAssist[]
+  revisionCards       RevisionCard[]
+  discussion          DiscussionPost[]
+  doubts              DoubtThread[]
+  interviews          InterviewExperienceProblem[]
+  mockInterviews      MockInterview[]
+  activity            ProblemActivity[]
+  studyPlanItems      StudyPlanItem[]
+  bookmarks           Bookmark[]
+  notes               Note[]
+  codeDrafts          CodeDraft[]
+  dailyChallenges     DailyChallenge[]
 
   @@index([status, difficulty, displayCode])
   /// Problem search (pg_trgm, created in migration 20261010001004).
@@ -3499,13 +3520,18 @@ model AssessmentMcqAnswer {
 /// `launchTokenHash` is a hash for the same reason the attempt's token is:
 /// the token itself is never stored.
 model ExamBrowserSitting {
-  id              String     @id @default(cuid())
+  id              String      @id @default(cuid())
   userId          String
-  user            User       @relation(fields: [userId], references: [id])
-  assessmentId    String
-  assessment      Assessment @relation(fields: [assessmentId], references: [id])
+  user            User        @relation(fields: [userId], references: [id])
+  /// Exactly one of these two is set (`ExamBrowserSitting_one_target`): a
+  /// sitting is for one assessment, or (December 2026) for one practice
+  /// problem whose lockdown is RECX.
+  assessmentId    String?
+  assessment      Assessment? @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  problemId       String?
+  problem         Problem?    @relation(fields: [problemId], references: [id], onDelete: Restrict)
   /// sha256 of the single-use launch token. The token itself is never stored.
-  launchTokenHash String     @unique
+  launchTokenHash String      @unique
   /// The launch token stops working at this moment whether used or not.
   expiresAt       DateTime
   /// Set by the one exchange that spends the token. A second exchange is
@@ -3524,17 +3550,18 @@ model ExamBrowserSitting {
   /// The session this sitting's window holds, so the application never
   /// meets a sign-in form (Phase 14g). SetNull because ending a sitting
   /// DELETES the session -- that is what revocation means here.
-  sessionId       String?    @unique
-  session         Session?   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  sessionId       String?     @unique
+  session         Session?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   /// Survives that deletion, so the row still answers "was this sitting
   /// given a session, and when". Never the token: a Session stores a digest.
   sessionIssuedAt DateTime?
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
   attempts AssessmentAttempt[]
 
   @@index([userId, assessmentId, createdAt(sort: Desc)])
+  @@index([userId, problemId, createdAt(sort: Desc)])
   @@index([expiresAt])
 }
 

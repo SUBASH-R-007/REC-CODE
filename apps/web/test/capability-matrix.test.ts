@@ -374,6 +374,14 @@ const ROUTE_CALLS: Record<string, () => [Request, ...unknown[]]> = {
     }),
     { params: Promise.resolve({ slug: "nothing-here" }) },
   ],
+  // The same launch for a practice problem an admin put behind REC Exam Browser.
+  "app/api/problems/browser/launch/[slug]/route.ts#POST": () => [
+    new Request("http://localhost:3100/api/problems/browser/launch/nothing-here", {
+      method: "POST",
+      headers: { host: "localhost:3100", origin: "http://localhost:3100" },
+    }),
+    { params: Promise.resolve({ slug: "nothing-here" }) },
+  ],
   // Phase 12a. Starting a sitting: a form POST from the readiness page.
   "app/api/exam/start/[slug]/route.ts#POST": () => [
     new Request("http://localhost:3100/api/exam/start/nothing-here", {

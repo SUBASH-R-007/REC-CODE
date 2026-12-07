@@ -58,6 +58,8 @@ export interface AdminProblemRow {
   title: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
   status: "DRAFT" | "IN_REVIEW" | "PUBLISHED" | "RETIRED";
+  /** How students must open it (December 2026); NONE for almost every row. */
+  lockdown: "NONE" | "RESTRICTED" | "SEB" | "RECX";
   liveRevision: number | null;
   /** The open draft (unfrozen revision), if any, with its review stage. */
   open: { revision: number; stage: ReviewStage } | null;
@@ -131,6 +133,7 @@ export async function listAdminProblems(
         title: true,
         difficulty: true,
         status: true,
+        lockdown: true,
         liveVersionId: true,
         updatedAt: true,
         liveVersion: { select: { revision: true } },
@@ -158,6 +161,7 @@ export async function listAdminProblems(
         title: p.title,
         difficulty: p.difficulty,
         status: p.status,
+        lockdown: p.lockdown,
         liveRevision: p.liveVersion?.revision ?? null,
         open: open ? { revision: open.revision, stage: reviewStageOf(open, p) } : null,
         updatedAt: p.updatedAt,
@@ -213,6 +217,8 @@ export interface AdminProblemDetail {
     topics: string[];
     /** Phase 16a: set when a reported defect was upheld and a hold chosen. */
     qualityHold: { reason: string; at: Date } | null;
+    /** How students must open it (December 2026). */
+    lockdown: "NONE" | "RESTRICTED" | "SEB" | "RECX";
   };
   revisions: RevisionSummary[];
   /** The revision shown: ?rev=N, else the open draft, else the live one. */
@@ -298,6 +304,7 @@ export async function getAdminProblem(viewer: StaffViewer, problemId: string, re
       qualityHold: true,
       qualityHoldReason: true,
       qualityHeldAt: true,
+      lockdown: true,
       tags: { select: { topic: true } },
       versions: {
         orderBy: { revision: "desc" },
@@ -469,6 +476,7 @@ export async function getAdminProblem(viewer: StaffViewer, problemId: string, re
         problem.qualityHold && problem.qualityHoldReason && problem.qualityHeldAt
           ? { reason: problem.qualityHoldReason, at: problem.qualityHeldAt }
           : null,
+      lockdown: problem.lockdown,
     },
     revisions,
     selected,

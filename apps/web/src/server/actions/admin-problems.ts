@@ -41,6 +41,7 @@ import { renderMarkdown } from "@/lib/markdown";
  *   createProblem            problem.created                    NORMAL
  *   startRevision            problem.revision.created           NORMAL
  *   setProblemTopics         problem.topics.changed             NORMAL
+ *   setProblemLockdown       problem.lockdown.changed           SENSITIVE (how students must open it)
  *   submitForReview          problem.review.submitted           NORMAL (originality attestation required)
  *   withdrawFromReview       problem.review.withdrawn           NORMAL
  *   returnToDraft            problem.review.returned            NORMAL
@@ -121,6 +122,54 @@ export async function setProblemTopics(input: { problemId: string; topics: strin
     revalidateProblem(data.problemId);
     return out;
   }, "setProblemTopics");
+}
+
+const lockdownSchema = z
+  .object({
+    problemId: z.string().min(1).max(64),
+    lockdown: z.enum(["NONE", "RESTRICTED", "SEB", "RECX"]),
+  })
+  .strict();
+
+/**
+ * How students must open one practice problem (December 2026): any browser
+ * (NONE), restricted mode, Safe Exam Browser or REC Exam Browser. On the
+ * Problem, not a revision, so it applies at once to the live problem and
+ * needs no review: it changes where a problem is solved, not what it is.
+ * Assessments keep their own proctor mode and never read this.
+ *
+ * SENSITIVE because it decides who can work on a problem at all: switching
+ * a problem to a kiosk browser takes it away from every student without
+ * one, mid-contest included.
+ */
+export async function setProblemLockdown(input: {
+  problemId: string;
+  lockdown: "NONE" | "RESTRICTED" | "SEB" | "RECX";
+}): Promise<ActionResult<{ lockdown: "NONE" | "RESTRICTED" | "SEB" | "RECX" }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole(...STAFF);
+    const data = lockdownSchema.parse(input);
+    const before = await db.problem.findUnique({
+      where: { id: data.problemId },
+      select: { slug: true, lockdown: true },
+    });
+    if (!before) throw new NotFoundError("That problem was not found.");
+    if (before.lockdown !== data.lockdown) {
+      await db.problem.update({ where: { id: data.problemId }, data: { lockdown: data.lockdown } });
+      await audit({
+        actorId: actor.id,
+        action: "problem.lockdown.changed",
+        entityType: "Problem",
+        entityId: data.problemId,
+        sensitivity: "SENSITIVE",
+        metadata: { from: before.lockdown, to: data.lockdown },
+        ipHash: await requestIpHash(),
+      });
+    }
+    revalidateProblem(data.problemId);
+    revalidatePath(`/problems/${before.slug}`);
+    return { lockdown: data.lockdown };
+  }, "setProblemLockdown");
 }
 
 export async function submitForReview(input: {

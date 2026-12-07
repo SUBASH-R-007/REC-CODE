@@ -899,7 +899,7 @@ export const DROPPED_GUARDS: ReadonlyArray<{
 ];
 
 /** The last migration whose CHECK constraints this list is complete for (later migrations add theirs here). */
-export const CHECK_CATALOG_THROUGH = "20261206100000_named_cohorts";
+export const CHECK_CATALOG_THROUGH = "20261207100000_problem_lockdown";
 
 /** Every hand-written CHECK constraint (Prisma generates none), by the migration that creates it. */
 export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; migration: string }> = [
@@ -1620,6 +1620,13 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["AssessmentAudience_class_check", "AssessmentAudience"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261206100000_named_cohorts" })),
+  ...(
+    [
+      // 20261207100000_problem_lockdown. A REC Exam Browser sitting is for
+      // one assessment or one practice problem, never neither and never both.
+      ["ExamBrowserSitting_one_target", "ExamBrowserSitting"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261207100000_problem_lockdown" })),
 ];
 
 /**

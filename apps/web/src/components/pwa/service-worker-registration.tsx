@@ -3,15 +3,20 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { isExamPath } from "@/components/pwa/sw-routes";
+import { inExamBrowser } from "@/lib/exam/client/exam-browser-bridge";
 
 /**
  * Safe Exam Browser (its user agent carries "SEB/<version>"). SEB adds its
  * key headers only to requests the browser window makes, never to a service
  * worker's own fetch, so a worker inside SEB strips the keys from every page
  * it answers. Offline support is no use in a kiosk anyway.
+ *
+ * REC Exam Browser too (December 2026): it now opens practice problems,
+ * which are not exam paths, and a worker answering one would stand between
+ * the window and the server that checks it.
  */
 function inKioskBrowser(): boolean {
-  return /\bSEB\//.test(navigator.userAgent);
+  return /\bSEB\//.test(navigator.userAgent) || inExamBrowser();
 }
 
 async function unregisterAll(): Promise<void> {

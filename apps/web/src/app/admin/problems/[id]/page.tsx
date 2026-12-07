@@ -15,6 +15,7 @@ import {
   InteractorForm,
   JudgingForm,
   StarterCodeForm,
+  LockdownForm,
   TopicsForm,
 } from "@/components/admin/problems/draft-forms";
 import { COMPARE_MODE_OPTIONS, LANGUAGE_OPTIONS, ORIGIN_OPTIONS, TOPIC_OPTIONS, VERDICT_OPTIONS } from "@/components/admin/problems/options";
@@ -317,6 +318,16 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
             <CardHeader title="Topics" subtitle="Topics belong to the problem, not to a revision." />
             <CardBody>
               <TopicsForm problemId={problem.id} topics={problem.topics} options={TOPIC_OPTIONS} />
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Student access"
+              subtitle="Off unless you turn it on. Applies to this problem at once, in practice and in contests; assessments use their own proctor mode."
+            />
+            <CardBody>
+              <LockdownForm problemId={problem.id} lockdown={problem.lockdown} />
             </CardBody>
           </Card>
 

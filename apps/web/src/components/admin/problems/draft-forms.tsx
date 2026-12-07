@@ -12,7 +12,7 @@ import {
   updateDraftJudging,
   upsertStarterCode,
 } from "@/server/actions/admin-problem-content";
-import { previewStatement, setProblemTopics } from "@/server/actions/admin-problems";
+import { previewStatement, setProblemLockdown, setProblemTopics } from "@/server/actions/admin-problems";
 import { useActionRunner, useDraftSeq } from "./use-action";
 
 /**
@@ -583,6 +583,70 @@ export function TopicsForm({ problemId, topics, options }: { problemId: string; 
       <ErrorLine error={error} />
       <Button type="submit" variant="outline" loading={pending}>
         Save topics
+      </Button>
+    </form>
+  );
+}
+
+type Lockdown = "NONE" | "RESTRICTED" | "SEB" | "RECX";
+
+const LOCKDOWN_CHOICES: ReadonlyArray<{ value: Lockdown; label: string; hint: string }> = [
+  { value: "NONE", label: "Any browser", hint: "As before. Students open and solve it anywhere." },
+  {
+    value: "RESTRICTED",
+    label: "Restricted mode",
+    hint: "Full screen required; copy, paste, drag-and-drop and right-click blocked; leaving full screen or the window covers the editor. Enforced by the page, so it suits a supervised lab.",
+  },
+  {
+    value: "SEB",
+    label: "Safe Exam Browser",
+    hint: "Only opens, runs and submits in Safe Exam Browser, checked by the server on every request. Students get an Open in Safe Exam Browser button and a .seb file.",
+  },
+  {
+    value: "RECX",
+    label: "REC Exam Browser",
+    hint: "Only opens, runs and submits in REC Exam Browser, checked by the server on every request. Needs REC Exam Browser 1.1.0 or later on the students' machines.",
+  },
+];
+
+/**
+ * How students must open this problem (December 2026). On the problem, not
+ * a revision: it applies to the live problem at once, in practice and in any
+ * contest that uses it. Assessments keep their own proctor mode.
+ */
+export function LockdownForm({ problemId, lockdown }: { problemId: string; lockdown: Lockdown }) {
+  const { run, pending, error } = useActionRunner();
+  const [choice, setChoice] = useState<Lockdown>(lockdown);
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => setProblemLockdown({ problemId, lockdown: choice }), { success: "Saved. Students see the change on their next page load." });
+      }}
+    >
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm font-medium text-text">How students open this problem</legend>
+        {LOCKDOWN_CHOICES.map((c) => (
+          <label key={c.value} className="flex items-start gap-2.5 rounded-xl border border-border p-3 text-sm text-text has-[:checked]:border-primary has-[:checked]:bg-primary-subtle">
+            <input
+              type="radio"
+              name="lockdown"
+              value={c.value}
+              checked={choice === c.value}
+              onChange={() => setChoice(c.value)}
+              className="mt-0.5 h-4 w-4 accent-primary"
+            />
+            <span>
+              <span className="font-medium">{c.label}</span>
+              <span className="mt-0.5 block text-xs text-text-secondary">{c.hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <ErrorLine error={error} />
+      <Button type="submit" variant="outline" loading={pending} disabled={choice === lockdown}>
+        Save
       </Button>
     </form>
   );
