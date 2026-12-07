@@ -251,6 +251,20 @@ export function sebConfigOptionsFor(origin: string, slug: string): SebConfigOpti
 }
 
 /**
+ * The options for one practice problem whose lockdown is SEB (December
+ * 2026): the same file as a paper's, starting on the problem itself and
+ * quitting to the problem list. One function for the route that serves it
+ * and the check that derives its Config Key, as for a paper.
+ */
+export function sebProblemConfigOptions(origin: string, slug: string): SebConfigOptions {
+  return {
+    startUrl: `${origin}/problems/${slug}`,
+    quitUrl: `${origin}/problems`,
+    allowedOrigin: origin,
+  };
+}
+
+/**
  * The link that hands the configuration straight to SEB.
  *
  * SEB registers the `seb:` and `sebs:` schemes: given `seb://host/path`, it

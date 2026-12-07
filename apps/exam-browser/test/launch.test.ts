@@ -7,7 +7,7 @@ import {
   RECX_SIGNATURE_HEADER,
   RECX_SITTING_HEADER,
 } from "@recx/shared/exam-browser";
-import { EXCHANGE_PATH, exchange, launchUrlIn } from "../src/launch";
+import { EXCHANGE_PATH, exchange, launchUrlIn, safeLandingPath } from "../src/launch";
 import { sessionCookieFor } from "../src/policy";
 import { attestationHeaders, heldSitting, holdSitting, releaseSitting, type Sitting } from "../src/sitting";
 
@@ -70,11 +70,36 @@ describe("exchanging the launch token", () => {
         origin: ALLOWED[0],
         assessmentId: "asm_1",
         assessmentSlug: "mid-term-ds",
+        landingPath: null,
         sessionToken: "s".repeat(43),
         sessionExpiresAtMs: SESSION_EXPIRY.getTime(),
       },
     });
     expect(fetchImpl.mock.calls[0]![0]).toBe(`${ALLOWED[0]}${EXCHANGE_PATH}`);
+  });
+
+  // December 2026: a sitting for a practice problem opens on the problem.
+  it("keeps the landing path the server names, for a practice problem", async () => {
+    const outcome = await exchange({
+      launchUrl: examBrowserLaunchUrl({ origin: ALLOWED[0]!, token: TOKEN }),
+      allowedOrigins: ALLOWED,
+      fetchImpl: fakeFetch({
+        ...okBody,
+        assessmentId: "",
+        assessmentSlug: "",
+        problemId: "prb_1",
+        landingPath: "/problems/two-sum",
+      }) as unknown as typeof fetch,
+    });
+    expect(outcome.ok && outcome.sitting.landingPath).toBe("/problems/two-sum");
+  });
+
+  it("drops a landing path that could leave the origin, and falls back to the readiness page", () => {
+    const bad: unknown[] = ["//evil.example/x", "https://evil.example/", "problems/x", "/a\\b", "/a\nb", "", 7, null];
+    for (const value of bad) {
+      expect(safeLandingPath(value)).toBeNull();
+    }
+    expect(safeLandingPath("/assessments/mid-term-ds/readiness")).toBe("/assessments/mid-term-ds/readiness");
   });
 
   it("sends no cookies and follows no redirect", async () => {
@@ -224,6 +249,7 @@ describe("the key this copy is holding", () => {
     origin: ALLOWED[0]!,
     assessmentId: "asm_1",
     assessmentSlug: "mid-term-ds",
+    landingPath: null,
     sessionToken: "s".repeat(43),
     sessionExpiresAtMs: SESSION_EXPIRY.getTime(),
   };
@@ -243,6 +269,7 @@ describe("the headers it signs with", () => {
     origin: ALLOWED[0]!,
     assessmentId: "asm_1",
     assessmentSlug: "mid-term-ds",
+    landingPath: null,
     sessionToken: "s".repeat(43),
     sessionExpiresAtMs: SESSION_EXPIRY.getTime(),
   };

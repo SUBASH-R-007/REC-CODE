@@ -126,7 +126,7 @@ export const DEVELOPMENT_BUILD_WARNING = Object.freeze({
  * every request and compared against the deployment's floor, so a build
  * that lied about its version would be a build that could not be cut off.
  */
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.1.0";
 
 /** Where the candidate lands after exchanging the launch token. */
 export function readinessPath(assessmentSlug: string): string {

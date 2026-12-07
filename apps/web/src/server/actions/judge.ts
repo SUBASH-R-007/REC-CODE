@@ -35,6 +35,8 @@ import {
 } from "@/lib/judge/caps";
 import { enqueueJudge } from "@/lib/judge/queue";
 import { assertStudentSection } from "@/lib/student-tabs";
+import { pageRequest } from "@/lib/exam/containment";
+import { checkProblemLockdown, problemLockdownBySlug } from "@/lib/problems/lockdown";
 import {
   runCodeSchema,
   submitSolutionSchema,
@@ -202,6 +204,25 @@ async function problemIdOf(slug: string): Promise<string> {
 }
 
 /**
+ * A problem an admin has locked to Safe Exam Browser or REC Exam Browser
+ * (December 2026) is run and submitted only from that browser. Checked
+ * against the request this action arrived on -- a server action posts to
+ * the problem's own page, which is the URL the browser signed. RESTRICTED
+ * and NONE pass: full screen is the page's to ask for, and nothing a
+ * server receives can prove it.
+ */
+async function refuseLockedOut(userId: string, slug: string): Promise<void> {
+  const problem = await problemLockdownBySlug(slug);
+  if (!problem || (problem.lockdown !== "SEB" && problem.lockdown !== "RECX")) return;
+  const verdict = await checkProblemLockdown({
+    request: await pageRequest(`/problems/${slug}`),
+    userId,
+    problem: { id: problem.id, slug, lockdown: problem.lockdown },
+  });
+  if (!verdict.ok) throw new ForbiddenError(verdict.message);
+}
+
+/**
  * The edit budget of a debugging problem (Phase 12m), checked before
  * anything is written.
  *
@@ -268,6 +289,7 @@ export async function submitSolution(input: SubmitSolutionInput): Promise<Action
     // A problem on a paper this student is sitting is not practice: a judged
     // submit here would be an oracle on the exam's own hidden tests.
     if (await problemInLiveSitting(user.id, problemId)) throw new ForbiddenError(IN_SITTING_MESSAGE);
+    await refuseLockedOut(user.id, parsed.slug);
     const entry = await findLiveContestEntry(db, { userId: user.id, problemId, now: new Date() });
     const target = await loadTarget(parsed.slug, parsed.language, entry?.problemVersionId);
     if (target.totalCases === 0) throw new ValidationError("This problem has no tests yet.");
@@ -321,6 +343,7 @@ export async function runCode(input: RunCodeInput): Promise<ActionResult<{ id: s
     const target = await loadTarget(parsed.slug, parsed.language);
     // As for Submit: no practice runs on a problem from a paper being sat.
     if (await problemInLiveSitting(user.id, target.problemId)) throw new ForbiddenError(IN_SITTING_MESSAGE);
+    await refuseLockedOut(user.id, parsed.slug);
     if (target.ioMode === "SQL") {
       refuseBadSql(parsed.source);
       // A SQL question's input IS its dataset, and the author's datasets

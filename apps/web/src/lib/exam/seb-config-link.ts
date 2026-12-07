@@ -30,15 +30,29 @@ import { env } from "@/lib/env";
 export const SEB_CONFIG_TOKEN_PARAM = "t";
 export const SEB_CONFIG_TOKEN_TTL_MS = 4 * 60 * 60 * 1000;
 const LABEL = "recx-seb-config:v1";
+/**
+ * A practice problem's file (December 2026) under its own label, so a token
+ * minted for a problem never opens a paper that happens to share its slug,
+ * nor the other way round.
+ */
+const PROBLEM_LABEL = "recx-seb-problem-config:v1";
 
-function mac(secret: string, slug: string, expiresAtMs: number): string {
-  return createHmac("sha256", secret).update(`${LABEL}:${slug}:${expiresAtMs}`).digest("base64url");
+export type SebConfigTokenKind = "assessment" | "problem";
+
+function mac(secret: string, slug: string, expiresAtMs: number, kind: SebConfigTokenKind = "assessment"): string {
+  const label = kind === "problem" ? PROBLEM_LABEL : LABEL;
+  return createHmac("sha256", secret).update(`${label}:${slug}:${expiresAtMs}`).digest("base64url");
 }
 
 /** `<expiresAtMs>.<mac>`; pure, for the tests. */
-export function mintSebConfigToken(args: { slug: string; nowMs: number; secret: string }): string {
+export function mintSebConfigToken(args: {
+  slug: string;
+  nowMs: number;
+  secret: string;
+  kind?: SebConfigTokenKind;
+}): string {
   const expiresAtMs = args.nowMs + SEB_CONFIG_TOKEN_TTL_MS;
-  return `${expiresAtMs}.${mac(args.secret, args.slug, expiresAtMs)}`;
+  return `${expiresAtMs}.${mac(args.secret, args.slug, expiresAtMs, args.kind)}`;
 }
 
 /** True only for an unexpired token minted for this slug with this secret. Pure. */
@@ -47,6 +61,7 @@ export function verifySebConfigToken(args: {
   token: string | null | undefined;
   nowMs: number;
   secret: string;
+  kind?: SebConfigTokenKind;
 }): boolean {
   const token = args.token ?? "";
   const dot = token.indexOf(".");
@@ -58,7 +73,7 @@ export function verifySebConfigToken(args: {
   // future expiry still needs the MAC, but there is no reason to accept it).
   if (expiresAtMs <= args.nowMs || expiresAtMs > args.nowMs + SEB_CONFIG_TOKEN_TTL_MS) return false;
   const presented = Buffer.from(token.slice(dot + 1));
-  const expected = Buffer.from(mac(args.secret, args.slug, expiresAtMs));
+  const expected = Buffer.from(mac(args.secret, args.slug, expiresAtMs, args.kind));
   return presented.length === expected.length && timingSafeEqual(presented, expected);
 }
 
@@ -70,4 +85,20 @@ export function sebConfigToken(slug: string): string {
 /** For the route. */
 export function sebConfigTokenValid(slug: string, token: string | null): boolean {
   return verifySebConfigToken({ slug, token, nowMs: Date.now(), secret: env().EXAM_BROWSER_SECRET });
+}
+
+/** For a practice problem's gate page (December 2026). */
+export function problemSebConfigToken(slug: string): string {
+  return mintSebConfigToken({ slug, nowMs: Date.now(), secret: env().EXAM_BROWSER_SECRET, kind: "problem" });
+}
+
+/** For the problem's config route. */
+export function problemSebConfigTokenValid(slug: string, token: string | null): boolean {
+  return verifySebConfigToken({
+    slug,
+    token,
+    nowMs: Date.now(),
+    secret: env().EXAM_BROWSER_SECRET,
+    kind: "problem",
+  });
 }

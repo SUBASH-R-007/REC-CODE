@@ -739,6 +739,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-problems#createProblem",
       "admin-problems#startRevision",
       "admin-problems#setProblemTopics",
+      "admin-problems#setProblemLockdown",
       "admin-problems#submitForReview",
       "admin-problems#withdrawFromReview",
       "admin-problems#previewStatement",
@@ -821,6 +822,13 @@ export const SELF_SERVICE_CAPABILITIES = deepFreeze([
     label: "Submit a solution or run code",
     roles: EVERY_SIGNED_IN_ROLE,
     actions: ["judge#submitSolution", "judge#runCode"],
+    routes: [
+      // December 2026. Launching REC Exam Browser for a practice problem an
+      // admin set to RECX: the student's own, signed in, on the problem's
+      // page. The route checks the Problems section and the problem itself;
+      // the browser's exchange stays in PUBLIC_ROUTES, as for a paper.
+      "app/api/problems/browser/launch/[slug]/route.ts#POST",
+    ],
   },
   {
     key: "drafts.save",
@@ -1475,6 +1483,15 @@ export const PUBLIC_ROUTES: readonly RouteRef[] = Object.freeze([
    * questions, answers or keys, which the exposure sweep holds it to.
    */
   "app/api/exam/seb-config/[slug]/route.ts#GET",
+  /**
+   * The same file for a practice problem an admin set to Safe Exam Browser
+   * (December 2026), for the same reason: SEB fetches it itself, without
+   * cookies. The token is minted under its own label
+   * (`problemSebConfigToken`), so it opens one problem's settings and
+   * never a paper's; and the route serves only a published problem whose
+   * lockdown is SEB.
+   */
+  "app/api/problems/seb-config/[slug]/route.ts#GET",
 ] as const);
 
 export type StaffCapabilityKey = (typeof STAFF_CAPABILITIES)[number]["key"];

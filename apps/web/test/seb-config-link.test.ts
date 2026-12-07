@@ -45,3 +45,17 @@ describe("the .seb link token", () => {
     expect(verifySebConfigToken({ slug: "mid-sem", token, nowMs: now, secret })).toBe(false);
   });
 });
+
+describe("the .seb link token for a practice problem (December 2026)", () => {
+  it("verifies for the problem it was minted for", () => {
+    const token = mintSebConfigToken({ slug: "two-sum", nowMs: now, secret, kind: "problem" });
+    expect(verifySebConfigToken({ slug: "two-sum", token, nowMs: now, secret, kind: "problem" })).toBe(true);
+  });
+
+  it("never opens a paper with the same slug, nor the other way round", () => {
+    const forProblem = mintSebConfigToken({ slug: "two-sum", nowMs: now, secret, kind: "problem" });
+    expect(verifySebConfigToken({ slug: "two-sum", token: forProblem, nowMs: now, secret })).toBe(false);
+    const forPaper = mintSebConfigToken({ slug: "two-sum", nowMs: now, secret });
+    expect(verifySebConfigToken({ slug: "two-sum", token: forPaper, nowMs: now, secret, kind: "problem" })).toBe(false);
+  });
+});

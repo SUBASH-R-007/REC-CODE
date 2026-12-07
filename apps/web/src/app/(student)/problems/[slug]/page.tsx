@@ -30,6 +30,16 @@ import { ProblemDescription } from "@/components/workspace/problem-description";
 import { SubmissionsTab } from "@/components/workspace/submissions-tab";
 import { readEditorPrefs } from "@/components/profile/settings-schema";
 import { Workspace } from "@/components/workspace/workspace";
+import { headers } from "next/headers";
+import { currentSessionId } from "@/lib/auth/session";
+import { pageRequest } from "@/lib/exam/containment";
+import { requestOrigin } from "@/lib/exam/request-url";
+import { SEB_CONFIG_TOKEN_PARAM, problemSebConfigToken } from "@/lib/exam/seb-config-link";
+import { env } from "@/lib/env";
+import { checkProblemLockdown, problemLockdownBySlug } from "@/lib/problems/lockdown";
+import { CloseExamBrowserButton } from "@/components/problems/close-exam-browser";
+import { ProblemLockdownGate } from "@/components/problems/problem-lockdown-gate";
+import { RestrictedMode } from "@/components/problems/restricted-mode";
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -87,6 +97,41 @@ export default async function ProblemPage({ params }: Params) {
         }
       />
     );
+  }
+
+  /**
+   * A problem an admin has locked to Safe Exam Browser or REC Exam Browser
+   * (December 2026) renders only in that browser; anywhere else the student
+   * gets the way in and nothing of the problem but its title. Read fresh,
+   * not from the problem cache, so a change applies on the next load.
+   */
+  const lock = await problemLockdownBySlug(problem.slug);
+  const lockdown = lock?.lockdown ?? "NONE";
+  if (lockdown === "SEB" || lockdown === "RECX") {
+    const request = await pageRequest(`/problems/${problem.slug}`);
+    const verdict = await checkProblemLockdown({
+      request,
+      userId: user.id,
+      problem: { id: problem.id, slug: problem.slug, lockdown },
+      pageRender: { sessionId: await currentSessionId() },
+    });
+    if (!verdict.ok) {
+      const origin = requestOrigin(request, env().APP_URL);
+      const userAgent = (await headers()).get("user-agent") ?? "";
+      return (
+        <ProblemLockdownGate
+          mode={lockdown}
+          slug={problem.slug}
+          title={problem.title}
+          sebConfigUrl={
+            lockdown === "SEB"
+              ? `${origin}/api/problems/seb-config/${problem.slug}?${SEB_CONFIG_TOKEN_PARAM}=${encodeURIComponent(problemSebConfigToken(problem.slug))}`
+              : undefined
+          }
+          inSebWithoutKeys={lockdown === "SEB" && /\bSEB\//.test(userAgent) && verdict.detail === "absent"}
+        />
+      );
+    }
   }
 
   const key = { userId: user.id, problemId: problem.id };
@@ -151,6 +196,7 @@ export default async function ProblemPage({ params }: Params) {
         <SolveStatus status={solve} />
         {contestEntry && !hidden.includes("contests") ? <CountsForContestChip entry={contestEntry} /> : null}
       </div>
+      {lockdown === "RECX" ? <CloseExamBrowserButton /> : null}
       {hidden.includes("bookmarks") ? null : (
         <BookmarkButton
           problemId={problem.id}
@@ -165,6 +211,7 @@ export default async function ProblemPage({ params }: Params) {
   return (
     <WorkspaceFrame className="max-lg:[@media(min-height:480px)]:h-[calc(100dvh-var(--shell-top,3.5rem))]">
       <ActivityTracker problemId={problem.id} />
+      {lockdown === "RESTRICTED" ? <RestrictedMode /> : null}
       <Workspace
         problemId={problem.id}
         slug={problem.slug}

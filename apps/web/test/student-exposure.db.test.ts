@@ -1225,6 +1225,26 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       ),
       status: [404],
     },
+    /**
+     * The practice-problem lockdown's two doors, swept against a problem
+     * that does not exist. Both answer one 404 for "no such problem",
+     * "not published" and "not behind this browser", so the sweep cannot
+     * learn which problems an admin has locked.
+     */
+    "api/problems/browser/launch/[slug]/route.ts#POST": {
+      call: call(
+        () => studentRequest(`/api/problems/browser/launch/${tag}-no-such-problem`, { method: "POST" }),
+        () => params({ slug: `${tag}-no-such-problem` }),
+      ),
+      status: [404],
+    },
+    "api/problems/seb-config/[slug]/route.ts#GET": {
+      call: call(
+        () => studentRequest(`/api/problems/seb-config/${tag}-no-such-problem`),
+        () => params({ slug: `${tag}-no-such-problem` }),
+      ),
+      status: [404],
+    },
     "api/exam/browser/exchange/route.ts#POST": {
       call: call(() =>
         studentRequest("/api/exam/browser/exchange", { method: "POST", json: { token: "n".repeat(64) } }),
