@@ -256,6 +256,16 @@ enum StudyPlanKind {
   TRACK
 }
 
+/// Who puts a student on a study plan (December 2026). SELF is how every
+/// plan has always worked: a student enrols and leaves on their own. STAFF
+/// is for a sheet an admin assigns: staff enrol and remove students, and a
+/// student can neither enrol nor leave. Only a sheet may be STAFF (CHECK
+/// "StudyPlan_staff_enrollment_sheet_only").
+enum StudyPlanEnrollmentMode {
+  SELF
+  STAFF
+}
+
 enum JudgeNodeStatus {
   ONLINE
   DRAINING
@@ -2028,6 +2038,9 @@ model StudyPlan {
   /// these plans would be overwritten on the next seed, so admin treats
   /// them as read-only. Set for the seeded plans by the Phase 4 migration.
   seedManaged Boolean               @default(false)
+  /// Who enrols students (StudyPlanEnrollmentMode). SELF unless an admin
+  /// chose otherwise for a sheet.
+  enrollmentMode StudyPlanEnrollmentMode @default(SELF)
   createdById String?
   updatedById String?
   createdAt   DateTime              @default(now())

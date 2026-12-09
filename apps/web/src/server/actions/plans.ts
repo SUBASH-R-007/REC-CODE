@@ -6,8 +6,9 @@ import type { StudyPlanKind, User } from "@recx/db";
 import { requireActionUser } from "@/lib/auth/guards";
 import { assertStudentSection } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
-import { NotFoundError, runAction, type ActionResult } from "@/lib/errors";
+import { ForbiddenError, NotFoundError, runAction, type ActionResult } from "@/lib/errors";
 import { PLAN_KINDS } from "@/components/plans/kinds";
+import { STAFF_ENROLLED_MESSAGES } from "@/lib/plans/enrollment-mode";
 
 /**
  * Study-plan enrolment (/sheets, /learn).
@@ -24,6 +25,10 @@ import { PLAN_KINDS } from "@/components/plans/kinds";
  * keeps itemsDone current. Enrolment is personal, reversible and not
  * sensitive, so it is not audited (the enrolment row is the record). The
  * user id always comes from the session.
+ *
+ * A sheet whose enrolment mode is STAFF (December 2026) is assigned by
+ * staff (admin-plans#enrollStudentsInPlan): a student can neither enrol in
+ * it nor leave it here. Every SELF plan works exactly as before.
  */
 
 const planIdSchema = z
@@ -66,10 +71,11 @@ async function enroll(user: User, planId: string): Promise<EnrollmentState> {
   const userId = user.id;
   const plan = await db.studyPlan.findFirst({
     where: { id: planId, published: true },
-    select: { id: true, slug: true, kind: true },
+    select: { id: true, slug: true, kind: true, enrollmentMode: true },
   });
   if (!plan) throw new NotFoundError("That study plan is not available.");
   await assertStudentSection(user, sectionOf(plan.kind));
+  if (plan.enrollmentMode === "STAFF") throw new ForbiddenError(STAFF_ENROLLED_MESSAGES.enroll);
 
   // One statement: count the plan's items and the viewer's solved ones, and
   // create (or refresh) the enrolment with those counters. An aggregate with
@@ -96,8 +102,10 @@ async function enroll(user: User, planId: string): Promise<EnrollmentState> {
 async function leave(userId: string, planId: string): Promise<EnrollmentState> {
   // Leaving is allowed even if the plan has since been unpublished, or its
   // section hidden from students: it only removes the student's own row.
+  // Not from a staff-enrolled sheet, which only staff take a student off.
+  const plan = await db.studyPlan.findUnique({ where: { id: planId }, select: { slug: true, kind: true, enrollmentMode: true } });
+  if (plan?.enrollmentMode === "STAFF") throw new ForbiddenError(STAFF_ENROLLED_MESSAGES.leave);
   await db.studyPlanEnrollment.deleteMany({ where: { userId, planId } });
-  const plan = await db.studyPlan.findUnique({ where: { id: planId }, select: { slug: true, kind: true } });
   if (plan) revalidatePlan(plan.kind, plan.slug);
   return { enrolled: false, itemsTotal: 0, itemsDone: 0 };
 }

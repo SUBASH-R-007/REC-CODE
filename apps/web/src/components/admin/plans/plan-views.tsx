@@ -2,11 +2,25 @@ import Link from "next/link";
 import { ExternalLink, ListChecks, Lock } from "lucide-react";
 import type { StudyPlanKind } from "@recx/db";
 import { ButtonLink, Card, CardHeader, DifficultyBadge, EmptyState } from "@recx/design";
-import type { AdminPlanDetail, AdminPlanRow, PickableProblem } from "@/server/queries/admin-plans";
+import {
+  ENROLLEE_PAGE,
+  type AdminPlanDetail,
+  type AdminPlanRow,
+  type PickableProblem,
+  type PlanEnrollee,
+} from "@/server/queries/admin-plans";
 import { PLAN_KINDS, planHref } from "@/components/plans/kinds";
 import { AdminPageHeader } from "@/components/admin/admin-ui";
 import { ADMIN_PLAN_PATH, PlanIndex, PlanStateBadges } from "@/components/admin/plans/plan-index";
+import { AccountStatusBadge, TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDate } from "@/components/admin/admin-ui";
 import { ItemPicker } from "@/components/admin/plans/item-picker";
+import {
+  EnrollByListForm,
+  EnrollClassForm,
+  EnrollCohortForm,
+  EnrollmentModeForm,
+  UnenrollStudentButton,
+} from "@/components/admin/plans/plan-enrollment";
 import { PlanMetaForm } from "@/components/admin/plans/plan-meta-form";
 import { PlanStatusPanel } from "@/components/admin/plans/plan-status-panel";
 import { SectionEditor } from "@/components/admin/plans/section-editor";
@@ -59,9 +73,24 @@ export function PlanNewView({ kind }: { kind: StudyPlanKind }) {
   );
 }
 
-export function PlanEditView({ plan, problems }: { plan: AdminPlanDetail; problems: PickableProblem[] }) {
+/** What a sheet's page needs for enrolment; a track's page passes nothing. */
+export interface PlanEnrollmentData {
+  enrollees: PlanEnrollee[];
+  cohorts: ReadonlyArray<{ id: string; name: string }>;
+}
+
+export function PlanEditView({
+  plan,
+  problems,
+  enrollment,
+}: {
+  plan: AdminPlanDetail;
+  problems: PickableProblem[];
+  enrollment?: PlanEnrollmentData;
+}) {
   const cfg = PLAN_KINDS[plan.kind];
   const locked = plan.seedManaged;
+  const staffEnrolled = plan.enrollmentMode === "STAFF";
   return (
     <>
       <AdminPageHeader
@@ -69,7 +98,7 @@ export function PlanEditView({ plan, problems }: { plan: AdminPlanDetail; proble
         back={{ href: ADMIN_PLAN_PATH[plan.kind], label: cfg.title }}
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <PlanStateBadges published={plan.published} seedManaged={plan.seedManaged} />
+            <PlanStateBadges published={plan.published} seedManaged={plan.seedManaged} staffEnrolled={staffEnrolled} />
             <span className="tabular-nums">
               {plan.itemsTotal} {plan.itemsTotal === 1 ? "problem" : "problems"} · {plan.enrolledInScope} of your students enrolled ·{" "}
               {plan.completedInScope} completed
@@ -137,6 +166,14 @@ export function PlanEditView({ plan, problems }: { plan: AdminPlanDetail; proble
               </details>
             </div>
           </Card>
+          {plan.kind === "SHEET" && enrollment ? (
+            <Card>
+              <CardHeader title="Enrollment" subtitle="Who puts students on this sheet." />
+              <div className="px-5 pb-5 pt-4">
+                <EnrollmentModeForm planId={plan.id} mode={plan.enrollmentMode} disabled={locked} />
+              </div>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader title="Details" />
             <div className="px-5 pb-5 pt-4">
@@ -157,6 +194,119 @@ export function PlanEditView({ plan, problems }: { plan: AdminPlanDetail; proble
           </Card>
         </div>
       </div>
+      {plan.kind === "SHEET" && enrollment && staffEnrolled ? (
+        <StaffEnrollmentSection planId={plan.id} disabled={locked} {...enrollment} />
+      ) : null}
     </>
+  );
+}
+
+/** A staff-enrolled sheet: the ways to enrol students, and who is on it (in the viewer's scope). */
+function StaffEnrollmentSection({
+  planId,
+  disabled,
+  enrollees,
+  cohorts,
+}: PlanEnrollmentData & { planId: string; disabled: boolean }) {
+  return (
+    <section aria-labelledby="sheet-enrol-heading" className="mt-6 space-y-6">
+      <h2 id="sheet-enrol-heading" className="font-display text-lg font-semibold tracking-tight">
+        Enroll students
+      </h2>
+      {disabled ? null : (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card>
+            <CardHeader title="By roll number or email" />
+            <div className="px-5 pb-5 pt-3">
+              <EnrollByListForm planId={planId} />
+            </div>
+          </Card>
+          <Card>
+            <CardHeader title="A whole class" />
+            <div className="px-5 pb-5 pt-3">
+              <EnrollClassForm planId={planId} />
+            </div>
+          </Card>
+          <Card>
+            <CardHeader title="A named cohort" />
+            <div className="px-5 pb-5 pt-3">
+              <EnrollCohortForm planId={planId} cohorts={cohorts} />
+            </div>
+          </Card>
+        </div>
+      )}
+      <Card className="overflow-hidden">
+        <CardHeader
+          title={`Enrolled students (${enrollees.length}${enrollees.length >= ENROLLEE_PAGE ? "+" : ""})`}
+          subtitle={
+            enrollees.length >= ENROLLEE_PAGE
+              ? `Showing the first ${ENROLLEE_PAGE} by roll number, in your scope.`
+              : "Students in your scope, by roll number. Removing a student keeps their solved problems."
+          }
+        />
+        {enrollees.length === 0 ? (
+          <p className="px-5 pb-5 pt-2 text-sm text-text-secondary">Nobody in your scope is enrolled yet.</p>
+        ) : (
+          <div className="pb-4 pt-3">
+            <TableFrame label="Students enrolled in this sheet">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Students enrolled in this sheet, in your scope</caption>
+                <thead>
+                  <tr className={THEAD_ROW}>
+                    <th scope="col" className={TH}>
+                      Roll number
+                    </th>
+                    <th scope="col" className={TH}>
+                      Name
+                    </th>
+                    <th scope="col" className={TH}>
+                      Class
+                    </th>
+                    <th scope="col" className={TH}>
+                      Progress
+                    </th>
+                    <th scope="col" className={TH}>
+                      Status
+                    </th>
+                    <th scope="col" className={TH}>
+                      Enrolled
+                    </th>
+                    <th scope="col" className={TH}>
+                      <span className="sr-only">Remove</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {enrollees.map((e) => (
+                    <tr key={e.userId} className={TBODY_ROW}>
+                      <th scope="row" className={`${TD} text-left font-mono text-xs`}>
+                        <Link href={`/admin/students/${e.userId}` as never} className="text-primary hover:underline">
+                          {e.collegeId}
+                        </Link>
+                      </th>
+                      <td className={TD}>{e.name}</td>
+                      <td className={TD}>
+                        {[e.batchYear, e.departmentCode, e.section].filter((v) => v !== null).join(" · ") || "—"}
+                      </td>
+                      <td className={`${TD} tabular-nums`}>
+                        {e.itemsDone} / {e.itemsTotal}
+                        {e.completed ? <span className="ml-1.5 text-success">Completed</span> : null}
+                      </td>
+                      <td className={TD}>
+                        <AccountStatusBadge status={e.status} />
+                      </td>
+                      <td className={`${TD} tabular-nums`}>{formatDate(e.enrolledAt)}</td>
+                      <td className={`${TD} text-right`}>
+                        {disabled ? null : <UnenrollStudentButton planId={planId} userId={e.userId} label={e.collegeId} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableFrame>
+          </div>
+        )}
+      </Card>
+    </section>
   );
 }

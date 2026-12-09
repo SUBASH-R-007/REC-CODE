@@ -2580,6 +2580,38 @@ always a paper's readiness page. Rebuild and publish the installers before
 setting any problem to REC Exam Browser; a 1.0.x app opens the wrong page
 for a problem sitting. Raising the version floor is not needed for papers.
 
+### 2.35 Who enrolls students on a sheet (December 2026)
+
+**Deploying it.** One migration, `20261209100000_sheet_enrollment_mode`
+(`pnpm db:migrate`), then restart web and scheduler together. It adds
+`StudyPlan.enrollmentMode` (default `SELF`, so every existing sheet and
+track is unchanged) and a CHECK that only a sheet may be `STAFF`.
+
+**The setting** ("Who enrolls students" on the new-sheet form, and the
+"Enrollment" card on a sheet's own page; the sheet list shows a
+"Staff-enrolled" badge):
+
+* **Students enroll themselves** -- the default and how every sheet worked
+  before: Enroll and Leave on the student's sheet page.
+* **Staff enroll students** -- the sheet stays visible to every student, but
+  only staff put students on it or take them off. The sheet's admin page
+  then offers three ways to enroll -- roll numbers or emails, a whole class
+  (batch, department, optional section) or a named cohort -- and lists the
+  enrolled students with a Remove button. A student who is not enrolled
+  sees a note instead of the Enroll button; an enrolled one sees "Enrolled
+  by your staff" instead of Leave. The server refuses both, not just the page.
+
+An admin enrolls and removes only students inside their AdminScope; anyone
+else they name is reported as not found. Enrolling a class or cohort is a
+one-time snapshot: a student who joins it later is not enrolled. Somebody
+already on the sheet is left exactly as they were, and progress for a new
+enrolment counts the problems the student has already solved. Switching
+the mode either way keeps every existing enrolment. Removing a student
+keeps their solved problems. Tracks are always self-enrolled, and a
+seed-managed sheet stays read-only until detached. Audited (NORMAL, on the
+StudyPlan) as `plan.enrollment_mode.changed`, `plan.students.enrolled` and
+`plan.student.unenrolled`.
+
 ## 3. Gate log
 
 Each phase closes only when the gate (§1.6) is green on Windows and Linux.

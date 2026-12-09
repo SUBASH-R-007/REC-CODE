@@ -899,7 +899,7 @@ export const DROPPED_GUARDS: ReadonlyArray<{
 ];
 
 /** The last migration whose CHECK constraints this list is complete for (later migrations add theirs here). */
-export const CHECK_CATALOG_THROUGH = "20261207100000_problem_lockdown";
+export const CHECK_CATALOG_THROUGH = "20261209100000_sheet_enrollment_mode";
 
 /** Every hand-written CHECK constraint (Prisma generates none), by the migration that creates it. */
 export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; migration: string }> = [
@@ -1627,6 +1627,13 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["ExamBrowserSitting_one_target", "ExamBrowserSitting"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261207100000_problem_lockdown" })),
+  ...(
+    [
+      // 20261209100000_sheet_enrollment_mode. Only a sheet may be
+      // staff-enrolled; a track stays self-enrolled.
+      ["StudyPlan_staff_enrollment_sheet_only", "StudyPlan"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261209100000_sheet_enrollment_mode" })),
 ];
 
 /**

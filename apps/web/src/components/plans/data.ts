@@ -85,6 +85,8 @@ export interface PlanDetail {
   /** Items the viewer has solved (UserProblemStatus = SOLVED), enrolled or not. */
   solvedCount: number;
   enrollment: { itemsDone: number; itemsTotal: number; completed: boolean } | null;
+  /** STAFF: staff enrol students and the viewer can neither enrol nor leave. */
+  enrollmentMode: "SELF" | "STAFF";
 }
 
 /** The published plan's identity, for metadata and the kind check. Cached per request. */
@@ -108,6 +110,7 @@ export async function getPlanDetail(slug: string, userId: string): Promise<PlanD
       kind: true,
       title: true,
       description: true,
+      enrollmentMode: true,
       sections: {
         orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
         select: {
@@ -182,5 +185,6 @@ export async function getPlanDetail(slug: string, userId: string): Promise<PlanD
     itemCount: problemIds.length,
     solvedCount,
     enrollment: e ? { itemsDone: e.itemsDone, itemsTotal: e.itemsTotal, completed: e.completedAt !== null } : null,
+    enrollmentMode: plan.enrollmentMode,
   };
 }
