@@ -1,5 +1,5 @@
 import "server-only";
-import type { Difficulty, ProblemStatus, StudyPlanKind } from "@recx/db";
+import type { AccountStatus, Difficulty, ProblemStatus, StudyPlanKind } from "@recx/db";
 import { db } from "@/lib/db";
 import { scopedStudentWhere, type StudentScope } from "@/lib/auth/scope";
 
@@ -15,6 +15,7 @@ export interface AdminPlanRow {
   title: string;
   published: boolean;
   seedManaged: boolean;
+  enrollmentMode: "SELF" | "STAFF";
   itemsTotal: number;
   sections: number;
   sortOrder: number;
@@ -53,6 +54,7 @@ export async function listPlansForAdmin(kind: StudyPlanKind, scope: StudentScope
       title: true,
       published: true,
       seedManaged: true,
+      enrollmentMode: true,
       itemsTotal: true,
       sortOrder: true,
       updatedAt: true,
@@ -96,6 +98,7 @@ export interface AdminPlanDetail {
   description: string;
   published: boolean;
   seedManaged: boolean;
+  enrollmentMode: "SELF" | "STAFF";
   itemsTotal: number;
   sortOrder: number;
   updatedAt: Date;
@@ -120,6 +123,7 @@ export async function getPlanForEdit(
       description: true,
       published: true,
       seedManaged: true,
+      enrollmentMode: true,
       itemsTotal: true,
       sortOrder: true,
       updatedAt: true,
@@ -179,4 +183,65 @@ export async function listPickableProblems(): Promise<PickableProblem[]> {
     take: 1000,
     select: { displayCode: true, title: true, difficulty: true },
   });
+}
+
+/** How many enrolled students the sheet's admin page lists at most. */
+export const ENROLLEE_PAGE = 1000;
+
+export interface PlanEnrollee {
+  userId: string;
+  collegeId: string;
+  name: string;
+  batchYear: number | null;
+  departmentCode: string | null;
+  section: string | null;
+  status: AccountStatus;
+  itemsDone: number;
+  itemsTotal: number;
+  completed: boolean;
+  enrolledAt: Date;
+}
+
+/**
+ * The students enrolled on a plan, in the viewer's scope only, by roll
+ * number. Students outside the scope are neither listed nor counted here
+ * (the header's figures already count only the scope).
+ */
+export async function listPlanEnrollees(scope: StudentScope, planId: string): Promise<PlanEnrollee[]> {
+  const rows = await db.studyPlanEnrollment.findMany({
+    where: { planId, user: scopedStudentWhere(scope) },
+    orderBy: { user: { collegeId: "asc" } },
+    take: ENROLLEE_PAGE,
+    select: {
+      itemsDone: true,
+      itemsTotal: true,
+      completedAt: true,
+      enrolledAt: true,
+      user: {
+        select: {
+          id: true,
+          collegeId: true,
+          firstName: true,
+          lastName: true,
+          batchYear: true,
+          departmentCode: true,
+          section: true,
+          status: true,
+        },
+      },
+    },
+  });
+  return rows.map((r) => ({
+    userId: r.user.id,
+    collegeId: r.user.collegeId,
+    name: `${r.user.firstName} ${r.user.lastName}`.trim(),
+    batchYear: r.user.batchYear,
+    departmentCode: r.user.departmentCode,
+    section: r.user.section,
+    status: r.user.status,
+    itemsDone: r.itemsDone,
+    itemsTotal: r.itemsTotal,
+    completed: r.completedAt !== null,
+    enrolledAt: r.enrolledAt,
+  }));
 }

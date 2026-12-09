@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Save } from "lucide-react";
 import { Button, Field, Input, Textarea, useToast } from "@recx/design";
 import { createStudyPlan, updateStudyPlan } from "@/server/actions/admin-plans";
+import { EnrollmentModeChoices } from "@/components/admin/plans/plan-enrollment";
+import type { EnrollmentMode } from "@/lib/plans/enrollment-mode";
 
 interface Values {
   slug: string;
@@ -15,7 +17,9 @@ interface Values {
 
 /**
  * Create a plan (kind fixed by the route) or edit its title, description and
- * order. The slug is chosen once: it is part of every student's link.
+ * order. The slug is chosen once: it is part of every student's link. A new
+ * sheet also chooses who enrols students; afterwards that is changed on the
+ * sheet's own page (EnrollmentModeForm), and a track is always self-enrolled.
  */
 export function PlanMetaForm({
   mode,
@@ -41,6 +45,7 @@ export function PlanMetaForm({
     description: initial?.description ?? "",
     sortOrder: initial?.sortOrder ?? "0",
   });
+  const [enrollmentMode, setEnrollmentMode] = useState<EnrollmentMode>("SELF");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const set = (key: keyof Values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -61,6 +66,7 @@ export function PlanMetaForm({
                   title: values.title,
                   description: values.description,
                   sortOrder: Number(values.sortOrder),
+                  ...(kind === "SHEET" ? { enrollmentMode } : {}),
                 })
               : await updateStudyPlan({
                   planId: planId ?? "",
@@ -126,6 +132,12 @@ export function PlanMetaForm({
             aria-invalid={error ? true : undefined}
           />
         </Field>
+        {mode === "create" && kind === "SHEET" ? (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-text">Who enrolls students</legend>
+            <EnrollmentModeChoices name={`${id}-enrollment`} value={enrollmentMode} onChange={setEnrollmentMode} />
+          </fieldset>
+        ) : null}
         <Button type="submit" loading={pending}>
           {!pending && <Save className="h-4 w-4" aria-hidden />}
           {mode === "create" ? `Create ${noun}` : "Save details"}

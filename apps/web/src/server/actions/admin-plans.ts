@@ -5,10 +5,17 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Prisma, type DbTx, type StudyPlanKind } from "@recx/db";
 import { audit } from "@/lib/audit";
-import { requireAdminScopeAction } from "@/lib/auth/scope";
+import {
+  listScopedStudents,
+  requireAdminScopeAction,
+  requireScopedStudent,
+  scopedStudentSql,
+  scopedStudentWhere,
+} from "@/lib/auth/scope";
 import { db } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
 import { requestIpHash } from "@/lib/ip";
+import { MAX_MEMBERS_PER_ADD, parseMemberIdentifiers } from "@/lib/admin/named-cohorts";
 import { recountStudyPlan } from "@/lib/plans/recount";
 import { PLAN_KINDS } from "@/components/plans/kinds";
 
@@ -23,6 +30,13 @@ import { PLAN_KINDS } from "@/components/plans/kinds";
  * unpublish instead, because deleting a plan would delete students'
  * enrolments — and the slug never changes after creation. Item changes
  * recount the plan and every enrolment (lib/plans/recount.ts).
+ *
+ * Enrolment mode (December 2026). A sheet is either SELF-enrolled, as every
+ * plan always was, or STAFF-enrolled: staff put students on it and take them
+ * off, and students can neither enrol nor leave (actions/plans.ts). Staff
+ * enrol only students in their own AdminScope, exactly as they add students
+ * to a named cohort, and somebody outside it is reported as not found. A
+ * track is always SELF (CHECK "StudyPlan_staff_enrollment_sheet_only").
  */
 
 const ADMIN_PATH: Record<StudyPlanKind, string> = { SHEET: "/admin/sheets", TRACK: "/admin/tracks" };
@@ -53,12 +67,13 @@ interface LockedPlan {
   kind: StudyPlanKind;
   seedManaged: boolean;
   published: boolean;
+  enrollmentMode: "SELF" | "STAFF";
 }
 
 /** Lock the plan row for this transaction and refuse while it is seed-managed. */
 async function lockPlan(tx: DbTx, planId: string, opts: { allowSeedManaged?: boolean } = {}): Promise<LockedPlan> {
   const rows = await tx.$queryRaw<LockedPlan[]>`
-    SELECT id, slug, kind::text AS kind, "seedManaged", published
+    SELECT id, slug, kind::text AS kind, "seedManaged", published, "enrollmentMode"::text AS "enrollmentMode"
     FROM "StudyPlan" WHERE id = ${planId} FOR UPDATE`;
   const plan = rows[0];
   if (!plan) throw new NotFoundError("That study plan was not found.");
@@ -125,13 +140,25 @@ async function renumberSections(tx: DbTx, planId: string) {
 
 // ── Plans ──────────────────────────────────────────────────────────────
 
-const createSchema = z.object({
-  kind: z.enum(["SHEET", "TRACK"]),
-  slug: slugSchema,
-  title: titleSchema,
-  description: descriptionSchema,
-  sortOrder: sortOrderSchema,
+const enrollmentModeSchema = z.enum(["SELF", "STAFF"], {
+  errorMap: () => ({ message: "Choose who enrolls students." }),
 });
+
+const createSchema = z
+  .object({
+    kind: z.enum(["SHEET", "TRACK"]),
+    slug: slugSchema,
+    title: titleSchema,
+    description: descriptionSchema,
+    sortOrder: sortOrderSchema,
+    /** Left out: SELF, as every plan was before the choice existed. */
+    enrollmentMode: enrollmentModeSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === "TRACK" && value.enrollmentMode === "STAFF") {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["enrollmentMode"], message: "Only a sheet can be enrolled by staff." });
+    }
+  });
 export type CreateStudyPlanInput = z.input<typeof createSchema>;
 
 /** Create an unpublished, admin-managed plan and open its editor. */
@@ -148,6 +175,7 @@ export async function createStudyPlan(input: CreateStudyPlanInput): Promise<Acti
           title: parsed.title,
           description: parsed.description,
           sortOrder: parsed.sortOrder,
+          enrollmentMode: parsed.enrollmentMode ?? "SELF",
           published: false,
           seedManaged: false,
           createdById: user.id,
@@ -162,7 +190,11 @@ export async function createStudyPlan(input: CreateStudyPlanInput): Promise<Acti
       }
       throw error;
     }
-    await record(user.id, "plan.created", id, { kind: parsed.kind, slug: parsed.slug });
+    await record(user.id, "plan.created", id, {
+      kind: parsed.kind,
+      slug: parsed.slug,
+      enrollmentMode: parsed.enrollmentMode ?? "SELF",
+    });
     revalidatePath(ADMIN_PATH[parsed.kind]);
     redirect(`${ADMIN_PATH[parsed.kind]}/${id}`);
   }, "createStudyPlan");
@@ -517,4 +549,230 @@ export async function removePlanItem(input: RemovePlanItemInput): Promise<Action
     revalidatePlan(out.plan);
     return { itemsTotal: out.itemsTotal };
   }, "removePlanItem");
+}
+
+// ── Enrolment ──────────────────────────────────────────────────────────
+
+const modeSchema = z.object({ planId: idSchema, enrollmentMode: enrollmentModeSchema });
+export type SetStudyPlanEnrollmentModeInput = z.input<typeof modeSchema>;
+
+/**
+ * Choose who enrols students on a sheet. Nobody's enrolment changes: going
+ * to STAFF keeps the students who enrolled themselves (staff can remove
+ * them), and going back to SELF keeps the students staff enrolled (they can
+ * now leave on their own).
+ */
+export async function setStudyPlanEnrollmentMode(
+  input: SetStudyPlanEnrollmentModeInput,
+): Promise<ActionResult<{ enrollmentMode: "SELF" | "STAFF" }>> {
+  return runAction(async () => {
+    const { user } = await requireAdminScopeAction();
+    const parsed = modeSchema.parse(input);
+    const plan = await db.$transaction(async (tx) => {
+      const locked = await lockPlan(tx, parsed.planId);
+      if (locked.kind !== "SHEET" && parsed.enrollmentMode === "STAFF") {
+        throw new ValidationError("Only a sheet can be enrolled by staff.");
+      }
+      if (locked.enrollmentMode === parsed.enrollmentMode) {
+        throw new ValidationError(
+          parsed.enrollmentMode === "STAFF" ? "Staff already enroll students in this sheet." : "Students already enroll themselves.",
+        );
+      }
+      await tx.studyPlan.update({
+        where: { id: locked.id },
+        data: { enrollmentMode: parsed.enrollmentMode, updatedById: user.id },
+      });
+      return locked;
+    });
+    await record(user.id, "plan.enrollment_mode.changed", plan.id, {
+      kind: plan.kind,
+      slug: plan.slug,
+      from: plan.enrollmentMode,
+      to: parsed.enrollmentMode,
+    });
+    revalidatePlan(plan);
+    return { enrollmentMode: parsed.enrollmentMode };
+  }, "setStudyPlanEnrollmentMode");
+}
+
+const classSchema = z
+  .object({
+    batchYear: z.union([z.string().trim(), z.number()]).transform((value, ctx) => {
+      if (value === "") return null;
+      const n = Number(value);
+      if (!Number.isInteger(n) || n < 2000 || n > 2100) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "The batch must be a year between 2000 and 2100." });
+        return z.NEVER;
+      }
+      return n;
+    }),
+    departmentCode: z.string().trim().max(16).transform((v) => v || null),
+    section: z.string().trim().max(4).optional().transform((v) => v || null),
+  })
+  .superRefine((value, ctx) => {
+    if (value.batchYear === null && value.departmentCode === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["batchYear"], message: "Give a batch, a department, or both." });
+    }
+    if (value.section !== null && (value.batchYear === null || value.departmentCode === null)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["section"], message: "A section needs a batch and a department too." });
+    }
+  });
+
+const enrollStudentsSchema = z.object({
+  planId: idSchema,
+  by: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("list"), identifiers: z.string().max(200_000) }),
+    // Raw here, validated once by classSchema below (its transforms are not idempotent).
+    z.object({
+      kind: z.literal("class"),
+      batchYear: z.union([z.string(), z.number()]),
+      departmentCode: z.string(),
+      section: z.string().optional(),
+    }),
+    z.object({ kind: z.literal("cohort"), cohortId: idSchema }),
+  ]),
+});
+export type EnrollStudentsInPlanInput = z.input<typeof enrollStudentsSchema>;
+
+export interface StudentsEnrolled {
+  readonly enrolled: number;
+  /** Already on the sheet; left as they were. */
+  readonly already: number;
+  /** Typed but matched nobody in the actor's scope (the "list" way only). */
+  readonly notFound: readonly string[];
+}
+
+/**
+ * Put students on a staff-enrolled sheet: pasted roll numbers or emails, a
+ * whole class, or a named cohort -- in every case only the students in the
+ * actor's AdminScope. A class or cohort is added once, as it is now; a
+ * student who joins it later is not enrolled. Each new enrolment starts
+ * with the student's progress already counted, exactly as a student's own
+ * enrolment does, and an existing one is left alone.
+ */
+export async function enrollStudentsInPlan(input: EnrollStudentsInPlanInput): Promise<ActionResult<StudentsEnrolled>> {
+  return runAction(async () => {
+    const { user, scope } = await requireAdminScopeAction();
+    const parsed = enrollStudentsSchema.parse(input);
+    const by = parsed.by;
+
+    let where: Prisma.UserWhereInput;
+    let wanted: string[] = [];
+    let cohortName = "";
+    if (by.kind === "list") {
+      wanted = parseMemberIdentifiers(by.identifiers);
+      if (wanted.length === 0) throw new ValidationError("Enter at least one roll number or email.");
+      if (wanted.length > MAX_MEMBERS_PER_ADD) throw new ValidationError(`Enroll at most ${MAX_MEMBERS_PER_ADD} students at a time.`);
+      const emails = wanted.filter((w) => w.includes("@"));
+      const rolls = wanted.filter((w) => !w.includes("@"));
+      where = {
+        OR: [
+          ...(rolls.length > 0 ? [{ collegeId: { in: rolls, mode: "insensitive" as const } }] : []),
+          ...(emails.length > 0 ? [{ email: { in: emails, mode: "insensitive" as const } }] : []),
+        ],
+      };
+    } else if (by.kind === "class") {
+      const cls = classSchema.parse(by);
+      where = {
+        status: { in: ["ACTIVE", "SOFT_RESTRICTED"] },
+        ...(cls.batchYear === null ? {} : { batchYear: cls.batchYear }),
+        ...(cls.departmentCode === null ? {} : { departmentCode: cls.departmentCode }),
+        ...(cls.section === null ? {} : { section: cls.section }),
+      };
+    } else {
+      const cohort = await db.namedCohort.findUnique({ where: { id: by.cohortId }, select: { id: true, name: true } });
+      if (!cohort) throw new NotFoundError("That cohort was not found.");
+      cohortName = cohort.name;
+      where = { status: { in: ["ACTIVE", "SOFT_RESTRICTED"] }, namedCohortMemberships: { some: { cohortId: cohort.id } } };
+    }
+
+    const students = await listScopedStudents(scope, where, MAX_MEMBERS_PER_ADD + 1);
+    if (by.kind !== "list" && students.length === 0) {
+      throw new ValidationError(
+        by.kind === "class" ? "No current student in your scope is in that class." : "No current student in your scope is in that cohort.",
+      );
+    }
+    if (students.length > MAX_MEMBERS_PER_ADD) {
+      throw new ValidationError(`That is more than ${MAX_MEMBERS_PER_ADD} students; enroll them a part at a time.`);
+    }
+    const matched = new Set(students.flatMap((s) => [s.collegeId.toLowerCase(), s.email.toLowerCase()]));
+    const notFound = wanted.filter((w) => !matched.has(w.toLowerCase()));
+    const ids: string[] = students.map((s) => s.scopedId);
+
+    const out = await db.$transaction(async (tx) => {
+      const plan = await lockPlan(tx, parsed.planId);
+      if (plan.enrollmentMode !== "STAFF") {
+        throw new ConflictError("Students enroll themselves in this sheet. Choose \"Staff enroll students\" first.");
+      }
+      if (ids.length === 0) return { plan, enrolled: 0 };
+      // The same counting as a student's own enrolment (actions/plans.ts),
+      // for many students in one statement. ON CONFLICT DO NOTHING keeps an
+      // existing enrolment -- and its completedAt -- exactly as it was. The
+      // ids are already in the scope; the join re-checks it in the statement.
+      const rows = await tx.$queryRaw<Array<{ userId: string }>>`
+        INSERT INTO "StudyPlanEnrollment" ("userId", "planId", "itemsTotal", "itemsDone", "enrolledAt", "completedAt")
+        SELECT u.id, ${plan.id}, t.total, count(ups."userId")::int, now(),
+          CASE WHEN t.total > 0 AND count(ups."userId") = t.total THEN now() END
+        FROM unnest(${ids}::text[]) AS picked(id)
+        JOIN "User" u ON u.id = picked.id AND ${scopedStudentSql(scope, "u")}
+        CROSS JOIN (SELECT count(*)::int AS total FROM "StudyPlanItem" WHERE "planId" = ${plan.id}) t
+        LEFT JOIN "StudyPlanItem" i ON i."planId" = ${plan.id}
+        LEFT JOIN "UserProblemStatus" ups
+          ON ups."problemId" = i."problemId" AND ups."userId" = u.id AND ups.status = 'SOLVED'
+        GROUP BY u.id, t.total
+        ON CONFLICT ("userId", "planId") DO NOTHING
+        RETURNING "userId"`;
+      return { plan, enrolled: rows.length };
+    });
+
+    await record(user.id, "plan.students.enrolled", out.plan.id, {
+      kind: out.plan.kind,
+      slug: out.plan.slug,
+      by: by.kind,
+      enrolled: out.enrolled,
+      already: ids.length - out.enrolled,
+      notFound: notFound.length,
+      ...(by.kind === "cohort" ? { cohort: cohortName } : {}),
+    });
+    revalidatePlan(out.plan);
+    return { enrolled: out.enrolled, already: ids.length - out.enrolled, notFound };
+  }, "enrollStudentsInPlan");
+}
+
+const unenrollSchema = z.object({ planId: idSchema, userId: idSchema });
+export type UnenrollStudentFromPlanInput = z.input<typeof unenrollSchema>;
+
+/**
+ * Take one in-scope student off a sheet. Their solved problems stay solved
+ * (progress lives in UserProblemStatus), so enrolling them again restores
+ * it. Allowed in either mode: on a self-enrolled sheet it is the same as the
+ * student leaving.
+ */
+export async function unenrollStudentFromPlan(input: UnenrollStudentFromPlanInput): Promise<ActionResult<{ removed: boolean }>> {
+  return runAction(async () => {
+    const { user, scope } = await requireAdminScopeAction();
+    const parsed = unenrollSchema.parse(input);
+    const student = await requireScopedStudent(scope, parsed.userId);
+    const out = await db.$transaction(async (tx) => {
+      const plan = await lockPlan(tx, parsed.planId);
+      const removed = await tx.studyPlanEnrollment.deleteMany({
+        where: { planId: plan.id, user: scopedStudentWhere(scope, { id: student.scopedId }) },
+      });
+      return { plan, removed: removed.count > 0 };
+    });
+    if (out.removed) {
+      await audit({
+        actorId: user.id,
+        action: "plan.student.unenrolled",
+        entityType: "StudyPlan",
+        entityId: out.plan.id,
+        targetUserId: student.scopedId,
+        sensitivity: "NORMAL",
+        metadata: { kind: out.plan.kind, slug: out.plan.slug },
+        ipHash: await requestIpHash(),
+      });
+    }
+    revalidatePlan(out.plan);
+    return { removed: out.removed };
+  }, "unenrollStudentFromPlan");
 }

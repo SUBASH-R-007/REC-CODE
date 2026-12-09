@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
-  plan: null as { id: string; slug: string; kind: "SHEET" | "TRACK" } | null,
+  plan: null as { id: string; slug: string; kind: "SHEET" | "TRACK"; enrollmentMode?: "SELF" | "STAFF" } | null,
   calls: [] as string[],
   revalidated: [] as string[],
 }));
@@ -33,8 +33,11 @@ vi.mock("@/lib/auth/guards", async () => {
 vi.mock("@/lib/db", () => ({
   db: {
     studyPlan: {
-      findFirst: async () => {
+      findFirst: async (args?: { where?: { enrollmentMode?: string } }) => {
         state.calls.push("studyPlan.findFirst");
+        // Honour the one filter the tests depend on: enrolment mode.
+        const wanted = args?.where?.enrollmentMode;
+        if (wanted && state.plan && (state.plan.enrollmentMode ?? "SELF") !== wanted) return null;
         return state.plan;
       },
       findUnique: async () => {
@@ -116,7 +119,46 @@ describe("enrollInPlan / leavePlan", () => {
       ok: true,
       data: { enrolled: false, itemsTotal: 0, itemsDone: 0 },
     });
-    expect(state.calls[0]).toBe("studyPlanEnrollment.deleteMany");
+    // The plan is read first, to learn whether staff enrolled the student.
+    expect(state.calls).toEqual(["studyPlan.findUnique", "studyPlanEnrollment.deleteMany"]);
+  });
+
+  it("enrols and leaves a SELF sheet exactly as before", async () => {
+    state.plan = { id: "plan-1", slug: "core-dsa", kind: "SHEET", enrollmentMode: "SELF" };
+    expect((await enrollInPlan({ planId: "plan-1" })).ok).toBe(true);
+    expect((await leavePlan({ planId: "plan-1" })).ok).toBe(true);
+    expect(state.calls).toContain("$queryRaw");
+    expect(state.calls).toContain("studyPlanEnrollment.deleteMany");
+  });
+});
+
+describe("a sheet staff enrol students in (December 2026)", () => {
+  beforeEach(() => {
+    state.plan = { id: "plan-1", slug: "core-dsa", kind: "SHEET", enrollmentMode: "STAFF" };
+  });
+
+  it("refuses a student enrolling themselves, as if the sheet did not exist", async () => {
+    expect(await enrollInPlan({ planId: "plan-1" })).toEqual({
+      ok: false,
+      error: "That study plan is not available.",
+    });
+    expect(state.calls).not.toContain("$queryRaw");
+    expect(state.revalidated).toEqual([]);
+  });
+
+  it("refuses a student leaving, and deletes nothing", async () => {
+    expect(await leavePlan({ planId: "plan-1" })).toEqual({
+      ok: false,
+      error: "Your staff enrolled you in this sheet, so only they can take you off it.",
+    });
+    expect(state.calls).not.toContain("studyPlanEnrollment.deleteMany");
+  });
+
+  it("refuses both through the form too", async () => {
+    expect((await changeEnrollment(null, form({ planId: "plan-1", intent: "enroll" }))).ok).toBe(false);
+    expect((await changeEnrollment(null, form({ planId: "plan-1", intent: "leave" }))).ok).toBe(false);
+    expect(state.calls).not.toContain("$queryRaw");
+    expect(state.calls).not.toContain("studyPlanEnrollment.deleteMany");
   });
 });
 

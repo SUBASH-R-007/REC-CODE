@@ -396,6 +396,32 @@ const ADMIN_ACTION_MATRIX: Row[] = [
     },
     audit: { action: "plan.item.removed", sensitivity: "NORMAL" },
   },
+  {
+    name: "setStudyPlanEnrollmentMode",
+    run: () => plans.setStudyPlanEnrollmentMode({ planId: "plan_1", enrollmentMode: "STAFF" }),
+    setup: () => stub("$queryRaw", lockedPlan({ enrollmentMode: "SELF" })),
+    audit: { action: "plan.enrollment_mode.changed", sensitivity: "NORMAL" },
+  },
+  {
+    name: "enrollStudentsInPlan",
+    run: () => plans.enrollStudentsInPlan({ planId: "plan_1", by: { kind: "list", identifiers: STUDENT_ROW.collegeId } }),
+    setup: () => {
+      stub("user.findMany", [STUDENT_ROW]);
+      // The lock, then the INSERT ... RETURNING (one row: one student enrolled).
+      stub("$queryRaw", lockedPlan({ enrollmentMode: "STAFF" }));
+    },
+    audit: { action: "plan.students.enrolled", sensitivity: "NORMAL" },
+  },
+  {
+    name: "unenrollStudentFromPlan",
+    run: () => plans.unenrollStudentFromPlan({ planId: "plan_1", userId: "stu_1" }),
+    setup: () => {
+      stub("user.findFirst", STUDENT_ROW);
+      stub("$queryRaw", lockedPlan({ enrollmentMode: "STAFF" }));
+      stub("studyPlanEnrollment.deleteMany", { count: 1 });
+    },
+    audit: { action: "plan.student.unenrolled", sensitivity: "NORMAL" },
+  },
   // ── Announcements ──
   {
     name: "saveAnnouncementDraft",

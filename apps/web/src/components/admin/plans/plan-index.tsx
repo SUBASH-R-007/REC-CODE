@@ -10,10 +10,20 @@ export const ADMIN_PLAN_PATH: Record<StudyPlanKind, "/admin/sheets" | "/admin/tr
   TRACK: "/admin/tracks",
 };
 
-export function PlanStateBadges({ published, seedManaged }: { published: boolean; seedManaged: boolean }) {
+export function PlanStateBadges({
+  published,
+  seedManaged,
+  staffEnrolled = false,
+}: {
+  published: boolean;
+  seedManaged: boolean;
+  /** A sheet staff enrol students in (December 2026). */
+  staffEnrolled?: boolean;
+}) {
   return (
     <span className="inline-flex flex-wrap gap-1.5">
       <Badge tone={published ? "success" : "default"}>{published ? "Published" : "Not published"}</Badge>
+      {staffEnrolled ? <Badge tone="primary">Staff-enrolled</Badge> : null}
       {seedManaged ? (
         <Badge tone="info">
           <Lock className="h-3 w-3" aria-hidden />
@@ -62,7 +72,7 @@ export function PlanIndex({ kind, plans, noun }: { kind: StudyPlanKind; plans: A
                 <span className="block font-mono text-xs text-text-secondary">{p.slug}</span>
               </th>
               <td className={TD}>
-                <PlanStateBadges published={p.published} seedManaged={p.seedManaged} />
+                <PlanStateBadges published={p.published} seedManaged={p.seedManaged} staffEnrolled={p.enrollmentMode === "STAFF"} />
               </td>
               <td className={`${TD} text-right tabular-nums`}>
                 {p.itemsTotal}

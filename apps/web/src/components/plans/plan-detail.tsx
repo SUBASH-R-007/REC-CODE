@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, UserCheck } from "lucide-react";
 import type { StudyPlanKind } from "@recx/db";
 import { Card, DifficultyBadge, EmptyState, SolveStatus, pluralize } from "@recx/design";
 import { getPlanDetail } from "@/components/plans/data";
@@ -10,9 +10,10 @@ import { PlanProgress } from "@/components/plans/plan-progress";
 
 /**
  * /sheets/[slug] and /learn/[slug]: a published plan's sections and items
- * with the viewer's solve state on each, and Enroll / Leave. A plan opened
- * under the other kind's path redirects to its own; anything unpublished or
- * unknown is a 404.
+ * with the viewer's solve state on each, and Enroll / Leave -- or, on a sheet
+ * staff enrolled the viewer in, who put them on it instead. A plan opened
+ * under the other kind's path redirects to its own; anything unpublished,
+ * unknown, or staff-enrolled without the viewer on it is a 404.
  */
 export async function PlanDetailView({ kind, slug, userId }: { kind: StudyPlanKind; slug: string; userId: string }) {
   if (!isPlanSlug(slug)) notFound();
@@ -22,6 +23,7 @@ export async function PlanDetailView({ kind, slug, userId }: { kind: StudyPlanKi
 
   const config = PLAN_KINDS[kind];
   const enrolled = plan.enrollment !== null;
+  const staffEnrolled = plan.enrollmentMode === "STAFF";
 
   return (
     <div>
@@ -41,7 +43,17 @@ export async function PlanDetailView({ kind, slug, userId }: { kind: StudyPlanKi
             {plan.sections.length > 1 ? ` in ${plan.sections.length} sections` : null}
           </p>
         </div>
-        <EnrollForm planId={plan.id} enrolled={enrolled} noun={config.noun} />
+        {staffEnrolled ? (
+          // getPlanDetail returns a staff-enrolled sheet only to a student on it.
+          enrolled ? (
+            <p className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-primary/20 bg-primary-subtle px-3 text-sm font-medium text-text">
+              <UserCheck aria-hidden className="h-4 w-4 text-primary" />
+              Enrolled by your staff
+            </p>
+          ) : null
+        ) : (
+          <EnrollForm planId={plan.id} enrolled={enrolled} noun={config.noun} />
+        )}
       </div>
 
       <p className="mt-3 max-w-3xl text-sm whitespace-pre-line text-text-secondary">{plan.description}</p>

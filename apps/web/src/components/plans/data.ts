@@ -8,7 +8,17 @@ import type { SolveState } from "@/server/queries/problems";
  * Read side of study plans (/sheets, /learn). Only published plans are ever
  * returned; the viewer's own enrolment and solve states are the only
  * per-user data read, always keyed by the session user's id.
+ *
+ * A sheet staff enrol students in (enrollmentMode STAFF, December 2026) is
+ * returned only to a viewer staff have enrolled on it: to anyone else it
+ * does not exist -- not in the list, not as a page, not as a title.
  */
+
+/** The plans a viewer may see: every self-enrolled plan, and a staff-enrolled sheet they are on. */
+function visibleTo(userId: string | null) {
+  if (userId === null) return { enrollmentMode: "SELF" as const };
+  return { OR: [{ enrollmentMode: "SELF" as const }, { enrollments: { some: { userId } } }] };
+}
 
 export interface PlanSummary {
   id: string;
@@ -24,7 +34,7 @@ export interface PlanSummary {
 
 export async function listPublishedPlans(kind: StudyPlanKind, userId: string): Promise<PlanSummary[]> {
   const plans = await db.studyPlan.findMany({
-    where: { kind, published: true },
+    where: { kind, published: true, ...visibleTo(userId) },
     orderBy: [{ sortOrder: "asc" }, { title: "asc" }],
     select: {
       id: true,
@@ -85,12 +95,14 @@ export interface PlanDetail {
   /** Items the viewer has solved (UserProblemStatus = SOLVED), enrolled or not. */
   solvedCount: number;
   enrollment: { itemsDone: number; itemsTotal: number; completed: boolean } | null;
+  /** STAFF: staff enrolled the viewer (nobody else sees the plan), who cannot leave it. */
+  enrollmentMode: "SELF" | "STAFF";
 }
 
-/** The published plan's identity, for metadata and the kind check. Cached per request. */
-export const getPublishedPlanMeta = cache(async (slug: string) =>
+/** The published plan's identity, for metadata, if the viewer may see it. Cached per request. */
+export const getPublishedPlanMeta = cache(async (slug: string, userId: string | null) =>
   db.studyPlan.findFirst({
-    where: { slug, published: true },
+    where: { slug, published: true, ...visibleTo(userId) },
     select: { id: true, slug: true, kind: true, title: true },
   }),
 );
@@ -101,13 +113,14 @@ export const getPublishedPlanMeta = cache(async (slug: string) =>
  */
 export async function getPlanDetail(slug: string, userId: string): Promise<PlanDetail | null> {
   const plan = await db.studyPlan.findFirst({
-    where: { slug, published: true },
+    where: { slug, published: true, ...visibleTo(userId) },
     select: {
       id: true,
       slug: true,
       kind: true,
       title: true,
       description: true,
+      enrollmentMode: true,
       sections: {
         orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
         select: {
@@ -182,5 +195,6 @@ export async function getPlanDetail(slug: string, userId: string): Promise<PlanD
     itemCount: problemIds.length,
     solvedCount,
     enrollment: e ? { itemsDone: e.itemsDone, itemsTotal: e.itemsTotal, completed: e.completedAt !== null } : null,
+    enrollmentMode: plan.enrollmentMode,
   };
 }

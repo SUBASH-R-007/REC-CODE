@@ -538,6 +538,11 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-plans#addPlanItems",
       "admin-plans#movePlanItem",
       "admin-plans#removePlanItem",
+      // December 2026: who enrols students on a sheet, and staff enrolling
+      // them. Each action limits students to the actor's AdminScope.
+      "admin-plans#setStudyPlanEnrollmentMode",
+      "admin-plans#enrollStudentsInPlan",
+      "admin-plans#unenrollStudentFromPlan",
     ],
     pages: [
       "app/admin/sheets/page.tsx",
