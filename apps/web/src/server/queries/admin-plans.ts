@@ -87,6 +87,8 @@ export interface AdminPlanSection {
   id: string;
   title: string;
   sortOrder: number;
+  /** Hidden from students (sheets only): not shown to them and not counted. */
+  hidden: boolean;
   items: AdminPlanItem[];
 }
 
@@ -133,6 +135,7 @@ export async function getPlanForEdit(
           id: true,
           title: true,
           sortOrder: true,
+          hidden: true,
           items: {
             orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
             select: {
@@ -154,6 +157,7 @@ export async function getPlanForEdit(
       id: s.id,
       title: s.title,
       sortOrder: s.sortOrder,
+      hidden: s.hidden,
       items: s.items.map((i) => ({
         id: i.id,
         sortOrder: i.sortOrder,

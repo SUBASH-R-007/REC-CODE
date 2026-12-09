@@ -2,7 +2,8 @@ import type { DbTx } from "@recx/db";
 
 /**
  * Recount a study plan after its items change (admin edits and the seed
- * sync): StudyPlan.itemsTotal = the number of items, then every enrolment's
+ * sync): StudyPlan.itemsTotal = the number of items students can see (a
+ * section staff have hidden does not count, December 2026), then every enrolment's
  * itemsTotal, itemsDone ("done" = UserProblemStatus SOLVED, the one source of
  * truth) and completedAt in ONE statement. completedAt is kept when the
  * enrolment stays complete, set when it becomes complete and cleared when the
@@ -18,7 +19,11 @@ export async function recountStudyPlan(
 ): Promise<{ itemsTotal: number; enrollmentsUpdated: number }> {
   const [plan] = await tx.$queryRaw<{ itemsTotal: number }[]>`
     UPDATE "StudyPlan"
-    SET "itemsTotal" = (SELECT count(*)::int FROM "StudyPlanItem" WHERE "planId" = ${planId}),
+    SET "itemsTotal" = (
+          SELECT count(*)::int
+            FROM "StudyPlanItem" i
+            JOIN "StudyPlanSection" s ON s.id = i."sectionId" AND NOT s.hidden
+           WHERE i."planId" = ${planId}),
         "updatedAt" = now()
     WHERE id = ${planId}
     RETURNING "itemsTotal"`;
@@ -37,6 +42,7 @@ export async function recountStudyPlan(
       SELECT e."userId",
              (SELECT count(*)::int
                 FROM "StudyPlanItem" i
+                JOIN "StudyPlanSection" s ON s.id = i."sectionId" AND NOT s.hidden
                 JOIN "UserProblemStatus" ups
                   ON ups."problemId" = i."problemId" AND ups."userId" = e."userId" AND ups.status = 'SOLVED'
                WHERE i."planId" = ${planId}) AS done

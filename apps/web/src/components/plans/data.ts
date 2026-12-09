@@ -12,6 +12,9 @@ import type { SolveState } from "@/server/queries/problems";
  * A sheet staff enrol students in (enrollmentMode STAFF, December 2026) is
  * returned only to a viewer staff have enrolled on it: to anyone else it
  * does not exist -- not in the list, not as a page, not as a title.
+ *
+ * A section staff have hidden (December 2026) is never returned, nor are its
+ * problems counted: students see a hidden section only once it is shown.
  */
 
 /** The plans a viewer may see: every self-enrolled plan, and a staff-enrolled sheet they are on. */
@@ -42,7 +45,12 @@ export async function listPublishedPlans(kind: StudyPlanKind, userId: string): P
       kind: true,
       title: true,
       description: true,
-      _count: { select: { items: true, sections: true } },
+      _count: {
+        select: {
+          items: { where: { section: { hidden: false } } },
+          sections: { where: { hidden: false } },
+        },
+      },
       enrollments: {
         where: { userId },
         select: { itemsDone: true, itemsTotal: true, completedAt: true },
@@ -122,6 +130,7 @@ export async function getPlanDetail(slug: string, userId: string): Promise<PlanD
       description: true,
       enrollmentMode: true,
       sections: {
+        where: { hidden: false },
         orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
         select: {
           id: true,

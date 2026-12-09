@@ -40,6 +40,8 @@ describe.skipIf(!ENABLED)("progress engine against recx_test", () => {
   const problems = {} as Record<ProblemName, { id: string; versionId: string }>;
   const createdBadgeIds: string[] = [];
   let planId = "";
+  /** A sheet with the hard problem shown and the medium one in a hidden section. */
+  let hiddenPlanId = "";
 
   // Six consecutive campus days somewhere in 2097.
   const startOffset = Math.floor(Math.random() * 300);
@@ -249,6 +251,28 @@ describe.skipIf(!ENABLED)("progress engine against recx_test", () => {
       data: { planId, sectionId: plan.sections[0]!.id, problemId: problems.easy.id },
     });
     await db.studyPlanEnrollment.create({ data: { userId: users.main, planId, itemsTotal: 1 } });
+
+    // December 2026: a section staff have hidden does not count. Only the
+    // visible section's one problem is in itemsTotal.
+    const hiddenPlan = await db.studyPlan.create({
+      data: {
+        slug: `${tag}-hidden`,
+        kind: "SHEET",
+        title: "Progress test plan with a hidden section",
+        description: "Test.",
+        itemsTotal: 1,
+        sections: { create: [{ title: "Shown", sortOrder: 0 }, { title: "Hidden", sortOrder: 1, hidden: true }] },
+      },
+      select: { id: true, sections: { orderBy: { sortOrder: "asc" }, select: { id: true } } },
+    });
+    hiddenPlanId = hiddenPlan.id;
+    await db.studyPlanItem.createMany({
+      data: [
+        { planId: hiddenPlanId, sectionId: hiddenPlan.sections[0]!.id, problemId: problems.hard.id },
+        { planId: hiddenPlanId, sectionId: hiddenPlan.sections[1]!.id, problemId: problems.medium.id },
+      ],
+    });
+    await db.studyPlanEnrollment.create({ data: { userId: users.main, planId: hiddenPlanId, itemsTotal: 1 } });
   }, 60_000);
 
   afterAll(async () => {
@@ -277,7 +301,7 @@ describe.skipIf(!ENABLED)("progress engine against recx_test", () => {
           "StudyPlanEnrollment",
           "Submission",
         ].map(byUser),
-        db.$executeRawUnsafe(`DELETE FROM "StudyPlan" WHERE "slug" = $1`, tag),
+        db.$executeRawUnsafe(`DELETE FROM "StudyPlan" WHERE "slug" = ANY($1::text[])`, [tag, `${tag}-hidden`]),
         db.$executeRawUnsafe(`DELETE FROM "DailyChallenge" WHERE "problemId" = ANY($1::text[])`, problemIds),
         db.$executeRawUnsafe(
           `DELETE FROM "Hint" WHERE "problemVersionId" IN (SELECT "id" FROM "ProblemVersion" WHERE "problemId" = ANY($1::text[]))`,
@@ -785,5 +809,15 @@ describe.skipIf(!ENABLED)("progress engine against recx_test", () => {
       uncapped: Math.round(XP_RULES.firstSolve.MEDIUM * XP_RULES.revisionMultiplier),
     });
     expect((await cardOf(problems.revise2.id))!.stage).toBe(1);
+  });
+
+  it("a solve in a section staff have hidden does not move that sheet on", async () => {
+    // The medium problem was solved above; it sits in the hidden section.
+    expect(await status(problems.medium.id)).toMatchObject({ status: "SOLVED" });
+    const hardSolved = (await status(problems.hard.id))?.status === "SOLVED";
+    const enrollment = await db.studyPlanEnrollment.findUniqueOrThrow({
+      where: { userId_planId: { userId: users.main, planId: hiddenPlanId } },
+    });
+    expect(enrollment).toMatchObject({ itemsTotal: 1, itemsDone: hardSolved ? 1 : 0 });
   });
 });

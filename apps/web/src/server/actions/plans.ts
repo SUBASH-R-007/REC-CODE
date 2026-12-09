@@ -78,7 +78,8 @@ async function enroll(user: User, planId: string): Promise<EnrollmentState> {
   if (!plan) throw new NotFoundError("That study plan is not available.");
   await assertStudentSection(user, sectionOf(plan.kind));
 
-  // One statement: count the plan's items and the viewer's solved ones, and
+  // One statement: count the plan's items (in sections students can see)
+  // and the viewer's solved ones, and
   // create (or refresh) the enrolment with those counters. An aggregate with
   // no GROUP BY always yields one row, so an empty plan enrols at 0 of 0.
   // completedAt is set once, when every item is solved, and never cleared.
@@ -87,6 +88,7 @@ async function enroll(user: User, planId: string): Promise<EnrollmentState> {
     SELECT ${userId}, ${plan.id}, count(*)::int, count(ups."userId")::int, now(),
       CASE WHEN count(*) > 0 AND count(ups."userId") = count(*) THEN now() END
     FROM "StudyPlanItem" i
+    JOIN "StudyPlanSection" s ON s.id = i."sectionId" AND NOT s.hidden
     LEFT JOIN "UserProblemStatus" ups
       ON ups."problemId" = i."problemId" AND ups."userId" = ${userId} AND ups.status = 'SOLVED'
     WHERE i."planId" = ${plan.id}

@@ -91,6 +91,8 @@ export function PlanEditView({
   const cfg = PLAN_KINDS[plan.kind];
   const locked = plan.seedManaged;
   const staffEnrolled = plan.enrollmentMode === "STAFF";
+  /** Problems in sections hidden from students: not in itemsTotal, which counts what students see. */
+  const hiddenItems = plan.sections.filter((s) => s.hidden).reduce((n, s) => n + s.items.length, 0);
   return (
     <>
       <AdminPageHeader
@@ -100,7 +102,8 @@ export function PlanEditView({
           <span className="inline-flex flex-wrap items-center gap-2">
             <PlanStateBadges published={plan.published} seedManaged={plan.seedManaged} staffEnrolled={staffEnrolled} />
             <span className="tabular-nums">
-              {plan.itemsTotal} {plan.itemsTotal === 1 ? "problem" : "problems"} · {plan.enrolledInScope} of your students enrolled ·{" "}
+              {plan.itemsTotal} {plan.itemsTotal === 1 ? "problem" : "problems"}
+              {hiddenItems > 0 ? ` (+${hiddenItems} in hidden sections)` : null} · {plan.enrolledInScope} of your students enrolled ·{" "}
               {plan.completedInScope} completed
             </span>
             {plan.published ? (
@@ -134,12 +137,20 @@ export function PlanEditView({
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="space-y-6 lg:col-span-3">
           <Card>
-            <CardHeader title="Sections and problems" subtitle="Students see the sections in this order." />
+            <CardHeader
+              title="Sections and problems"
+              subtitle={
+                plan.kind === "SHEET"
+                  ? "Students see the sections in this order. Hide a section to keep it from them until you show it."
+                  : "Students see the sections in this order."
+              }
+            />
             <div className="px-5 pb-5 pt-4">
               <SectionEditor
                 planId={plan.id}
                 disabled={locked}
                 sections={plan.sections}
+                canHide={plan.kind === "SHEET"}
               />
             </div>
           </Card>

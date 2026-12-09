@@ -615,7 +615,11 @@ async function upsertBuckets(
   }
 }
 
-/** Every plan this user is enrolled in that contains the problem moves one item on. */
+/**
+ * Every plan this user is enrolled in that contains the problem moves one
+ * item on -- unless the problem sits in a section staff have hidden, which
+ * does not count until it is shown (the recount then counts the solve).
+ */
 async function advanceStudyPlans(tx: DbTx, userId: string, problemId: string, now: Date): Promise<void> {
   await tx.$executeRaw`
     UPDATE "StudyPlanEnrollment" AS e SET
@@ -625,6 +629,7 @@ async function advanceStudyPlans(tx: DbTx, userId: string, problemId: string, no
         ELSE e."completedAt"
       END
     FROM "StudyPlanItem" AS i
+    JOIN "StudyPlanSection" AS s ON s.id = i."sectionId" AND NOT s.hidden
     WHERE e."userId" = ${userId}
       AND i."planId" = e."planId"
       AND i."problemId" = ${problemId}
