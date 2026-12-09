@@ -543,6 +543,8 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-plans#setStudyPlanEnrollmentMode",
       "admin-plans#enrollStudentsInPlan",
       "admin-plans#unenrollStudentFromPlan",
+      // December 2026: hide a sheet's section from students, or show it.
+      "admin-plans#setPlanSectionHidden",
     ],
     pages: [
       "app/admin/sheets/page.tsx",

@@ -2056,6 +2056,11 @@ model StudyPlanSection {
   plan      StudyPlan       @relation(fields: [planId], references: [id], onDelete: Cascade)
   title     String
   sortOrder Int             @default(0)
+  /// Hidden from students until staff show it (December 2026; sheets only,
+  /// refused for a track by admin-plans#setPlanSectionHidden). A hidden
+  /// section's problems are not on the student's page and do not count in
+  /// StudyPlan.itemsTotal or any enrolment's itemsTotal / itemsDone.
+  hidden    Boolean         @default(false)
   items     StudyPlanItem[]
 }
 

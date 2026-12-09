@@ -2617,6 +2617,33 @@ seed-managed sheet stays read-only until detached. Audited (NORMAL, on the
 StudyPlan) as `plan.enrollment_mode.changed`, `plan.students.enrolled` and
 `plan.student.unenrolled`.
 
+### 2.36 Hiding a sheet's section from students (December 2026)
+
+**Deploying it.** One migration, `20261209120000_study_plan_section_hidden`
+(`pnpm db:migrate`), then restart web and scheduler together. It adds
+`StudyPlanSection.hidden` (default false, so every existing section stays
+visible).
+
+**Using it.** On a sheet's admin page each section has **Hide** / **Show**;
+a hidden one is marked "Hidden from students" and drawn with a dashed
+border. Tracks have no such button and the server refuses it for them.
+
+A hidden section is not on the student's sheet page, and its problems do
+not count: not in the sheet's problem count, not in any enrolment's
+progress, and a solve of one does not move the sheet on. Hiding or showing
+recounts the sheet and every enrolment from the solve records, so a
+student can become complete when a section is hidden, stop being complete
+when one is shown, and a problem they solved while its section was hidden
+counts as soon as it is shown. The header on the admin page shows the
+problems students see, plus how many are in hidden sections.
+
+A published sheet must keep at least one problem students can see: hiding
+the last one is refused (show another first, or unpublish), and a sheet
+whose problems are all in hidden sections cannot be published. The
+problems themselves stay in the ordinary problem list if they are
+published there; only the section is hidden. Audited (NORMAL, on the
+StudyPlan) as `plan.section.hidden` and `plan.section.shown`.
+
 ## 3. Gate log
 
 Each phase closes only when the gate (§1.6) is green on Windows and Linux.

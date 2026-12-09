@@ -2,8 +2,8 @@
 
 import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from "lucide-react";
-import { Button, Dialog, Field, Input, Select, useToast } from "@recx/design";
+import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Badge, Button, Dialog, Field, Input, Select, useToast } from "@recx/design";
 import type { ActionResult } from "@/lib/errors";
 import {
   addPlanSection,
@@ -12,6 +12,7 @@ import {
   movePlanSection,
   removePlanItem,
   renamePlanSection,
+  setPlanSectionHidden,
 } from "@/server/actions/admin-plans";
 import type { AdminPlanSection } from "@/server/queries/admin-plans";
 
@@ -115,10 +116,13 @@ export function SectionEditor({
   planId,
   sections,
   disabled,
+  canHide = false,
 }: {
   planId: string;
   sections: AdminPlanSection[];
   disabled: boolean;
+  /** A sheet's sections can be hidden from students (December 2026); a track's cannot. */
+  canHide?: boolean;
 }) {
   const id = useId();
   const [newTitle, setNewTitle] = useState("");
@@ -130,15 +134,45 @@ export function SectionEditor({
         <p className="text-sm text-text-secondary">No sections yet. Add one, then add problems to it.</p>
       ) : null}
       {sections.map((section, si) => (
-        <section key={section.id} aria-labelledby={`${id}-s-${section.id}`} className="rounded-xl border border-border">
+        <section
+          key={section.id}
+          aria-labelledby={`${id}-s-${section.id}`}
+          className={`rounded-xl border ${section.hidden ? "border-dashed border-border bg-surface/50" : "border-border"}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-            <h3 id={`${id}-s-${section.id}`} className="font-display text-sm font-semibold">
-              {si + 1}. {section.title}{" "}
-              <span className="font-normal text-text-secondary">
-                ({section.items.length} {section.items.length === 1 ? "problem" : "problems"})
+            <h3 id={`${id}-s-${section.id}`} className="flex flex-wrap items-center gap-2 font-display text-sm font-semibold">
+              <span>
+                {si + 1}. {section.title}{" "}
+                <span className="font-normal text-text-secondary">
+                  ({section.items.length} {section.items.length === 1 ? "problem" : "problems"})
+                </span>
               </span>
+              {section.hidden ? (
+                <Badge tone="warning">
+                  <EyeOff className="h-3 w-3" aria-hidden />
+                  Hidden from students
+                </Badge>
+              ) : null}
             </h3>
             <div className="flex flex-wrap items-center gap-1">
+              {canHide ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled || pending}
+                  aria-pressed={section.hidden}
+                  onClick={() =>
+                    run(
+                      () => setPlanSectionHidden({ sectionId: section.id, hidden: !section.hidden }),
+                      section.hidden ? `Students can now see “${section.title}”.` : `“${section.title}” is hidden from students.`,
+                    )
+                  }
+                >
+                  {section.hidden ? <Eye className="h-3.5 w-3.5" aria-hidden /> : <EyeOff className="h-3.5 w-3.5" aria-hidden />}
+                  {section.hidden ? "Show" : "Hide"}
+                  <span className="sr-only"> section {section.title} {section.hidden ? "to" : "from"} students</span>
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 size="sm"

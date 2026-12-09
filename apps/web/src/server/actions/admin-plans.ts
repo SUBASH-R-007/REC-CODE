@@ -240,7 +240,15 @@ export async function setStudyPlanPublished(input: SetStudyPlanPublishedInput): 
       }
       if (parsed.published) {
         const { itemsTotal } = await recountStudyPlan(tx, locked.id);
-        if (itemsTotal === 0) throw new ValidationError("Add at least one problem before publishing.");
+        if (itemsTotal === 0) {
+          // Problems only in hidden sections do not count (December 2026).
+          const anyItem = await tx.studyPlanItem.count({ where: { planId: locked.id } });
+          throw new ValidationError(
+            anyItem > 0
+              ? "Every section with problems is hidden. Show one before publishing."
+              : "Add at least one problem before publishing.",
+          );
+        }
       }
       await tx.studyPlan.update({ where: { id: locked.id }, data: { published: parsed.published, updatedById: user.id } });
       return locked;
@@ -351,6 +359,56 @@ export async function movePlanSection(input: MovePlanSectionInput): Promise<Acti
     revalidatePlan(plan);
     return { id: parsed.sectionId };
   }, "movePlanSection");
+}
+
+const sectionHiddenSchema = z.object({ sectionId: idSchema, hidden: z.boolean() });
+export type SetPlanSectionHiddenInput = z.input<typeof sectionHiddenSchema>;
+
+/**
+ * Hide a sheet's section from students, or show it again (December 2026).
+ * A hidden section is not on the student's page and its problems do not
+ * count toward anybody's progress, so the plan and every enrolment are
+ * recounted: hiding can complete a student, showing can un-complete one,
+ * and solves made meanwhile count once it is shown. Sheets only. A
+ * published sheet keeps at least one problem students can see: hiding the
+ * last one is refused (unpublish it first), as publishing an empty sheet is.
+ */
+export async function setPlanSectionHidden(
+  input: SetPlanSectionHiddenInput,
+): Promise<ActionResult<{ hidden: boolean; itemsTotal: number }>> {
+  return runAction(async () => {
+    const { user } = await requireAdminScopeAction();
+    const parsed = sectionHiddenSchema.parse(input);
+    const out = await db.$transaction(async (tx) => {
+      const locked = await lockSection(tx, parsed.sectionId);
+      if (locked.plan.kind !== "SHEET") throw new ValidationError("Only a sheet's sections can be hidden.");
+      const section = await tx.studyPlanSection.findUniqueOrThrow({
+        where: { id: parsed.sectionId },
+        select: { title: true, hidden: true },
+      });
+      if (section.hidden === parsed.hidden) {
+        throw new ValidationError(parsed.hidden ? "This section is already hidden." : "Students can already see this section.");
+      }
+      await tx.studyPlanSection.update({ where: { id: parsed.sectionId }, data: { hidden: parsed.hidden } });
+      const { itemsTotal } = await recountStudyPlan(tx, locked.plan.id);
+      if (parsed.hidden && locked.plan.published && itemsTotal === 0) {
+        throw new ValidationError(
+          "Students would have no problems left on this published sheet. Show another section first, or unpublish the sheet.",
+        );
+      }
+      await touch(tx, locked.plan.id, user.id);
+      return { plan: locked.plan, title: section.title, itemsTotal };
+    });
+    await record(user.id, parsed.hidden ? "plan.section.hidden" : "plan.section.shown", out.plan.id, {
+      kind: out.plan.kind,
+      slug: out.plan.slug,
+      sectionId: parsed.sectionId,
+      title: out.title,
+      itemsTotal: out.itemsTotal,
+    });
+    revalidatePlan(out.plan);
+    return { hidden: parsed.hidden, itemsTotal: out.itemsTotal };
+  }, "setPlanSectionHidden");
 }
 
 const sectionIdSchema = z.object({ sectionId: idSchema });
@@ -715,8 +773,16 @@ export async function enrollStudentsInPlan(input: EnrollStudentsInPlanInput): Pr
           CASE WHEN t.total > 0 AND count(ups."userId") = t.total THEN now() END
         FROM unnest(${ids}::text[]) AS picked(id)
         JOIN "User" u ON u.id = picked.id AND ${scopedStudentSql(scope, "u")}
-        CROSS JOIN (SELECT count(*)::int AS total FROM "StudyPlanItem" WHERE "planId" = ${plan.id}) t
-        LEFT JOIN "StudyPlanItem" i ON i."planId" = ${plan.id}
+        CROSS JOIN (
+          SELECT count(*)::int AS total
+            FROM "StudyPlanItem" vi
+            JOIN "StudyPlanSection" vs ON vs.id = vi."sectionId" AND NOT vs.hidden
+           WHERE vi."planId" = ${plan.id}) t
+        LEFT JOIN (
+          SELECT si."problemId"
+            FROM "StudyPlanItem" si
+            JOIN "StudyPlanSection" ss ON ss.id = si."sectionId" AND NOT ss.hidden
+           WHERE si."planId" = ${plan.id}) i ON true
         LEFT JOIN "UserProblemStatus" ups
           ON ups."problemId" = i."problemId" AND ups."userId" = u.id AND ups.status = 'SOLVED'
         GROUP BY u.id, t.total

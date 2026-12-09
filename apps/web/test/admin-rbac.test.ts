@@ -422,6 +422,18 @@ const ADMIN_ACTION_MATRIX: Row[] = [
     },
     audit: { action: "plan.student.unenrolled", sensitivity: "NORMAL" },
   },
+  {
+    name: "setPlanSectionHidden",
+    run: () => plans.setPlanSectionHidden({ sectionId: "sec_1", hidden: true }),
+    setup: () => {
+      stub("studyPlanSection.findUnique", { id: "sec_1", planId: "plan_1", sortOrder: 0 });
+      stub("studyPlanSection.findUniqueOrThrow", { title: "Week 2", hidden: false });
+      // The lock, then the recount's UPDATE ... RETURNING "itemsTotal" (3).
+      stub("$queryRaw", lockedPlan());
+      stub("$executeRaw", 0);
+    },
+    audit: { action: "plan.section.hidden", sensitivity: "NORMAL" },
+  },
   // ── Announcements ──
   {
     name: "saveAnnouncementDraft",
