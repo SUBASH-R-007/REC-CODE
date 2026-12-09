@@ -2593,13 +2593,18 @@ track is unchanged) and a CHECK that only a sheet may be `STAFF`.
 
 * **Students enroll themselves** -- the default and how every sheet worked
   before: Enroll and Leave on the student's sheet page.
-* **Staff enroll students** -- the sheet stays visible to every student, but
-  only staff put students on it or take them off. The sheet's admin page
-  then offers three ways to enroll -- roll numbers or emails, a whole class
+* **Staff enroll students** -- only staff put students on the sheet or take
+  them off, and only an enrolled student sees it at all. The sheet's admin
+  page offers three ways to enroll -- roll numbers or emails, a whole class
   (batch, department, optional section) or a named cohort -- and lists the
-  enrolled students with a Remove button. A student who is not enrolled
-  sees a note instead of the Enroll button; an enrolled one sees "Enrolled
-  by your staff" instead of Leave. The server refuses both, not just the page.
+  enrolled students with a Remove button. To a student who is not enrolled
+  the sheet does not exist: it is not in /sheets, its page is a 404, its
+  title does not appear, and enrolling by id says "not available", as for
+  an unpublished sheet. An enrolled student sees it with its problems and
+  "Enrolled by your staff" instead of Leave. The server refuses enrolling
+  and leaving, not just the page. Removing a student hides the sheet from
+  them again. Its problems stay in the ordinary problem list if they are
+  published there; only the sheet is hidden.
 
 An admin enrolls and removes only students inside their AdminScope; anyone
 else they name is reported as not found. Enrolling a class or cohort is a

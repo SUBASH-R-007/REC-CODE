@@ -28,7 +28,9 @@ import { STAFF_ENROLLED_MESSAGES } from "@/lib/plans/enrollment-mode";
  *
  * A sheet whose enrolment mode is STAFF (December 2026) is assigned by
  * staff (admin-plans#enrollStudentsInPlan): a student can neither enrol in
- * it nor leave it here. Every SELF plan works exactly as before.
+ * it nor leave it here. To a student it is "not available", exactly like an
+ * unpublished plan, so asking does not reveal it exists. Every SELF plan
+ * works exactly as before.
  */
 
 const planIdSchema = z
@@ -70,12 +72,11 @@ const sectionOf = (kind: StudyPlanKind) => (kind === "SHEET" ? "sheets" : "learn
 async function enroll(user: User, planId: string): Promise<EnrollmentState> {
   const userId = user.id;
   const plan = await db.studyPlan.findFirst({
-    where: { id: planId, published: true },
-    select: { id: true, slug: true, kind: true, enrollmentMode: true },
+    where: { id: planId, published: true, enrollmentMode: "SELF" },
+    select: { id: true, slug: true, kind: true },
   });
   if (!plan) throw new NotFoundError("That study plan is not available.");
   await assertStudentSection(user, sectionOf(plan.kind));
-  if (plan.enrollmentMode === "STAFF") throw new ForbiddenError(STAFF_ENROLLED_MESSAGES.enroll);
 
   // One statement: count the plan's items and the viewer's solved ones, and
   // create (or refresh) the enrolment with those counters. An aggregate with

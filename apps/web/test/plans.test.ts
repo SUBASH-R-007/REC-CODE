@@ -33,8 +33,11 @@ vi.mock("@/lib/auth/guards", async () => {
 vi.mock("@/lib/db", () => ({
   db: {
     studyPlan: {
-      findFirst: async () => {
+      findFirst: async (args?: { where?: { enrollmentMode?: string } }) => {
         state.calls.push("studyPlan.findFirst");
+        // Honour the one filter the tests depend on: enrolment mode.
+        const wanted = args?.where?.enrollmentMode;
+        if (wanted && state.plan && (state.plan.enrollmentMode ?? "SELF") !== wanted) return null;
         return state.plan;
       },
       findUnique: async () => {
@@ -134,10 +137,10 @@ describe("a sheet staff enrol students in (December 2026)", () => {
     state.plan = { id: "plan-1", slug: "core-dsa", kind: "SHEET", enrollmentMode: "STAFF" };
   });
 
-  it("refuses a student enrolling themselves, before writing anything", async () => {
+  it("refuses a student enrolling themselves, as if the sheet did not exist", async () => {
     expect(await enrollInPlan({ planId: "plan-1" })).toEqual({
       ok: false,
-      error: "Your staff enroll students in this sheet. Ask them to add you.",
+      error: "That study plan is not available.",
     });
     expect(state.calls).not.toContain("$queryRaw");
     expect(state.revalidated).toEqual([]);

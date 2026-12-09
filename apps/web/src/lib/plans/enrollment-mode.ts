@@ -3,7 +3,8 @@
  * is told. Shared by the server actions and the student and admin screens.
  *
  *   SELF   a student enrols and leaves on their own (every plan before this)
- *   STAFF  staff enrol and remove students; a student can do neither
+ *   STAFF  staff enrol and remove students; a student can do neither, and
+ *          sees the sheet and its problems only once enrolled
  *          (sheets only -- CHECK "StudyPlan_staff_enrollment_sheet_only")
  */
 
@@ -16,12 +17,11 @@ export const ENROLLMENT_MODE_LABELS: Readonly<Record<EnrollmentMode, { label: st
   },
   STAFF: {
     label: "Staff enroll students",
-    hint: "You enroll students from this page, by roll number, class or cohort. Students cannot enroll or leave on their own.",
+    hint: "You enroll students by roll number, class or cohort. Only enrolled students see the sheet and its problems; they cannot enroll or leave on their own.",
   },
 });
 
-/** Shown when a student tries to enrol in, or leave, a staff-enrolled sheet. */
+/** Shown when a student tries to leave a staff-enrolled sheet. */
 export const STAFF_ENROLLED_MESSAGES = Object.freeze({
-  enroll: "Your staff enroll students in this sheet. Ask them to add you.",
   leave: "Your staff enrolled you in this sheet, so only they can take you off it.",
 });

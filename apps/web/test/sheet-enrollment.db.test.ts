@@ -42,6 +42,7 @@ type M = {
   db: (typeof import("@/lib/db"))["db"];
   admin: typeof import("@/server/actions/admin-plans");
   student: typeof import("@/server/actions/plans");
+  data: typeof import("@/components/plans/data");
   queries: typeof import("@/server/queries/admin-plans");
   scope: typeof import("@/lib/auth/scope");
   support: typeof import("./support/admin-db");
@@ -68,6 +69,7 @@ describe.skipIf(!ENABLED)("sheet enrolment by staff, against recx_test", () => {
       db: (await import("@/lib/db")).db,
       admin: await import("@/server/actions/admin-plans"),
       student: await import("@/server/actions/plans"),
+      data: await import("@/components/plans/data"),
       queries: await import("@/server/queries/admin-plans"),
       scope: await import("@/lib/auth/scope"),
       support: await import("./support/admin-db"),
@@ -236,13 +238,33 @@ describe.skipIf(!ENABLED)("sheet enrolment by staff, against recx_test", () => {
     });
     expect(await enrolment(u.stuB.id)).not.toBeNull();
 
-    // A student staff have not enrolled cannot add themselves either.
+    // A student staff have not enrolled cannot add themselves either, and
+    // is told only what an unpublished sheet would tell them.
     await m.db.studyPlanEnrollment.delete({ where: { userId_planId: { userId: u.stuB.id, planId } } });
     expect(await m.student.enrollInPlan({ planId })).toEqual({
       ok: false,
-      error: "Your staff enroll students in this sheet. Ask them to add you.",
+      error: "That study plan is not available.",
     });
     expect(await enrolment(u.stuB.id)).toBeNull();
+  });
+
+  it("only an enrolled student sees a staff-enrolled sheet: no list card, no page, no title", async () => {
+    const slug = `${tag}-staff`;
+    const listed = async (userId: string) =>
+      (await m.data.listPublishedPlans("SHEET", userId)).some((p) => p.id === planId);
+
+    // stuA is enrolled: the sheet, its problems and its title.
+    expect(await listed(u.stuA.id)).toBe(true);
+    const detail = await m.data.getPlanDetail(slug, u.stuA.id);
+    expect(detail?.sections.flatMap((s) => s.items)).toHaveLength(1);
+    expect(detail?.enrollmentMode).toBe("STAFF");
+    expect((await m.data.getPublishedPlanMeta(slug, u.stuA.id))?.id).toBe(planId);
+
+    // stuB is not (removed above): nothing at all.
+    expect(await listed(u.stuB.id)).toBe(false);
+    expect(await m.data.getPlanDetail(slug, u.stuB.id)).toBeNull();
+    expect(await m.data.getPublishedPlanMeta(slug, u.stuB.id)).toBeNull();
+    expect(await m.data.getPublishedPlanMeta(slug, null)).toBeNull();
   });
 
   it("staff remove a student in their scope, and only in their scope", async () => {
@@ -274,6 +296,8 @@ describe.skipIf(!ENABLED)("sheet enrolment by staff, against recx_test", () => {
     expect(refused.ok).toBe(false);
 
     await as("stuB");
+    // Back to SELF, the sheet is visible to every student again.
+    expect(await m.data.getPlanDetail(`${tag}-staff`, u.stuB.id)).not.toBeNull();
     expect((await m.student.enrollInPlan({ planId })).ok).toBe(true);
     expect((await m.student.leavePlan({ planId })).ok).toBe(true);
     expect(await enrolment(u.stuB.id)).toBeNull();

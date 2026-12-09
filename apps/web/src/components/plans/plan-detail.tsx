@@ -7,14 +7,13 @@ import { getPlanDetail } from "@/components/plans/data";
 import { EnrollForm } from "@/components/plans/enroll-form";
 import { PLAN_KINDS, isPlanSlug, planHref, solvedText } from "@/components/plans/kinds";
 import { PlanProgress } from "@/components/plans/plan-progress";
-import { STAFF_ENROLLED_MESSAGES } from "@/lib/plans/enrollment-mode";
 
 /**
  * /sheets/[slug] and /learn/[slug]: a published plan's sections and items
  * with the viewer's solve state on each, and Enroll / Leave -- or, on a sheet
- * staff enrol students in, who put the viewer on it instead. A plan opened
- * under the other kind's path redirects to its own; anything unpublished or
- * unknown is a 404.
+ * staff enrolled the viewer in, who put them on it instead. A plan opened
+ * under the other kind's path redirects to its own; anything unpublished,
+ * unknown, or staff-enrolled without the viewer on it is a 404.
  */
 export async function PlanDetailView({ kind, slug, userId }: { kind: StudyPlanKind; slug: string; userId: string }) {
   if (!isPlanSlug(slug)) notFound();
@@ -45,6 +44,7 @@ export async function PlanDetailView({ kind, slug, userId }: { kind: StudyPlanKi
           </p>
         </div>
         {staffEnrolled ? (
+          // getPlanDetail returns a staff-enrolled sheet only to a student on it.
           enrolled ? (
             <p className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-primary/20 bg-primary-subtle px-3 text-sm font-medium text-text">
               <UserCheck aria-hidden className="h-4 w-4 text-primary" />
@@ -62,11 +62,6 @@ export async function PlanDetailView({ kind, slug, userId }: { kind: StudyPlanKi
         <Card className="mt-5 max-w-xl p-4">
           <PlanProgress done={plan.solvedCount} total={plan.itemCount} title={plan.title} />
         </Card>
-      ) : staffEnrolled ? (
-        <p role="note" className="mt-4 max-w-3xl text-sm text-text-secondary">
-          {STAFF_ENROLLED_MESSAGES.enroll}
-          {plan.solvedCount > 0 ? ` You have already solved ${plan.solvedCount} of these ${plan.itemCount} problems.` : null}
-        </p>
       ) : plan.solvedCount > 0 ? (
         <p className="mt-4 text-sm text-text-secondary">
           You have already solved {plan.solvedCount} of these {plan.itemCount} problems. Enroll to track the rest.
