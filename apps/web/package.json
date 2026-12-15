@@ -54,7 +54,7 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-resizable-panels": "^2.1.7",
-    "sanitize-html": "^2.17.0",
+    "sanitize-html": "^2.18.2",
     "server-only": "^0.0.1",
     "web-vitals": "^4",
     "yauzl": "3.4.0",
