@@ -182,7 +182,7 @@ export interface PickableProblem {
 /** Published problems an admin may add to a plan (the picker's reference list). */
 export async function listPickableProblems(): Promise<PickableProblem[]> {
   return db.problem.findMany({
-    where: { status: "PUBLISHED", liveVersionId: { not: null } },
+    where: { status: "PUBLISHED", liveVersionId: { not: null }, visibility: { not: "COURSE" } },
     orderBy: { displayCode: "asc" },
     take: 1000,
     select: { displayCode: true, title: true, difficulty: true },

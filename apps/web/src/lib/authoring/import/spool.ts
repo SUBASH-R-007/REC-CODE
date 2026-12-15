@@ -52,11 +52,18 @@ export async function sweepSpoolFiles(dir: string, olderThanMs: number, now = Da
 }
 export async function spoolRequestBody(
   req: Request,
-  options: { maxBytes: number; dir: string },
+  options: {
+    maxBytes: number;
+    dir: string;
+    /** File suffix in the spool (default `.zip`, which `sweepSpoolFiles` looks for). */
+    suffix?: string;
+    /** What the upload is called in a refusal (default "archive"). */
+    noun?: string;
+  },
 ): Promise<{ path: string; sizeBytes: number; sha256: string }> {
   if (!req.body) throw new AppError("The upload is empty.", 400);
   await ensurePrivateDir(options.dir);
-  const file = path.join(options.dir, `${randomUUID()}.zip`);
+  const file = path.join(options.dir, `${randomUUID()}${options.suffix ?? ".zip"}`);
   const handle = await open(file, "wx", 0o600);
   const hash = createHash("sha256");
   let size = 0;
@@ -69,7 +76,7 @@ export async function spoolRequestBody(
       size += value.byteLength;
       if (size > options.maxBytes) {
         await reader.cancel().catch(() => undefined);
-        throw new AppError(`The archive is larger than ${Math.round(options.maxBytes / 1024 / 1024)} MB.`, 413);
+        throw new AppError(`The ${options.noun ?? "archive"} is larger than ${Math.round(options.maxBytes / 1024 / 1024)} MB.`, 413);
       }
       hash.update(value);
       await handle.write(value);

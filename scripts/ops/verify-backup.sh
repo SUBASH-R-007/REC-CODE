@@ -94,6 +94,30 @@ if [ -f "$SET_DIR/testdata.tar.zst" ] && command -v zstd > /dev/null; then
   fi
 fi
 
+# The course files (December 2026) are optional in a set, but a set whose
+# manifest names them must carry them, intact.
+if awk '$1=="sha256" && $3=="course-files.tar.zst" {found=1} END {exit !found}' "$MANIFEST"; then
+  if [ ! -f "$SET_DIR/course-files.tar.zst" ]; then
+    fail "course-files.tar.zst is named in the manifest and missing"
+  else
+    expected="$(awk '$1=="sha256" && $3=="course-files.tar.zst" {print $2}' "$MANIFEST")"
+    actual="$(sha256sum "$SET_DIR/course-files.tar.zst" | cut -d' ' -f1)"
+    if [ "$actual" != "$expected" ]; then
+      fail "course-files.tar.zst does not match its manifest digest"
+    else
+      ok "course-files.tar.zst matches its digest"
+    fi
+    declared="$(awk '$1=="course_files_bytes" {print $2}' "$MANIFEST")"
+    size="$(stat -c %s "$SET_DIR/course-files.tar.zst")"
+    if [ -n "$declared" ] && [ "$declared" != "$size" ]; then
+      fail "course-files.tar.zst is $size bytes, the manifest says $declared"
+    fi
+    if command -v zstd > /dev/null; then
+      if zstd -t -q "$SET_DIR/course-files.tar.zst" 2>/dev/null; then ok "zstd verifies course-files.tar.zst"; else fail "course-files.tar.zst does not decompress"; fi
+    fi
+  fi
+fi
+
 head="$(awk '$1=="migration_head" {print $2}' "$MANIFEST")"
 printf '  info  migration head %s\n' "${head:-unknown}"
 printf '  info  image %s\n' "$(awk '$1=="image" {print $2}' "$MANIFEST")"

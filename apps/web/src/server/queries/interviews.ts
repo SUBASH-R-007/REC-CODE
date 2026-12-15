@@ -44,7 +44,9 @@ export interface ExperienceView {
   createdAt: Date;
 }
 
-const PROBLEM_SELECT = { problem: { select: { slug: true, title: true, displayCode: true, status: true } } } as const;
+const PROBLEM_SELECT = {
+  problem: { select: { slug: true, title: true, displayCode: true, status: true, visibility: true } },
+} as const;
 const AUTHOR_SHAPE = { select: { batchYear: true, departmentCode: true } } as const;
 
 function viewOf(row: {
@@ -63,7 +65,7 @@ function viewOf(row: {
   preparation: InterviewPreparation[];
   createdAt: Date;
   author: { batchYear: number | null; departmentCode: string | null } | null;
-  problems: Array<{ problem: { slug: string; title: string; displayCode: string; status: string } }>;
+  problems: Array<{ problem: { slug: string; title: string; displayCode: string; status: string; visibility: string } }>;
 }): ExperienceView {
   return {
     id: row.id,
@@ -84,7 +86,9 @@ function viewOf(row: {
       : // A pre-launch BOOTSTRAP row: collected from a graduated batch and
         // entered by the placement cell, with nobody to anonymise.
         "Collected before launch",
-    problems: row.problems.filter((p) => p.problem.status === "PUBLISHED").map((p) => p.problem),
+    problems: row.problems
+      .filter((p) => p.problem.status === "PUBLISHED" && p.problem.visibility === "PUBLIC")
+      .map(({ problem }) => ({ slug: problem.slug, title: problem.title, displayCode: problem.displayCode, status: problem.status })),
     createdAt: row.createdAt,
   };
 }

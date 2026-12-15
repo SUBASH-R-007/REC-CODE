@@ -41,7 +41,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Se
     : null;
 
   const rows = await db.bookmark.findMany({
-    where: { userId: user.id, problem: { status: "PUBLISHED", liveVersionId: { not: null } } },
+    where: { userId: user.id, problem: { status: "PUBLISHED", liveVersionId: { not: null }, visibility: { not: "HIDDEN" } } },
     orderBy: [{ createdAt: "desc" }, { problemId: "desc" }],
     take: PAGE_SIZE + 1,
     ...(cursor ? { cursor: { userId_problemId: { userId: user.id, problemId: cursor.problemId } }, skip: 1 } : {}),

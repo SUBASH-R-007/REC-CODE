@@ -1,0 +1,121 @@
+import { courseGrade, courseScore, lockedTopics, topicReleased } from "@recx/shared/courses";
+
+/**
+ * One student's standing in one course, from rows already read (December
+ * 2026). Pure: the student pages read their own rows and the admin gradebook
+ * reads its scoped rows, and both hand them here, so a student and their
+ * admin always see the same numbers.
+ *
+ * What counts:
+ *   - only topics that are released now (shown, and past their date): a
+ *     topic a student cannot see is neither owed nor graded;
+ *   - completion: required items done, of required items;
+ *   - an item is done when its material was completed, its quiz has a
+ *     submitted attempt, or its problem is solved;
+ *   - the score: graded quizzes (best attempt) and coding problems, weighted
+ *     by the course (courseScore in @recx/shared/courses).
+ */
+
+export type CourseItemKind = "MATERIAL" | "QUIZ" | "PROBLEM";
+
+export interface StructureItem {
+  readonly id: string;
+  readonly kind: CourseItemKind;
+  readonly required: boolean;
+  readonly problemId: string | null;
+  /** QUIZ only. */
+  readonly quiz: { readonly mode: "GRADED" | "PRACTICE"; readonly maxScore: number } | null;
+}
+
+export interface StructureTopic {
+  readonly id: string;
+  readonly hidden: boolean;
+  readonly releaseAt: Date | null;
+  readonly items: readonly StructureItem[];
+}
+
+export interface CourseStructure {
+  readonly sequential: boolean;
+  readonly quizWeight: number;
+  /** In course order. */
+  readonly topics: readonly StructureTopic[];
+}
+
+export interface StudentRows {
+  /** itemId → completedAt of a material. */
+  readonly materialDone: ReadonlySet<string>;
+  /** quiz itemId → best submitted fraction (0-1), and submitted count. */
+  readonly quiz: ReadonlyMap<string, { readonly bestFraction: number | null; readonly submitted: number }>;
+  /** problemIds solved. */
+  readonly solved: ReadonlySet<string>;
+}
+
+export interface StudentStanding {
+  readonly requiredDone: number;
+  readonly requiredTotal: number;
+  /** 0-100, or null when nothing is required yet. */
+  readonly completion: number | null;
+  readonly score: number | null;
+  readonly grade: string | null;
+  /** Items done (in released topics). */
+  readonly done: ReadonlySet<string>;
+  /** Released topics a sequential course keeps locked. */
+  readonly locked: ReadonlySet<string>;
+  /** Topics released now. */
+  readonly released: ReadonlySet<string>;
+}
+
+export function itemDone(item: StructureItem, rows: StudentRows): boolean {
+  switch (item.kind) {
+    case "MATERIAL":
+      return rows.materialDone.has(item.id);
+    case "QUIZ":
+      return (rows.quiz.get(item.id)?.submitted ?? 0) > 0;
+    case "PROBLEM":
+      return item.problemId !== null && rows.solved.has(item.problemId);
+  }
+}
+
+export function standingOf(course: CourseStructure, rows: StudentRows, now: Date): StudentStanding {
+  const done = new Set<string>();
+  const released = new Set<string>();
+  let requiredDone = 0;
+  let requiredTotal = 0;
+  const quizzes: Array<{ best: number | null; max: number }> = [];
+  const problems: Array<{ solved: boolean }> = [];
+  const order: Array<{ id: string; released: boolean; requiredLeft: number }> = [];
+
+  for (const topic of course.topics) {
+    const open = topicReleased(topic, now);
+    let requiredLeft = 0;
+    if (open) released.add(topic.id);
+    for (const item of topic.items) {
+      if (!open) continue;
+      const ok = itemDone(item, rows);
+      if (ok) done.add(item.id);
+      if (item.required) {
+        requiredTotal += 1;
+        if (ok) requiredDone += 1;
+        else requiredLeft += 1;
+      }
+      if (item.kind === "QUIZ" && item.quiz?.mode === "GRADED" && item.quiz.maxScore > 0) {
+        const fraction = rows.quiz.get(item.id)?.bestFraction ?? null;
+        quizzes.push({ best: fraction === null ? null : fraction * item.quiz.maxScore, max: item.quiz.maxScore });
+      }
+      if (item.kind === "PROBLEM") problems.push({ solved: ok });
+    }
+    order.push({ id: topic.id, released: open, requiredLeft });
+  }
+
+  const score = courseScore({ quizWeight: course.quizWeight, quizzes, problems });
+  return {
+    requiredDone,
+    requiredTotal,
+    completion: requiredTotal > 0 ? Math.round((requiredDone / requiredTotal) * 1000) / 10 : null,
+    score,
+    grade: courseGrade(score),
+    done,
+    locked: lockedTopics(course.sequential, order),
+    released,
+  };
+}

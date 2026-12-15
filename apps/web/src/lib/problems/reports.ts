@@ -9,6 +9,7 @@ import {
   type ProblemReportReason,
 } from "@recx/shared";
 import { db } from "@/lib/db";
+import { mayOpenProblemById } from "@/lib/problems/visibility";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 
 /**
@@ -75,7 +76,12 @@ export async function reportProblemFor(userId: string, input: unknown): Promise<
     where: { id: problemId },
     select: { id: true, status: true, liveVersionId: true },
   });
-  if (!problem || problem.status !== "PUBLISHED" || !problem.liveVersionId) {
+  if (
+    !problem ||
+    problem.status !== "PUBLISHED" ||
+    !problem.liveVersionId ||
+    !(await mayOpenProblemById(userId, problem.id))
+  ) {
     // Same sentence for "no such problem" and "not published": a student
     // who can see neither should learn nothing from the difference.
     throw new NotFoundError("That problem was not found.");

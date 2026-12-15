@@ -57,7 +57,7 @@ export async function loadRevisionQueue(userId: string, now: Date = new Date()):
   const today = campusDay(now);
   const [cards, learned] = await Promise.all([
     db.revisionCard.findMany({
-      where: { userId, learnedAt: null, problem: { status: "PUBLISHED" } },
+      where: { userId, learnedAt: null, problem: { status: "PUBLISHED", visibility: { not: "HIDDEN" } } },
       select: {
         problemId: true,
         stage: true,
@@ -118,7 +118,7 @@ export async function countDueRevisions(userId: string, now: Date = new Date()):
     where: {
       userId,
       learnedAt: null,
-      problem: { status: "PUBLISHED" },
+      problem: { status: "PUBLISHED", visibility: { not: "HIDDEN" } },
       dueOn: { lte: new Date(`${campusDay(now)}T00:00:00.000Z`) },
     },
   });

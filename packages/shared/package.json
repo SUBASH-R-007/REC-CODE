@@ -19,7 +19,8 @@
     "./metrics-server": "./src/metrics-server.ts",
     "./env-file": "./src/env-file.ts",
     "./totp": "./src/totp.ts",
-    "./student-tabs": "./src/student-tabs.ts"
+    "./student-tabs": "./src/student-tabs.ts",
+    "./courses": "./src/courses.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

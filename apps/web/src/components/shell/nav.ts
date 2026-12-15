@@ -20,6 +20,7 @@ export type NavIconKey =
   | "problems"
   | "sheets"
   | "learn"
+  | "courses"
   | "revision"
   | "contests"
   | "assessments"
@@ -67,6 +68,9 @@ export const DASHBOARD_ITEM = item("/dashboard", "Dashboard", "dashboard", "Your
 const PROBLEMS = item("/problems", "Problems", "problems", "Browse and solve practice problems");
 const SHEETS = item("/sheets", "Sheets", "sheets", "Curated problem sheets for placements");
 const LEARN = item("/learn", "Learn", "learn", "Guided topic tracks");
+// December 2026. In PRACTICE beside Sheets and Learn: a course is the same
+// kind of guided work, chosen for the student by their department.
+const COURSES = item("/courses", "Courses", "courses", "Courses your department enrolled you in");
 // Phase 12c. In PRACTICE rather than ME, because revising is practice — and
 // a student who has to go looking for it under their own profile will not.
 const REVISION = item("/revision", "Revision", "revision", "Solved problems, due for another go");
@@ -84,7 +88,7 @@ const LEAVE = item(
 );
 
 export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
-  { id: "practice", label: "Practice", items: Object.freeze([PROBLEMS, REVISION, SHEETS, LEARN]) },
+  { id: "practice", label: "Practice", items: Object.freeze([PROBLEMS, REVISION, SHEETS, LEARN, COURSES]) },
   { id: "compete", label: "Compete", items: Object.freeze([CONTESTS, LEADERBOARD]) },
   /**
    * ASSESS.

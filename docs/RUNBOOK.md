@@ -2644,6 +2644,164 @@ problems themselves stay in the ordinary problem list if they are
 published there; only the section is hidden. Audited (NORMAL, on the
 StudyPlan) as `plan.section.hidden` and `plan.section.shown`.
 
+### 2.37 Hiding a problem from students (December 2026)
+
+**Deploying it.** One migration, `20261215100000_problem_visibility`
+(`pnpm db:migrate`), then restart web and scheduler together. It adds
+`Problem.visibility` (`PUBLIC`, `HIDDEN` or `COURSE`, default `PUBLIC`), so
+every existing problem stays exactly as it was.
+
+**Using it.** On **Admin → Problems** each row has **Hide** / **Show**; on
+a problem's own page the **Visibility** panel offers all three choices:
+
+- **Visible to students**: as before.
+- **Hidden from students**: off every list, search, recommendation and
+  daily pick (a sheet that holds it shows it as unavailable), and no
+  student can open, run, submit, bookmark, draft, take notes on or get
+  help for it, even published. It applies at
+  once (read fresh, never cached), and showing it again gives everything
+  back. A student's existing submissions, notes and bookmarks are kept,
+  just not reachable while it is hidden.
+- **Course only**: never listed under Problems. A student opens it only
+  while enrolled in a published course that holds it, in a topic that is
+  shown and released (§2.38), and, in a course that opens its topics in
+  order, unlocked.
+
+Staff (ADMIN, SUPER_ADMIN) can always open any of them. A student with a
+live entry in a contest that uses the problem keeps it until that contest
+(or their virtual run) ends, so hiding a problem mid-contest never takes it
+from the people competing on it. Assessments pin their own version and do
+not read this at all. Every change is audited at SENSITIVE as
+`problem.visibility.changed`, with from and to.
+
+### 2.38 Courses (December 2026)
+
+Staff build a course of topics, each holding learning materials
+(documents and videos), quizzes and coding problems; staff enrol students;
+students work through it under **Courses**; staff follow it under
+**Admin → Courses → Students and grades**.
+
+**Deploying it.** This one has more steps than usual because it adds a
+process, a volume and a backup input.
+
+1. Migrate: `20261215110000_courses` (`pnpm db:migrate`, after §2.37's).
+   New tables only; nothing existing changes.
+2. Make the files directory, owned by the app's uid, **before** anything
+   starts. If it does not exist, Docker creates it as root and every
+   upload fails:
+   `install -d -m 0750 -o 1000 -g 1000 /srv/recx/course-files`
+   (`deploy/single-host/prepare-host.sh` does this on a new host).
+3. Build the converter image beside the web image and pin it:
+   `docker build --target converter -t recx-converter:<commit> .`, then set
+   `RECX_CONVERTER_IMAGE` (by digest, as for `RECX_WEB_IMAGE`) and, if the
+   files live elsewhere, `RECX_COURSE_FILES_DIR` in the env file. Compose
+   refuses to start without `RECX_CONVERTER_IMAGE`.
+4. `docker compose ... up -d`: web gets `COURSE_FILES_DIR=/srv/course-files`
+   and the volume, and the new `converter` service starts (database network
+   only, read-only root, 2 GB tmpfs scratch, 1.5 GB memory cap).
+5. Reinstall the backup unit (`deploy/single-host/systemd/recx-backup.service`)
+   so the nightly set includes `course-files.tar.zst` (below).
+
+**Building a course.** **Admin → Courses**, give it a title. A new course is
+a **Draft**: nobody but staff sees it. Add topics, then in each topic add:
+
+- **A file.** PDF, Word, PowerPoint, Excel, OpenDocument, RTF or text, up
+  to 50 MB; or an MP4/WebM video up to 300 MB. A document is rendered to
+  page images by the converter (usually under a minute; the page refreshes
+  itself while it waits), and students are only ever sent those images,
+  never the file. If a conversion fails the item says why and has
+  **Try again**; the usual fix is to save the file as a PDF and upload that.
+  Set how many minutes a student must spend on a document (default 2).
+- **A quiz.** Graded or practice, multiple-choice questions with one or
+  more correct options (2–8 options), points, an optional explanation, an
+  optional time limit, a pass mark, shuffling, and whether to reveal the
+  key. A graded quiz may limit attempts. **Questions and results** shows
+  how often the students in your scope got each question right.
+- **A coding problem**, by its code (REC-0001): a published problem that is
+  visible, or one set to **Course only** (§2.37) so it exists only inside
+  courses. A hidden problem is refused.
+
+Every item is **required** unless unticked. A topic can be **hidden**
+until you show it, or given a release date and time (campus time). Tick
+**Open topics in order** in the course settings to keep each topic closed until every
+required item of the topics before it is done. **Preview as a student**
+shows the course as a student sees it; nothing a member of staff does in it
+is recorded.
+
+**Publishing** needs at least one item in a shown topic. **Unpublish**
+returns it to a draft (students lose sight of it, their progress is kept);
+**Archive** retires it the same way. Only a draft nobody is enrolled in can
+be deleted (type its title to confirm).
+
+**Enrolling.** Only staff enrol; a student cannot enrol or leave. Under
+**Students and grades**: paste roll numbers or emails, pick a class (batch,
+department, optionally section), or a named cohort. Only students in your
+scope are added, and a class or cohort is added as it is now: students who
+join it later are not added by themselves. **Remove** takes a student out
+and keeps their progress, so enrolling them again restores it.
+
+**What counts as done.**
+
+- A document: every page has been on screen, AND the minimum time has been
+  spent with the viewer in front and the window focused. The viewer
+  reports every 15 s and the server credits no more time than the clock
+  moved, so a document cannot be finished faster than its minimum.
+- A video: 90% of its length watched while playing (the server credits
+  real time only).
+- A quiz: one submitted attempt.
+- A coding problem: solved.
+
+**What students cannot do.** The viewer offers no download, print, copy,
+drag or right-click save; the page images and video are sent
+`no-store`, only to an enrolled student whose topic is open; the original
+file is never served. This is deterrence, not DRM: a determined student can
+still photograph or screen-record the screen.
+
+**Grades.** Only released topics count. The score is the best attempt of
+each graded quiz (as a share of their total marks), weighted by the course's
+**quiz weight** (default 70%), plus the share of coding problems solved for
+the rest; a course with only one of the two uses it alone. Letters: O ≥ 91,
+A+ ≥ 81, A ≥ 71, B+ ≥ 61, B ≥ 56, C ≥ 50, else U. Practice quizzes never
+count. **Students and grades** shows every in-scope student's completion,
+score, grade and last activity, item by item; **Download CSV** exports it
+(audited at SENSITIVE as `course.gradebook.exported`, before the file is
+built).
+
+**Quiz rules worth knowing.** A practice quiz shows the key after every
+attempt (if reveal is on). A graded quiz shows it only once no attempts are
+left. A timed attempt that runs out is submitted with what was saved. An
+edit to a question applies to attempts submitted later; one that changes
+how many options it has re-lays that question in every attempt still open
+and clears only that question's saved answer. Deleting a question removes it
+from the marks of attempts submitted after.
+
+**Where the files are.** `COURSE_FILES_DIR` (`/srv/recx/course-files` on
+the host): `m/<id>/source` is the upload, `m/<id>/pages/<n>.jpg` the
+rendered pages, `.incoming/` uploads in flight. Deleting an item, topic or
+course deletes its files.
+
+**Backups.** With `COURSE_FILES_DIR` set (the systemd unit sets it),
+`scripts/ops/backup.sh` adds `course-files.tar.zst` (without `.incoming`) to
+the set, with its size and sha256 in the manifest; `verify-backup.sh`
+checks it. To restore: `scripts/ops/restore.sh ... --course-files DIR`,
+then put `DIR` back at the files directory, owned by 1000:1000.
+
+**When conversions stall.** `docker compose logs converter`. It takes one
+document at a time, gives each step 4 minutes, and tries a document three
+times before marking it failed (a document over 500 pages fails at once).
+A document whose conversion was cut off (restart, crash) is taken again
+once its claim is 20 minutes old. Restarting the converter is always safe.
+
+**Audit.** All NORMAL on the Course unless noted: `course.created`,
+`course.updated`, `course.published`, `course.unpublished`,
+`course.archived`, `course.deleted`; `course.topic.added`, `.updated`,
+`.hidden`, `.shown`, `.moved`, `.deleted`; `course.item.added`,
+`.updated`, `.moved`, `.deleted`; `course.material.updated`,
+`.retried`; `course.quiz.updated`; `course.quiz.question.added`,
+`.updated` (with `openAttemptsRelaid`), `.moved`, `.deleted`;
+`course.students.enrolled`, `course.student.unenrolled`; and
+`course.gradebook.exported` (SENSITIVE).
+
 ## 3. Gate log
 
 Each phase closes only when the gate (§1.6) is green on Windows and Linux.

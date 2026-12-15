@@ -48,6 +48,7 @@ const QUERY = "SELECT id, name FROM students ORDER BY id";
 
 function sqlProblem(ioMode = "SQL") {
   h.problem.mockResolvedValue({
+    visibility: "PUBLIC",
     id: "prob_sql",
     status: "PUBLISHED",
     liveVersion: { id: "ver_1", ioMode, functionSignature: null, maxEditedLines: null },

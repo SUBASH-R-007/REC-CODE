@@ -556,6 +556,54 @@ export const STAFF_CAPABILITIES = deepFreeze([
     ],
   },
   {
+    /**
+     * December 2026. Courses: topics of learning material, quizzes and
+     * coding problems that staff enrol students in. Enrolment, unenrolment,
+     * the gradebook and its CSV limit students to the actor's AdminScope;
+     * the course itself (its topics, files and questions) is shared content,
+     * like a sheet.
+     */
+    key: "courses.manage",
+    label: "Create and edit courses, enrol students in them, and see their gradebooks",
+    roles: STAFF,
+    actions: [
+      "admin-courses#createCourse",
+      "admin-courses#updateCourse",
+      "admin-courses#setCourseStatus",
+      "admin-courses#deleteCourse",
+      "admin-courses#addCourseTopic",
+      "admin-courses#updateCourseTopic",
+      "admin-courses#setCourseTopicHidden",
+      "admin-courses#moveCourseTopic",
+      "admin-courses#deleteCourseTopic",
+      "admin-courses#addCourseProblem",
+      "admin-courses#addCourseQuiz",
+      "admin-courses#updateCourseItem",
+      "admin-courses#updateCourseQuiz",
+      "admin-courses#updateCourseMaterial",
+      "admin-courses#retryCourseMaterial",
+      "admin-courses#moveCourseItem",
+      "admin-courses#deleteCourseItem",
+      "admin-courses#addCourseQuizQuestion",
+      "admin-courses#updateCourseQuizQuestion",
+      "admin-courses#deleteCourseQuizQuestion",
+      "admin-courses#moveCourseQuizQuestion",
+      "admin-courses#enrollStudentsInCourse",
+      "admin-courses#unenrollStudentFromCourse",
+    ],
+    routes: [
+      "app/api/admin/courses/materials/route.ts#POST",
+      "app/api/admin/courses/[courseId]/gradebook/route.ts#GET",
+    ],
+    pages: [
+      "app/admin/courses/page.tsx",
+      "app/admin/courses/[id]/page.tsx",
+      "app/admin/courses/[id]/students/page.tsx",
+      "app/admin/courses/[id]/students/[userId]/page.tsx",
+      "app/admin/courses/[id]/quizzes/[itemId]/page.tsx",
+    ],
+  },
+  {
     key: "contests.manage",
     label: "Create contests and pin their problems",
     roles: STAFF,
@@ -747,6 +795,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-problems#startRevision",
       "admin-problems#setProblemTopics",
       "admin-problems#setProblemLockdown",
+      "admin-problems#setProblemVisibility",
       "admin-problems#submitForReview",
       "admin-problems#withdrawFromReview",
       "admin-problems#previewStatement",
@@ -850,6 +899,19 @@ export const SELF_SERVICE_CAPABILITIES = deepFreeze([
     roles: EVERY_SIGNED_IN_ROLE,
     actions: [],
     routes: ["app/api/activity/route.ts#POST"],
+  },
+  {
+    /**
+     * December 2026. A student working through a course they were enrolled
+     * in: quiz attempts (actions) and the material heartbeat (route). Every
+     * one acts on the caller's own rows and re-checks the enrolment, the
+     * topic's release and a sequential course's lock.
+     */
+    key: "courses.learn",
+    label: "Work through my courses: quizzes and learning material",
+    roles: EVERY_SIGNED_IN_ROLE,
+    actions: ["courses#startCourseQuiz", "courses#saveCourseQuizAnswers", "courses#submitCourseQuiz"],
+    routes: ["app/api/courses/progress/route.ts#POST"],
   },
   {
     key: "exam.heartbeat",

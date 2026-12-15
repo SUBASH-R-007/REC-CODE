@@ -83,7 +83,7 @@ export async function bootstrapExperience(args: {
    */
   const problems = row.problemSlugs.length
     ? await db.problem.findMany({
-        where: { slug: { in: row.problemSlugs }, status: "PUBLISHED" },
+        where: { slug: { in: row.problemSlugs }, status: "PUBLISHED", visibility: "PUBLIC" },
         select: { id: true, slug: true },
       })
     : [];

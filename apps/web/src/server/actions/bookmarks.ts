@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireActionUser } from "@/lib/auth/guards";
 import { assertStudentSection } from "@/lib/student-tabs";
 import { db } from "@/lib/db";
+import { mayOpenProblemById } from "@/lib/problems/visibility";
 import { NotFoundError, runAction, type ActionResult } from "@/lib/errors";
 
 /**
@@ -48,9 +49,11 @@ export async function toggleBookmark(input: ToggleBookmarkInput): Promise<Action
     // so draft ids cannot be probed.
     const problem = await db.problem.findFirst({
       where: { id: problemId, status: "PUBLISHED" },
-      select: { id: true },
+      select: { id: true, visibility: true },
     });
-    if (!problem) throw new NotFoundError("That problem is not available.");
+    if (!problem || (problem.visibility !== "PUBLIC" && !(await mayOpenProblemById(user.id, problem.id)))) {
+      throw new NotFoundError("That problem is not available.");
+    }
 
     await db.bookmark.createMany({ data: [{ userId: user.id, problemId }], skipDuplicates: true });
     return { bookmarked: true };

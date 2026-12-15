@@ -41,14 +41,15 @@
 	# authenticated candidate could hand the web process whatever it would
 	# accept.
 	#
-	# 320 MB, derived rather than chosen: the largest legitimate body on
-	# this host is a problem archive, and `IMPORT_LIMITS.archiveBytes` is
-	# 256 MB, so this clears it with room for the multipart envelope. Every
-	# other route's own cap is three or four orders of magnitude below it —
-	# this one exists to stop an unbounded body reaching the app at all, not
-	# to be the per-route limit.
+	# 320 MB, derived rather than chosen: the largest legitimate bodies on
+	# this host are a problem archive (`IMPORT_LIMITS.archiveBytes`, 256 MB,
+	# multipart) and a course video (`COURSE_UPLOAD_MAX_BYTES.VIDEO`,
+	# 300 MB, sent raw), so this clears both. Every other route's own cap is
+	# three or four orders of magnitude below it — this one exists to stop
+	# an unbounded body reaching the app at all, not to be the per-route
+	# limit.
 	#
-	# Raise `archiveBytes` and this has to move with it; the import answers
+	# Raise either of those and this has to move with it; each route answers
 	# 413 with its own message below that, and a 413 from Caddy above it.
 	request_body {
 		max_size 320MB

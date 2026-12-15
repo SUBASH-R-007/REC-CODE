@@ -7,6 +7,8 @@
 # Environment:
 #   DATABASE_URL_DIRECT   the database to dump (never the pooled URL)
 #   TESTDATA_DIR          the local test-data store (TESTDATA_DRIVER=local)
+#   COURSE_FILES_DIR      optional: the course files store (uploaded learning
+#                         material and its rendered pages, December 2026)
 #   RECX_IMAGE            the running image's digest, recorded in the manifest
 #
 # ── Why both or neither ────────────────────────────────────────────────────
@@ -53,6 +55,14 @@ if [ -z "$TESTDATA" ] || [ ! -d "$TESTDATA" ]; then
   exit 2
 fi
 
+# Optional, and only when it is there: a deployment with no course files has
+# nothing to capture, and a set without them still restores everything else.
+COURSE_FILES="${COURSE_FILES_DIR:-}"
+if [ -n "$COURSE_FILES" ] && [ ! -d "$COURSE_FILES" ]; then
+  echo "backup.sh: COURSE_FILES_DIR is set to $COURSE_FILES, which is not a directory" >&2
+  exit 2
+fi
+
 for tool in pg_dump zstd sha256sum tar; do
   command -v "$tool" > /dev/null || { printf 'backup.sh: %s is not installed\n' "$tool" >&2; exit 2; }
 done
@@ -94,6 +104,18 @@ printf '  testdata … '
 tar --create --directory "$TESTDATA" . | zstd -19 -T0 -q -o "$SET_DIR/testdata.tar.zst"
 printf 'ok (%s)\n' "$(du -h "$SET_DIR/testdata.tar.zst" | cut -f1)"
 
+# ── The course files, if there are any (December 2026) ────────────────────
+#
+# Uploaded learning material and its rendered pages. A file is written once
+# under its material's own directory and only ever replaced whole, so the tar
+# is safe while the platform runs. The scratch spool (.incoming) is left out:
+# it holds only uploads still in flight.
+if [ -n "$COURSE_FILES" ]; then
+  printf '  course files … '
+  tar --create --directory "$COURSE_FILES" --exclude=./.incoming . | zstd -19 -T0 -q -o "$SET_DIR/course-files.tar.zst"
+  printf 'ok (%s)\n' "$(du -h "$SET_DIR/course-files.tar.zst" | cut -f1)"
+fi
+
 # ── The manifest ──────────────────────────────────────────────────────────
 #
 # The migration head is in here because a dump restored under an image that
@@ -118,6 +140,10 @@ MIGRATION_COUNT="$(psql "$DB_URL" -At -c \
   printf 'testdata_bytes %s\n' "$(stat -c %s "$SET_DIR/testdata.tar.zst")"
   printf 'sha256 %s database.dump\n' "$(sha256sum "$SET_DIR/database.dump" | cut -d' ' -f1)"
   printf 'sha256 %s testdata.tar.zst\n' "$(sha256sum "$SET_DIR/testdata.tar.zst" | cut -d' ' -f1)"
+  if [ -f "$SET_DIR/course-files.tar.zst" ]; then
+    printf 'course_files_bytes %s\n' "$(stat -c %s "$SET_DIR/course-files.tar.zst")"
+    printf 'sha256 %s course-files.tar.zst\n' "$(sha256sum "$SET_DIR/course-files.tar.zst" | cut -d' ' -f1)"
+  fi
 } > "$SET_DIR/MANIFEST.txt"
 
 printf '  manifest … ok\n'

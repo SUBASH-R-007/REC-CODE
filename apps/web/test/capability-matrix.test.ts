@@ -243,6 +243,26 @@ const ROUTE_CALLS: Record<string, () => [Request, ...unknown[]]> = {
   ],
   "app/api/drafts/route.ts#POST": () => [sameOrigin("/api/drafts", "{}")],
   "app/api/activity/route.ts#POST": () => [sameOrigin("/api/activity", "{}")],
+  // December 2026, courses. The heartbeat is a same-origin JSON POST; the
+  // upload is an octet-stream POST naming its topic in the query; the
+  // gradebook is a GET keyed by the course id.
+  "app/api/courses/progress/route.ts#POST": () => [sameOrigin("/api/courses/progress", "{}")],
+  "app/api/admin/courses/materials/route.ts#POST": () => [
+    new Request("http://localhost:3100/api/admin/courses/materials?topicId=row_1&title=Notes", {
+      method: "POST",
+      headers: {
+        host: "localhost:3100",
+        origin: "http://localhost:3100",
+        "content-type": "application/octet-stream",
+        "x-recx-file-name": "notes.pdf",
+      },
+      body: "%PDF-1.4",
+    }),
+  ],
+  "app/api/admin/courses/[courseId]/gradebook/route.ts#GET": () => [
+    new Request("http://localhost:3100/api/admin/courses/row_1/gradebook", { headers: { host: "localhost:3100" } }),
+    { params: Promise.resolve({ courseId: "row_1" }) },
+  ],
   "app/api/exam/[attemptId]/events/route.ts#POST": () => [
     new Request("http://localhost:3100/api/exam/att_1/events", {
       method: "POST",
@@ -421,7 +441,7 @@ const pageRows = [...pageRoles].sort(([a], [b]) => a.localeCompare(b));
 const PAGE_PROPS = () => ({
   // Every dynamic segment any bound page takes, in one object: a page reads
   // the one it declares and ignores the rest.
-  params: Promise.resolve({ id: "row_1", importId: "row_1", menteeId: "row_1" }),
+  params: Promise.resolve({ id: "row_1", importId: "row_1", menteeId: "row_1", userId: "row_1", itemId: "row_1" }),
   searchParams: Promise.resolve({}),
 });
 

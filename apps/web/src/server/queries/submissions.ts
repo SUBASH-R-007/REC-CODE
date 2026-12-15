@@ -10,6 +10,7 @@ import {
 import { isStaff } from "@/lib/auth/guards";
 import { findScopedStudent, loadStudentScope } from "@/lib/auth/scope";
 import { db } from "@/lib/db";
+import { mayOpenProblem } from "@/lib/problems/visibility";
 import { renderMarkdown } from "@/lib/markdown";
 import {
   displayFor,
@@ -168,7 +169,9 @@ export async function getSubmissionDetail(id: string, slug: string, viewer: View
     select: {
       ...SUBMISSION_SELECT,
       origin: true,
-      problem: { select: { slug: true, displayCode: true, liveVersion: { select: { revision: true } } } },
+      problem: {
+        select: { id: true, slug: true, displayCode: true, visibility: true, liveVersion: { select: { revision: true } } },
+      },
       problemVersion: { select: { ...SUBMISSION_SELECT.problemVersion.select, title: true, revision: true, statementMd: true } },
       source: { select: { source: true, archivedAt: true } },
       user: { select: { firstName: true, lastName: true } },
@@ -180,6 +183,9 @@ export async function getSubmissionDetail(id: string, slug: string, viewer: View
   if (!row || row.problem.slug !== slug || !(await canView(viewer, row.userId))) return null;
   const own = row.userId === viewer.id;
   if (!isStaff(viewer.role) && row.origin !== "PRACTICE") return null;
+  // The page shows the statement, so a problem the viewer may no longer
+  // open (hidden, or course-only without the course) is not found here.
+  if (row.problem.visibility !== "PUBLIC" && !(await mayOpenProblem(viewer, row.problem))) return null;
   const view = await submissionViewOf(row);
   const sourceWithheld = !own && viewer.role !== "SUPER_ADMIN";
   const source = !sourceWithheld && row.source && !row.source.archivedAt ? row.source.source : null;

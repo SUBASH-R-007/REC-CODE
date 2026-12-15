@@ -47,6 +47,7 @@ const SOURCE = "int main(){}\n";
 
 function interactiveProblem(compareMode = "INTERACTIVE") {
   h.problem.mockResolvedValue({
+    visibility: "PUBLIC",
     id: "prob_int",
     status: "PUBLISHED",
     liveVersion: { id: "ver_1", ioMode: "STDIN", compareMode, functionSignature: null, maxEditedLines: null },

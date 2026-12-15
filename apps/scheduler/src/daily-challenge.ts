@@ -136,7 +136,7 @@ export async function ensureDailyChallenge(
 
   const [candidates, history] = await Promise.all([
     db.problem.findMany({
-      where: { status: "PUBLISHED", liveVersionId: { not: null } },
+      where: { status: "PUBLISHED", liveVersionId: { not: null }, visibility: "PUBLIC" },
       select: { id: true, difficulty: true },
     }),
     db.dailyChallenge.findMany({

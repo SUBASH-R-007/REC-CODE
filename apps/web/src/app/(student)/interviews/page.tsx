@@ -60,7 +60,7 @@ export default async function InterviewsPage({
   const [archive, problems] = await Promise.all([
     loadArchive(user.id, company),
     db.problem.findMany({
-      where: { status: "PUBLISHED" },
+      where: { status: "PUBLISHED", visibility: "PUBLIC" },
       orderBy: { displayCode: "asc" },
       take: 300,
       select: { id: true, displayCode: true, title: true },

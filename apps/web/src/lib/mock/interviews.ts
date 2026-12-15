@@ -112,9 +112,9 @@ export async function startInterviewAs(mentorId: string, input: unknown, now = n
   if (problemId) {
     const problem = await db.problem.findUnique({
       where: { id: problemId },
-      select: { status: true, liveVersionId: true },
+      select: { status: true, liveVersionId: true, visibility: true },
     });
-    if (!problem || problem.status !== "PUBLISHED" || !problem.liveVersionId) {
+    if (!problem || problem.status !== "PUBLISHED" || !problem.liveVersionId || problem.visibility !== "PUBLIC") {
       throw new ValidationError("Set a published problem.");
     }
   }

@@ -23,7 +23,7 @@ const h = vi.hoisted(() => {
   const db = {
     problem: {
       findFirst: vi.fn(async (args: { where: { id: string; status: string } }) =>
-        state.published.has(args.where.id) && args.where.status === "PUBLISHED" ? { id: args.where.id } : null,
+        state.published.has(args.where.id) && args.where.status === "PUBLISHED" ? { id: args.where.id, visibility: "PUBLIC" } : null,
       ),
     },
     problemActivity: {

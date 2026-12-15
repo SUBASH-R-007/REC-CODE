@@ -40,6 +40,7 @@ import { checkProblemLockdown, problemLockdownBySlug } from "@/lib/problems/lock
 import { CloseExamBrowserButton } from "@/components/problems/close-exam-browser";
 import { ProblemLockdownGate } from "@/components/problems/problem-lockdown-gate";
 import { RestrictedMode } from "@/components/problems/restricted-mode";
+import { mayOpenProblem } from "@/lib/problems/visibility";
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -50,9 +51,12 @@ async function load(rawSlug: string) {
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
-  // Unpublished problems do not leak their titles through metadata.
+  // Unpublished problems do not leak their titles through metadata, and
+  // neither do hidden or course-only ones (the page decides who sees them).
   const problem = await load(slug);
-  return { title: problem ? problem.title : "Problem not found" };
+  if (!problem) return { title: "Problem not found" };
+  const access = await problemLockdownBySlug(problem.slug);
+  return { title: access?.visibility === "PUBLIC" ? problem.title : "Problem" };
 }
 
 function PanelSkeleton() {
@@ -77,6 +81,14 @@ export default async function ProblemPage({ params }: Params) {
   const { slug } = await params;
   const problem = await load(slug);
   if (!problem) notFound();
+
+  /**
+   * A problem an admin hid, or a course-only problem this student has no
+   * course for, is not found -- the same answer as an unknown slug, so the
+   * page says nothing of it (lib/problems/visibility.ts). Read fresh.
+   */
+  const lock = await problemLockdownBySlug(problem.slug);
+  if (!lock || !(await mayOpenProblem(user, { id: problem.id, visibility: lock.visibility }))) notFound();
 
   /**
    * A problem on a paper this student is sitting stays in the catalogue, so
@@ -105,8 +117,7 @@ export default async function ProblemPage({ params }: Params) {
    * gets the way in and nothing of the problem but its title. Read fresh,
    * not from the problem cache, so a change applies on the next load.
    */
-  const lock = await problemLockdownBySlug(problem.slug);
-  const lockdown = lock?.lockdown ?? "NONE";
+  const lockdown = lock.lockdown;
   if (lockdown === "SEB" || lockdown === "RECX") {
     const request = await pageRequest(`/problems/${problem.slug}`);
     const verdict = await checkProblemLockdown({

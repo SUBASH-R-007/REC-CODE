@@ -75,6 +75,7 @@ const STUDENT_LINK_NAMES = [
   "code drafts",
   "study-plan items",
   "daily challenges",
+  "course items",
 ] as const;
 
 /** Why a problem cannot be deleted (no blockers = deletable). */
@@ -102,6 +103,7 @@ export async function problemDeletionCheck(tx: DbTx, problemId: string): Promise
     tx.codeDraft.count({ where }),
     tx.studyPlanItem.count({ where }),
     tx.dailyChallenge.count({ where }),
+    tx.courseItem.count({ where }),
   ]);
   const linked = counts.flatMap((n, i) => (n > 0 ? [`${n} ${STUDENT_LINK_NAMES[i]}`] : []));
   if (linked.length > 0) blockers.push(`Students are linked to this problem: ${linked.join(", ")}.`);

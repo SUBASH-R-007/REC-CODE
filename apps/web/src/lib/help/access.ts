@@ -10,6 +10,7 @@ import {
 } from "@recx/shared";
 import { db } from "@/lib/db";
 import { problemInLiveSitting } from "@/lib/exam/live-sitting";
+import { mayOpenProblemById } from "@/lib/problems/visibility";
 
 /**
  * THE help chokepoint. Every hint and editorial read or reveal — the panels,
@@ -54,7 +55,9 @@ export interface HelpState {
 /**
  * The student's help state for one problem, or null when the problem is
  * unknown or not published (there is nothing to help with, and an
- * unpublished problem's help must not leak).
+ * unpublished problem's help must not leak) -- or hidden from this student
+ * (December 2026, lib/problems/visibility.ts): a hidden or course-only
+ * problem's hints, editorial, AI helper and discussion close with it.
  */
 export async function getHelpState(
   userId: string,
@@ -66,7 +69,7 @@ export async function getHelpState(
   const [problem, status, activity, sitting] = await Promise.all([
     db.problem.findUnique({
       where: { id: problemId },
-      select: { id: true, status: true, liveVersionId: true, editorialVisibleAt: true },
+      select: { id: true, status: true, liveVersionId: true, editorialVisibleAt: true, visibility: true },
     }),
     db.userProblemStatus.findUnique({
       where: key,
@@ -76,6 +79,9 @@ export async function getHelpState(
     context === "PRACTICE" ? problemInLiveSitting(userId, problemId) : Promise.resolve(false),
   ]);
   if (!problem || problem.status !== "PUBLISHED" || !problem.liveVersionId) return null;
+  if (problem.visibility !== "PUBLIC" && !(await mayOpenProblemById(userId, problemId, options.now ?? new Date()))) {
+    return null;
+  }
   // The strictest context wins: a problem on a paper being sat gets no help.
   const effective: HelpContext = sitting ? "ASSESSMENT" : context;
 

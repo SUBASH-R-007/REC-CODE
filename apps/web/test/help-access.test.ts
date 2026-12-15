@@ -23,7 +23,7 @@ const h = vi.hoisted(() => {
   };
   const db = {
     assessmentAttempt: { findFirst: vi.fn(async (_args?: unknown) => rows.sitting) },
-    problem: { findUnique: vi.fn(async () => rows.problem) },
+    problem: { findUnique: vi.fn(async () => (rows.problem ? { visibility: "PUBLIC", ...rows.problem } : null)) },
     userProblemStatus: { findUnique: vi.fn(async () => rows.status) },
     problemActivity: { findUnique: vi.fn(async () => rows.activity) },
   };

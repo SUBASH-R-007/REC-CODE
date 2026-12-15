@@ -69,6 +69,7 @@ int main() {
 
 function debugProblem(maxEditedLines: number | null, starter: string | null = BROKEN) {
   h.problem.mockResolvedValue({
+    visibility: "PUBLIC",
     id: "prob_dbg",
     status: "PUBLISHED",
     liveVersion: { id: "ver_1", ioMode: "STDIN", compareMode: "TOKEN", functionSignature: null, maxEditedLines },

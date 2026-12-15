@@ -12,6 +12,7 @@ import {
   type WeakTopicCandidate,
 } from "@recx/shared";
 import { db } from "@/lib/db";
+import { LISTED_PROBLEM_WHERE } from "@/lib/problems/visibility";
 
 /**
  * The candidates the recommender chooses between (Phase 12f).
@@ -28,7 +29,10 @@ import { db } from "@/lib/db";
  * (`tests/repo/render-read-only.test.ts`).
  */
 
-const PUBLISHED = { status: "PUBLISHED", liveVersionId: { not: null } } as const;
+/** A problem to offer: published, live and public (lib/problems/visibility.ts). */
+const PUBLISHED = LISTED_PROBLEM_WHERE;
+/** A revision card the student made: kept for a course-only problem, dropped for a hidden one. */
+const OPENABLE = { status: "PUBLISHED", liveVersionId: { not: null }, visibility: { not: "HIDDEN" } } as const;
 const PROBLEM_REF = { id: true, slug: true, displayCode: true, title: true, difficulty: true } as const;
 
 /** How many of the student's last problems the rotation rule looks at. */
@@ -57,7 +61,7 @@ export async function loadRecommendExtras(userId: string, now: Date = new Date()
 async function dueRevision(userId: string, now: Date): Promise<RecommendInputs["revision"]> {
   const today = campusDay(now);
   const card = await db.revisionCard.findFirst({
-    where: { userId, learnedAt: null, dueOn: { lte: new Date(`${today}T00:00:00.000Z`) }, problem: PUBLISHED },
+    where: { userId, learnedAt: null, dueOn: { lte: new Date(`${today}T00:00:00.000Z`) }, problem: OPENABLE },
     orderBy: [{ dueOn: "asc" }, { lapses: "desc" }, { problemId: "asc" }],
     select: { stage: true, dueOn: true, problem: { select: PROBLEM_REF } },
   });

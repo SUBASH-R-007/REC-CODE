@@ -39,6 +39,7 @@ export const STUDENT_SECTIONS = Object.freeze([
   section("problems", "Problems", "The problem catalogue and practice", ["/problems"]),
   section("sheets", "Sheets", "Curated problem sheets", ["/sheets"], "problems"),
   section("learn", "Learn", "Guided learning tracks", ["/learn"], "problems"),
+  section("courses", "Courses", "Courses an admin enrolled the student in", ["/courses"]),
   section("revision", "Revision", "Spaced revision of solved problems", ["/revision"], "problems"),
   section("contests", "Contests", "Timed contests, standings and ratings", ["/contests"], "problems"),
   section("leaderboard", "Leaderboard", "XP rankings", ["/leaderboard"]),
@@ -56,6 +57,7 @@ export type StudentSectionKey =
   | "problems"
   | "sheets"
   | "learn"
+  | "courses"
   | "revision"
   | "contests"
   | "leaderboard"

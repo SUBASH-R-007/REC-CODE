@@ -269,6 +269,11 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     aptitudePatternSlug: `${tag}-mock`,
     aptitudeSection: "",
     mockAttempt: "",
+    course: "",
+    courseSlug: `${tag}-course`,
+    courseDocument: "",
+    courseQuiz: "",
+    courseProblemItem: "",
   };
   /**
    * The attempt token S holds, so the heartbeat's AUTHENTICATED path is the
@@ -476,6 +481,57 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       else ids.track = plan.id;
     }
     await db.studyPlanEnrollment.create({ data: { userId: user.id, planId: ids.sheet, itemsTotal: 1 } });
+
+    /**
+     * December 2026: a PUBLISHED course S is enrolled in, holding the canary
+     * problem as a coding item, a ready document and a graded quiz. The
+     * course pages and the quiz actions reach the problem, so they are swept
+     * like every other path to it.
+     */
+    const course = await db.course.create({
+      data: { slug: ids.courseSlug, title: `Course ${tag}`, description: "A test course.", status: "PUBLISHED", publishedAt: now },
+      select: { id: true },
+    });
+    ids.course = course.id;
+    const courseTopic = await db.courseTopic.create({ data: { courseId: course.id, position: 0, title: "Topic one" }, select: { id: true } });
+    const docItem = await db.courseItem.create({
+      data: {
+        courseId: course.id,
+        topicId: courseTopic.id,
+        position: 0,
+        kind: "MATERIAL",
+        title: "Reading",
+        material: {
+          create: { kind: "DOCUMENT", fileName: "reading.pdf", mimeType: "application/pdf", bytes: 10, sha256: "0".repeat(64), state: "READY", pageCount: 2 },
+        },
+      },
+      select: { id: true },
+    });
+    ids.courseDocument = docItem.id;
+    const quizItem = await db.courseItem.create({
+      data: {
+        courseId: course.id,
+        topicId: courseTopic.id,
+        position: 1,
+        kind: "QUIZ",
+        title: "Check",
+        quiz: {
+          create: {
+            mode: "GRADED",
+            maxAttempts: 3,
+            questions: { create: [{ position: 0, stem: "Two plus two?", options: ["3", "4"], correctIndexes: [1], points: 1 }] },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    ids.courseQuiz = quizItem.id;
+    const problemItem = await db.courseItem.create({
+      data: { courseId: course.id, topicId: courseTopic.id, position: 2, kind: "PROBLEM", title: "Practice", problemId: problem.id },
+      select: { id: true },
+    });
+    ids.courseProblemItem = problemItem.id;
+    await db.courseEnrollment.create({ data: { courseId: course.id, userId: user.id } });
 
     // Phase 5: a RUNNING contest that pins the SAME frozen version carrying
     // every canary, with this student registered and on the board. The
@@ -730,6 +786,10 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
          */
         raw(`ALTER TABLE "public"."ProfileExport" DISABLE TRIGGER "ProfileExport_payload_frozen"`),
         raw(`DELETE FROM "public"."XpEvent" WHERE "userId" = ANY($1::text[])`, userIds),
+        // December 2026 course fixture: the course takes its topics, items,
+        // enrolment, progress and quiz attempts with it (every one cascades
+        // from it), and must go before the user and the problem it holds.
+        raw(`DELETE FROM "public"."Course" WHERE "id" = $1`, ids.course),
         ...[
           "XpBucket",
           "UserStats",
@@ -944,6 +1004,48 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
   /** `<file under src/app>#<METHOD>` → how S calls it, and what it must answer. */
   const ROUTE_CALLS: Record<string, { call: RouteCall; status?: readonly number[] }> = {
     "api/activity/route.ts#POST": { call: call(() => studentRequest("/api/activity", { method: "POST", json: { problemId: ids.problem, seconds: 30 } })) },
+    /**
+     * December 2026, courses. The heartbeat is S's own, on a document of a
+     * course S is enrolled in, so the accepted path is the one swept. The
+     * page and video routes serve files, never a row: S gets a 404 here
+     * because the fixture document has no rendered pages on disk and is not
+     * a video. The two admin routes refuse S outright.
+     */
+    "api/courses/progress/route.ts#POST": {
+      call: call(() => studentRequest("/api/courses/progress", { method: "POST", json: { itemId: ids.courseDocument, seconds: 10, pages: [1] } })),
+      status: [200],
+    },
+    "api/courses/materials/[itemId]/pages/[page]/route.ts#GET": {
+      call: call(
+        () => studentRequest(`/api/courses/materials/${ids.courseDocument}/pages/1`),
+        () => params({ itemId: ids.courseDocument, page: "1" }),
+      ),
+      status: [404],
+    },
+    "api/courses/materials/[itemId]/video/route.ts#GET": {
+      call: call(
+        () => studentRequest(`/api/courses/materials/${ids.courseDocument}/video`),
+        () => params({ itemId: ids.courseDocument }),
+      ),
+      status: [404],
+    },
+    "api/admin/courses/materials/route.ts#POST": {
+      call: call(() =>
+        studentRequest(`/api/admin/courses/materials?topicId=x&title=y`, {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream", "x-recx-file-name": "notes.pdf" },
+          body: "%PDF-1.4",
+        }),
+      ),
+      status: [403],
+    },
+    "api/admin/courses/[courseId]/gradebook/route.ts#GET": {
+      call: call(
+        () => studentRequest(`/api/admin/courses/${ids.course}/gradebook`),
+        () => params({ courseId: ids.course }),
+      ),
+      status: [403],
+    },
     "api/admin/problems/import/route.ts#POST": {
       call: call(() => studentRequest("/api/admin/problems/import", { method: "POST", headers: { "content-type": "application/zip" }, body: "PK" })),
       status: [403],
@@ -1933,6 +2035,11 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "(student)/interviews/layout.tsx": () => ({}),
     "(student)/leaderboard/layout.tsx": () => ({}),
     "(student)/learn/layout.tsx": () => ({}),
+    "(student)/courses/layout.tsx": () => ({}),
+    "(student)/courses/page.tsx": () => ({}),
+    "(student)/courses/[slug]/page.tsx": () => ({ params: { slug: ids.courseSlug } }),
+    // The quiz: its page reads the questions, so it is the one that could carry a key.
+    "(student)/courses/[slug]/items/[itemId]/page.tsx": () => ({ params: { slug: ids.courseSlug, itemId: ids.courseQuiz } }),
     "(student)/mock-interviews/layout.tsx": () => ({}),
     "(student)/notes/layout.tsx": () => ({}),
     "(student)/placement/layout.tsx": () => ({}),
@@ -1953,10 +2060,12 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     ["(student)/problems/[slug]/page.tsx", () => ({ params: { slug: ids.draftSlug } })],
     ["(student)/problems/page.tsx", () => ({ searchParams: {} })],
     ["(student)/notes/page.tsx", () => ({ searchParams: {} })],
+    ["(student)/courses/[slug]/items/[itemId]/page.tsx", () => ({ params: { slug: ids.courseSlug, itemId: ids.courseDocument } })],
   ];
   /** Entries not rendered here, with the reason (the static fence still covers them). */
   const PAGE_SKIPS: Record<string, string> = {
     "(student)/learn/error.tsx": "client error boundary (hooks); renders only the error prop",
+    "(student)/courses/error.tsx": "client error boundary (hooks); renders only the error prop",
     "(student)/problems/error.tsx": "client error boundary (hooks); renders only the error prop",
     "(student)/sheets/error.tsx": "client error boundary (hooks); renders only the error prop",
     "error.tsx": "client error boundary (hooks); renders only the error prop",
@@ -1972,6 +2081,9 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "(student)/profile/page.tsx",
     "(student)/sheets/[slug]/page.tsx",
     "(student)/learn/[slug]/page.tsx",
+    "(student)/courses/page.tsx",
+    "(student)/courses/[slug]/page.tsx",
+    "(student)/courses/[slug]/items/[itemId]/page.tsx",
     "u/[handle]/page.tsx",
   ];
 
@@ -2097,6 +2209,12 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     // point of a self-service action.
     "account#selfClearRestriction": [() => []],
     "bookmarks#toggleBookmark": [() => [{ problemId: ids.problem, bookmarked: false }], () => [{ problemId: ids.problem, bookmarked: true }]],
+    // December 2026. A real attempt on the fixture quiz, then a save and a
+    // submit against an attempt that is not S's: the refusal must not say
+    // whose it is.
+    "courses#startCourseQuiz": [() => [{ itemId: ids.courseQuiz }]],
+    "courses#saveCourseQuizAnswers": [() => [{ attemptId: `${tag}nosuchattempt`, choices: {} }]],
+    "courses#submitCourseQuiz": [() => [{ attemptId: `${tag}nosuchattempt`, choices: {} }]],
     "drafts#saveDraft": [() => [{ problemId: ids.problem, language: "py312", source: "print(input())\n", clientUpdatedAt: Date.now() }]],
     /**
      * Phase 12b. The AI helper is off in the fixture (no PlatformSetting row

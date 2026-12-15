@@ -1,5 +1,5 @@
 import type { Role, User } from "@recx/db";
-import { Accessibility, BookMarked, Calculator, ClipboardCheck, UserRoundSearch, ChartColumnBig, ChevronDown, Cpu, Eye, FileText, GraduationCap, Layers, LayoutDashboard, ListChecks, Megaphone, Menu, MessageCircleQuestion, ShieldAlert, ShieldCheck, SquareCode, Swords, UserRoundCheck, UsersRound, type LucideIcon } from "lucide-react";
+import { Accessibility, BookMarked, BookOpenCheck, Calculator, ClipboardCheck, UserRoundSearch, ChartColumnBig, ChevronDown, Cpu, Eye, FileText, GraduationCap, Layers, LayoutDashboard, ListChecks, Megaphone, Menu, MessageCircleQuestion, ShieldAlert, ShieldCheck, SquareCode, Swords, UserRoundCheck, UsersRound, type LucideIcon } from "lucide-react";
 import { MenuDetails } from "@/components/admin/menu-details";
 import { NavLink } from "@/components/shell/nav-link";
 import { UserMenu } from "@/components/shell/user-menu";
@@ -23,6 +23,7 @@ const ICONS: Readonly<Record<AdminNavIcon, LucideIcon>> = {
   aptitude: Calculator,
   sheets: ListChecks,
   tracks: GraduationCap,
+  courses: BookOpenCheck,
   contests: Swords,
   assessments: ClipboardCheck,
   announcements: Megaphone,

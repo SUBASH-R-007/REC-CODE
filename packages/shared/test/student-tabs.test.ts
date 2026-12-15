@@ -17,6 +17,8 @@ describe("student sections registry", () => {
       "problems",
       "sheets",
       "learn",
+      // December 2026: staff-enrolled courses, switchable like any other tab.
+      "courses",
       "revision",
       "contests",
       "leaderboard",

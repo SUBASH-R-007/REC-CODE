@@ -107,6 +107,9 @@ install -d -m 0700 /etc/recx
 install -d -m 0755 /srv/recx
 # The test-data store is written by the web containers' `node` user (1000).
 install -d -m 0750 -o 1000 -g 1000 /srv/recx/testdata
+# Course material (December 2026): written by the web containers and the
+# converter, both as `node` (1000).
+install -d -m 0750 -o 1000 -g 1000 /srv/recx/course-files
 install -d -m 0755 /srv/recx/exam-browser
 install -d -m 0700 /srv/recx/backups
 install -d -m 0700 /var/lib/recx

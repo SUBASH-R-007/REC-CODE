@@ -382,6 +382,18 @@ describe("the compose files and the processes agree on variable names", () => {
       schema: () => schemaKeys("apps/scheduler/src/config.ts", "const shape = {"),
     },
     {
+      what: "the document converter",
+      file: "deploy/compose.app.yml",
+      service: "converter",
+      schema: () => schemaKeys("apps/scheduler/src/converter/main.ts", "const shape = {"),
+    },
+    {
+      what: "the single-host document converter",
+      file: "deploy/compose.single-host.yml",
+      service: "converter",
+      schema: () => schemaKeys("apps/scheduler/src/converter/main.ts", "const shape = {"),
+    },
+    {
       what: "the judge worker",
       file: "deploy/compose.judge.yml",
       service: "judge-worker",

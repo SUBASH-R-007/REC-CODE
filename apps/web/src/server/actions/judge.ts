@@ -21,6 +21,7 @@ import {
   type LanguageKey,
 } from "@recx/shared";
 import { functionSignatureSchema, supportsFunctionMode, validateFunctionInput, type FunctionSignature } from "@recx/shared/harness";
+import type { Role } from "@recx/db";
 import { requireActionUser } from "@/lib/auth/guards";
 import { findLiveContestEntry } from "@/lib/contests/entry";
 import { db } from "@/lib/db";
@@ -37,6 +38,7 @@ import { enqueueJudge } from "@/lib/judge/queue";
 import { assertStudentSection } from "@/lib/student-tabs";
 import { pageRequest } from "@/lib/exam/containment";
 import { checkProblemLockdown, problemLockdownBySlug } from "@/lib/problems/lockdown";
+import { PROBLEM_UNAVAILABLE_MESSAGE, mayOpenProblem } from "@/lib/problems/visibility";
 import {
   runCodeSchema,
   submitSolutionSchema,
@@ -204,6 +206,18 @@ async function problemIdOf(slug: string): Promise<string> {
 }
 
 /**
+ * A problem an admin hid, or a course-only problem this student has no open
+ * course for, is not found here either (December 2026,
+ * lib/problems/visibility.ts): the same answer as an unknown slug, checked
+ * before anything else is said about the problem. A live contest entry on it
+ * still lets the contestant through.
+ */
+async function refuseUnavailable(user: { id: string; role: Role }, slug: string): Promise<void> {
+  const problem = await problemLockdownBySlug(slug);
+  if (!problem || !(await mayOpenProblem(user, problem))) throw new NotFoundError(PROBLEM_UNAVAILABLE_MESSAGE);
+}
+
+/**
  * A problem an admin has locked to Safe Exam Browser or REC Exam Browser
  * (December 2026) is run and submitted only from that browser. Checked
  * against the request this action arrived on -- a server action posts to
@@ -286,6 +300,7 @@ export async function submitSolution(input: SubmitSolutionInput): Promise<Action
      * because it decides which VERSION is answered.
      */
     const problemId = await problemIdOf(parsed.slug);
+    await refuseUnavailable(user, parsed.slug);
     // A problem on a paper this student is sitting is not practice: a judged
     // submit here would be an oracle on the exam's own hidden tests.
     if (await problemInLiveSitting(user.id, problemId)) throw new ForbiddenError(IN_SITTING_MESSAGE);
@@ -341,6 +356,7 @@ export async function runCode(input: RunCodeInput): Promise<ActionResult<{ id: s
     await assertStudentSection(user, "problems");
     const parsed = runCodeSchema.parse(input);
     const target = await loadTarget(parsed.slug, parsed.language);
+    await refuseUnavailable(user, parsed.slug);
     // As for Submit: no practice runs on a problem from a paper being sat.
     if (await problemInLiveSitting(user.id, target.problemId)) throw new ForbiddenError(IN_SITTING_MESSAGE);
     await refuseLockedOut(user.id, parsed.slug);

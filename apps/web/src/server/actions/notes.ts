@@ -5,6 +5,7 @@ import { requireActionUser } from "@/lib/auth/guards";
 import { assertStudentSection } from "@/lib/student-tabs";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { mayOpenProblemById } from "@/lib/problems/visibility";
 import { NotFoundError, RateLimitError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
 import { renderMarkdown } from "@/lib/markdown";
 import { hitRateLimit } from "@/lib/rate-limit";
@@ -38,15 +39,20 @@ async function spendWriteBudget(userId: string): Promise<void> {
   if (!hit.allowed) throw new RateLimitError("You're saving notes very quickly. Wait a minute and try again.");
 }
 
-/** A link target must be a published problem (or the note's existing link). */
-async function linkableProblem(problemId: string | null, keep: string | null = null): Promise<string | null> {
+/**
+ * A link target must be a published problem this student may open (or the
+ * note's existing link): not a hidden or course-only one they have no way to.
+ */
+async function linkableProblem(userId: string, problemId: string | null, keep: string | null = null): Promise<string | null> {
   if (problemId === null) return null;
   if (problemId === keep) return keep;
   const problem = await db.problem.findFirst({
     where: { id: problemId, status: "PUBLISHED", liveVersionId: { not: null } },
     select: { id: true },
   });
-  if (!problem) throw new ValidationError("That problem is not available to link. Choose another one.");
+  if (!problem || !(await mayOpenProblemById(userId, problem.id))) {
+    throw new ValidationError("That problem is not available to link. Choose another one.");
+  }
   return problem.id;
 }
 
@@ -68,7 +74,7 @@ export async function createNote(input: NoteInput): Promise<ActionResult<{ id: s
         `You have ${MAX_NOTES_PER_USER} notes, the most a student can keep. Delete ones you no longer need first.`,
       );
     }
-    const problemId = await linkableProblem(data.problemId);
+    const problemId = await linkableProblem(user.id, data.problemId);
     const note = await db.note.create({
       data: { userId: user.id, title: data.title, contentMd: data.contentMd, problemId },
       select: { id: true },
@@ -90,7 +96,7 @@ export async function updateNote(input: NoteUpdateInput): Promise<ActionResult<{
       select: { id: true, problemId: true },
     });
     if (!current) throw new NotFoundError("That note was not found. It may have been deleted.");
-    const problemId = await linkableProblem(data.problemId, current.problemId);
+    const problemId = await linkableProblem(user.id, data.problemId, current.problemId);
 
     const { count } = await db.note.updateMany({
       where: { id: current.id, userId: user.id },
