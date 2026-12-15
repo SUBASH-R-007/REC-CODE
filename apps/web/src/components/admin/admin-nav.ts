@@ -32,6 +32,7 @@ export type AdminNavIcon =
   | "aptitude"
   | "sheets"
   | "tracks"
+  | "courses"
   | "contests"
   | "assessments"
   | "announcements"
@@ -86,6 +87,9 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = Object.freeze([
       item("/admin/aptitude", "Aptitude", "aptitude"),
       item("/admin/sheets", "Sheets", "sheets"),
       item("/admin/tracks", "Tracks", "tracks"),
+      // December 2026. After Sheets and Tracks: a course is guided work too,
+      // with materials and quizzes besides problems, and staff enrol it.
+      item("/admin/courses", "Courses", "courses"),
       item("/admin/contests", "Contests", "contests"),
       // Phase 12a. Next to Contests because they are the same act seen from
       // two sides — a paper a cohort sits — and different in the one way

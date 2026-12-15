@@ -104,7 +104,13 @@ function likeLiteral(term: string): string {
  * caller joins as `ups`.
  */
 function catalogWhere(q: CatalogQuery): Prisma.Sql {
-  const conditions: Prisma.Sql[] = [Prisma.sql`p.status = 'PUBLISHED'`, Prisma.sql`p."liveVersionId" IS NOT NULL`];
+  // Only listed problems: published, live and public. A hidden or
+  // course-only problem is never offered (lib/problems/visibility.ts).
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`p.status = 'PUBLISHED'`,
+    Prisma.sql`p."liveVersionId" IS NOT NULL`,
+    Prisma.sql`p.visibility = 'PUBLIC'`,
+  ];
 
   for (const term of searchTerms(q.q)) {
     conditions.push(Prisma.sql`p.title ILIKE ${`%${likeLiteral(term)}%`}`);
@@ -261,7 +267,7 @@ export const listCatalogCompanies: () => Promise<CatalogCompany[]> = unstable_ca
      */
     db.company.findMany({
       where: {
-        problems: { some: { problem: { status: "PUBLISHED" } } },
+        problems: { some: { problem: { status: "PUBLISHED", visibility: "PUBLIC" } } },
         OR: [{ curated: true }, { interviews: { some: { status: "APPROVED" } } }],
       },
       orderBy: { name: "asc" },

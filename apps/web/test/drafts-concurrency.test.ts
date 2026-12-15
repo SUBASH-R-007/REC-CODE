@@ -47,7 +47,7 @@ const h = vi.hoisted(() => {
 
   const db = {
     problem: {
-      findFirst: vi.fn(async () => ({ id: "prob_1" })),
+      findFirst: vi.fn(async () => ({ id: "prob_1", visibility: "PUBLIC" })),
     },
     codeDraft: {
       updateMany: vi.fn(

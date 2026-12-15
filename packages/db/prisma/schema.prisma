@@ -718,6 +718,12 @@ model User {
   /// named cohort is a group on top of it ("Placement batch 1").
   namedCohortMemberships NamedCohortMember[]
 
+  /// Courses (December 2026): what an admin enrolled them in, and how far
+  /// they got. Never hard-deleted with the student (nothing is).
+  courseEnrollments  CourseEnrollment[]
+  courseProgress     CourseItemProgress[]
+  courseQuizAttempts CourseQuizAttempt[]
+
   @@index([status, lastActiveAt])
   @@index([batchYear, departmentCode, section])
 }
@@ -837,17 +843,31 @@ enum ProblemLockdown {
   RECX
 }
 
+/// Who may open a PUBLISHED problem (December 2026). An admin's switch, on
+/// the problem rather than a revision, so it applies at once:
+///   PUBLIC  everyone, as before -- the default.
+///   HIDDEN  no student: not listed, not openable, not runnable. A student
+///           with a live contest entry on it keeps it until the contest ends.
+///   COURSE  only through a course: students enrolled in a published course
+///           that includes it (and live contest entries). Never listed.
+/// Staff always may. Assessments pin their own version and never read it.
+enum ProblemVisibility {
+  PUBLIC
+  HIDDEN
+  COURSE
+}
+
 model Problem {
-  id                 String          @id @default(cuid())
-  slug               String          @unique
-  displayCode        String          @unique
+  id                 String            @id @default(cuid())
+  slug               String            @unique
+  displayCode        String            @unique
   title              String
   difficulty         Difficulty
-  status             ProblemStatus   @default(DRAFT)
-  liveVersionId      String?         @unique
-  liveVersion        ProblemVersion? @relation("LiveVersion", fields: [liveVersionId], references: [id])
+  status             ProblemStatus     @default(DRAFT)
+  liveVersionId      String?           @unique
+  liveVersion        ProblemVersion?   @relation("LiveVersion", fields: [liveVersionId], references: [id])
   /// Optimistic concurrency for publish (flip liveVersionId).
-  version            Int             @default(0)
+  version            Int               @default(0)
   /// Editorial opens to everyone (in PRACTICE) from this moment; null = never by date.
   editorialVisibleAt DateTime?
   /// Phase 16a. Withheld from NEW assessment papers because a reported
@@ -856,7 +876,7 @@ model Problem {
   /// required alongside it (CHECK `Problem_quality_hold_check`). It does
   /// not unpublish the problem, delist it or touch a single existing
   /// paper: a problem people are part-way through solving stays solvable.
-  qualityHold        Boolean         @default(false)
+  qualityHold        Boolean           @default(false)
   qualityHoldReason  String?
   qualityHeldById    String?
   qualityHeldAt      DateTime?
@@ -864,10 +884,12 @@ model Problem {
   /// NONE unless an admin turns it on for this one problem. On the
   /// problem, not a revision: it is how the problem is SAT, not what it
   /// says, so it changes without a new revision and applies at once.
-  lockdown           ProblemLockdown @default(NONE)
+  lockdown           ProblemLockdown   @default(NONE)
+  /// Who may open it once published (December 2026; see ProblemVisibility).
+  visibility         ProblemVisibility @default(PUBLIC)
   createdById        String?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   versions            ProblemVersion[]             @relation("ProblemVersions")
   examBrowserSittings ExamBrowserSitting[]
@@ -890,6 +912,7 @@ model Problem {
   notes               Note[]
   codeDrafts          CodeDraft[]
   dailyChallenges     DailyChallenge[]
+  courseItems         CourseItem[]
 
   @@index([status, difficulty, displayCode])
   /// Problem search (pg_trgm, created in migration 20261010001004).
@@ -2025,29 +2048,29 @@ model ProblemActivity {
 // ── Study plans, bookmarks, notes, notifications, drafts (Phase 3) ─────
 
 model StudyPlan {
-  id          String                @id @default(cuid())
-  slug        String                @unique
-  kind        StudyPlanKind
-  title       String
-  description String                @db.Text
-  published   Boolean               @default(false)
-  sortOrder   Int                   @default(0)
+  id             String                  @id @default(cuid())
+  slug           String                  @unique
+  kind           StudyPlanKind
+  title          String
+  description    String                  @db.Text
+  published      Boolean                 @default(false)
+  sortOrder      Int                     @default(0)
   /// Maintained: number of items in the plan.
-  itemsTotal  Int                   @default(0)
+  itemsTotal     Int                     @default(0)
   /// Owned by the seed (scripts/content/study-plans.ts): /admin edits of
   /// these plans would be overwritten on the next seed, so admin treats
   /// them as read-only. Set for the seeded plans by the Phase 4 migration.
-  seedManaged Boolean               @default(false)
+  seedManaged    Boolean                 @default(false)
   /// Who enrols students (StudyPlanEnrollmentMode). SELF unless an admin
   /// chose otherwise for a sheet.
   enrollmentMode StudyPlanEnrollmentMode @default(SELF)
-  createdById String?
-  updatedById String?
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @updatedAt
-  sections    StudyPlanSection[]
-  items       StudyPlanItem[]
-  enrollments StudyPlanEnrollment[]
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+  sections       StudyPlanSection[]
+  items          StudyPlanItem[]
+  enrollments    StudyPlanEnrollment[]
 }
 
 model StudyPlanSection {
@@ -5234,4 +5257,234 @@ model SecondFactorChallenge {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Courses (December 2026)
+//
+// An admin builds a course out of topics; a topic holds items, each one of a
+// learning material (a document shown page by page, or a video), an MCQ quiz
+// or a coding problem. Only an admin enrols a student (one by one, a class
+// or a named cohort, added once: a snapshot, like a staff-enrolled sheet);
+// a student sees nothing of a course they are not enrolled in, and nothing
+// of a course until it is published. Progress is one row per student and
+// item, written only by the server from heartbeats it can check; a coding
+// item is done when the problem is solved (UserProblemStatus), so nothing
+// is copied. Grades are computed on read (lib/courses/grades.ts).
+// ---------------------------------------------------------------------------
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CourseItemKind {
+  MATERIAL
+  QUIZ
+  PROBLEM
+}
+
+enum CourseMaterialKind {
+  DOCUMENT
+  VIDEO
+}
+
+/// A document is converted to page images by the converter service before a
+/// student can open it; a video is READY as soon as it is stored.
+enum CourseMaterialState {
+  PENDING
+  READY
+  FAILED
+}
+
+enum CourseQuizMode {
+  GRADED
+  PRACTICE
+}
+
+model Course {
+  id          String       @id @default(cuid())
+  slug        String       @unique
+  title       String
+  description String       @default("") @db.Text
+  status      CourseStatus @default(DRAFT)
+  /// A topic opens only once every required item of the topics before it is done.
+  sequential  Boolean      @default(false)
+  /// Share of the course score that graded quizzes carry, 0-100; coding
+  /// problems carry the rest. Re-spread when a course has only one kind
+  /// (CHECK `Course_quiz_weight_check`).
+  quizWeight  Int          @default(70)
+  publishedAt DateTime?
+  createdById String?
+  updatedById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  topics      CourseTopic[]
+  items       CourseItem[]
+  enrollments CourseEnrollment[]
+
+  @@index([status])
+}
+
+model CourseTopic {
+  id        String    @id @default(cuid())
+  courseId  String
+  course    Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  position  Int
+  title     String
+  summary   String    @default("") @db.Text
+  /// Hidden from students until an admin shows it.
+  hidden    Boolean   @default(false)
+  /// Opens to students at this moment; null = as soon as it is shown.
+  releaseAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  items CourseItem[]
+
+  @@index([courseId, position])
+}
+
+model CourseItem {
+  id        String         @id @default(cuid())
+  courseId  String
+  course    Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topicId   String
+  topic     CourseTopic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  position  Int
+  kind      CourseItemKind
+  title     String
+  /// Counts toward completion (and, for a sequential course, unlocking).
+  required  Boolean        @default(true)
+  /// PROBLEM items only (CHECK `CourseItem_problem_check`): a published
+  /// problem, public or course-only. Once per course.
+  problemId String?
+  problem   Problem?       @relation(fields: [problemId], references: [id])
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  material CourseMaterial?
+  quiz     CourseQuiz?
+  progress CourseItemProgress[]
+
+  @@unique([courseId, problemId])
+  @@index([topicId, position])
+  @@index([problemId])
+}
+
+model CourseMaterial {
+  id              String              @id @default(cuid())
+  itemId          String              @unique
+  item            CourseItem          @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  kind            CourseMaterialKind
+  /// The name the admin uploaded, shown to admins only.
+  fileName        String
+  mimeType        String
+  bytes           Int
+  sha256          String
+  state           CourseMaterialState @default(PENDING)
+  /// Pages rendered (DOCUMENT, once READY).
+  pageCount       Int?
+  /// Length of a VIDEO, read by the admin's browser at upload.
+  durationSeconds Int?
+  /// Time a student must spend in the viewer before it can count as done.
+  minSeconds      Int                 @default(120)
+  failure         String?
+  /// Converter bookkeeping: how often it was tried and when it was taken.
+  attempts        Int                 @default(0)
+  claimedAt       DateTime?
+  convertedAt     DateTime?
+  createdAt       DateTime            @default(now())
+
+  @@index([state, createdAt])
+}
+
+model CourseQuiz {
+  id               String         @id @default(cuid())
+  itemId           String         @unique
+  item             CourseItem     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  mode             CourseQuizMode
+  /// GRADED only; null = unlimited. PRACTICE is always unlimited.
+  maxAttempts      Int?
+  /// Minutes per attempt; null = untimed.
+  timeLimitMinutes Int?
+  passPercent      Int            @default(50)
+  /// Show the key and explanations once an attempt is submitted.
+  revealAnswers    Boolean        @default(true)
+  /// Shuffle questions and options per attempt.
+  shuffle          Boolean        @default(true)
+
+  questions CourseQuizQuestion[]
+  attempts  CourseQuizAttempt[]
+}
+
+model CourseQuizQuestion {
+  id             String     @id @default(cuid())
+  quizId         String
+  quiz           CourseQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  position       Int
+  stem           String     @db.Text
+  options        String[]
+  /// One index = single answer; more = choose all that apply. The key:
+  /// never sent to a student before their attempt is submitted.
+  correctIndexes Int[]
+  points         Int        @default(1)
+  explanation    String     @default("") @db.Text
+  createdAt      DateTime   @default(now())
+
+  @@index([quizId, position])
+}
+
+model CourseQuizAttempt {
+  id          String     @id @default(cuid())
+  quizId      String
+  quiz        CourseQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User       @relation(fields: [userId], references: [id])
+  courseId    String
+  startedAt   DateTime   @default(now())
+  /// startedAt + the time limit, fixed at start; null = untimed.
+  deadlineAt  DateTime?
+  /// The order this attempt shows: [{ q: questionId, o: [stored option index, ...] }].
+  layout      Json
+  submittedAt DateTime?
+  /// { [questionId]: stored option indexes chosen }.
+  answers     Json?
+  score       Float?
+  maxScore    Float?
+
+  @@index([quizId, userId])
+  @@index([userId, courseId])
+}
+
+model CourseEnrollment {
+  courseId     String
+  course       Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  enrolledById String?
+  enrolledAt   DateTime @default(now())
+
+  @@id([courseId, userId])
+  @@index([userId])
+}
+
+model CourseItemProgress {
+  userId        String
+  user          User       @relation(fields: [userId], references: [id])
+  itemId        String
+  item          CourseItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  courseId      String
+  /// Seconds credited in the viewer (document) or the player (video).
+  activeSeconds Int        @default(0)
+  /// Pages of a document seen, 1-based, ascending.
+  pagesSeen     Int[]      @default([])
+  lastPingAt    DateTime?
+  completedAt   DateTime?
+  updatedAt     DateTime   @updatedAt
+
+  @@id([userId, itemId])
+  @@index([courseId, userId])
 }

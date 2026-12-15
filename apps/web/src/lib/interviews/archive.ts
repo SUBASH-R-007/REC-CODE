@@ -45,7 +45,7 @@ export async function submitExperienceFor(userId: string, input: unknown): Promi
    */
   const problems = parsed.problemIds.length
     ? await db.problem.findMany({
-        where: { id: { in: parsed.problemIds }, status: "PUBLISHED" },
+        where: { id: { in: parsed.problemIds }, status: "PUBLISHED", visibility: "PUBLIC" },
         select: { id: true },
       })
     : [];

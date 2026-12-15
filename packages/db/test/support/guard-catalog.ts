@@ -899,7 +899,7 @@ export const DROPPED_GUARDS: ReadonlyArray<{
 ];
 
 /** The last migration whose CHECK constraints this list is complete for (later migrations add theirs here). */
-export const CHECK_CATALOG_THROUGH = "20261209100000_sheet_enrollment_mode";
+export const CHECK_CATALOG_THROUGH = "20261215110000_courses";
 
 /** Every hand-written CHECK constraint (Prisma generates none), by the migration that creates it. */
 export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; migration: string }> = [
@@ -1634,6 +1634,22 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["StudyPlan_staff_enrollment_sheet_only", "StudyPlan"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261209100000_sheet_enrollment_mode" })),
+  ...(
+    [
+      // 20261215110000_courses. Shapes the course editor and the quiz key
+      // must keep whatever writes them.
+      ["Course_quiz_weight_check", "Course"],
+      ["Course_title_check", "Course"],
+      ["CourseTopic_title_check", "CourseTopic"],
+      ["CourseItem_problem_check", "CourseItem"],
+      ["CourseItem_title_check", "CourseItem"],
+      ["CourseMaterial_numbers_check", "CourseMaterial"],
+      ["CourseMaterial_ready_check", "CourseMaterial"],
+      ["CourseQuiz_settings_check", "CourseQuiz"],
+      ["CourseQuizQuestion_shape_check", "CourseQuizQuestion"],
+      ["CourseItemProgress_seconds_check", "CourseItemProgress"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261215110000_courses" })),
 ];
 
 /**

@@ -74,6 +74,7 @@ export async function GET(request: Request): Promise<Response> {
     LEFT JOIN "UserProblemStatus" s ON s."problemId" = p."id" AND s."userId" = ${user.id}
     WHERE p."status" = 'PUBLISHED'
       AND p."liveVersionId" IS NOT NULL
+      AND p."visibility" = 'PUBLIC'
       AND (p."title" ILIKE ${contains} OR p."title" % ${q} OR p."displayCode" ILIKE ${prefix})
     ORDER BY (p."title" ILIKE ${prefix}) DESC, similarity(p."title", ${q}) DESC, p."displayCode" ASC
     LIMIT ${SEARCH_RESULT_LIMIT}

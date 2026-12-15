@@ -554,6 +554,30 @@ const EXEMPTIONS: readonly Exemption[] = [
     reason:
       "the answer script (Phase 13h.1), and the ONLY read of a submission's source in admin code. R5 is right about every other one -- a student's practice code is theirs -- and an exam answer handed in for marks is a different object: it is the script, and the examiner who awards the marks may read what they are awarding them for. Narrow by construction: only the submissions that count, only for a FINISHED sitting of an in-scope candidate, and only after the AuditLog row at SENSITIVE naming the candidate, which is written before any of these rows are fetched",
   },
+  {
+    file: "apps/web/src/server/actions/admin-courses.ts",
+    rule: "R1",
+    call: "courseEnrollment.count",
+    count: 1,
+    reason:
+      "deleteCourse (December 2026): a course anyone at all is enrolled in may not be deleted, whoever's scope they are in -- deleting it would take another department's students' progress with it. A bare count, refused or not; no student row is read or returned",
+  },
+  {
+    file: "apps/web/src/server/actions/admin-courses.ts",
+    rule: "R1",
+    call: "courseQuizAttempt.findMany",
+    count: 1,
+    reason:
+      "relayOpenAttempts (December 2026): when a quiz question's option count changes, EVERY open attempt on that quiz must be laid out afresh or it would point at options that are gone -- an integrity repair of shared content, not a read for the actor. Selects only id, layout and saved answers, and returns only a count",
+  },
+  {
+    file: "apps/web/src/server/actions/admin-courses.ts",
+    rule: "R4",
+    call: "courseQuizAttempt.update",
+    count: 1,
+    reason:
+      "the write half of relayOpenAttempts: re-lays out one question and clears only that question's saved choice in each open attempt found above, keyed by the attempt's own id",
+  },
 ];
 
 function applyExemptions(file: string, findings: Finding[]): { violations: Finding[]; stale: string[] } {

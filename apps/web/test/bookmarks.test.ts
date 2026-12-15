@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
-  problem: null as { id: string } | null,
+  problem: null as { id: string; visibility: string } | null,
   calls: [] as { op: string; args: unknown }[],
 }));
 
@@ -47,7 +47,7 @@ const { toggleBookmark } = await import("@/server/actions/bookmarks");
 
 beforeEach(() => {
   state.user = { id: "user-1" };
-  state.problem = { id: "prob-1" };
+  state.problem = { id: "prob-1", visibility: "PUBLIC" };
   state.calls = [];
 });
 
@@ -77,7 +77,7 @@ describe("toggleBookmark", () => {
     const result = await toggleBookmark({ problemId: " prob-1 ", bookmarked: true, userId: "someone-else" } as never);
     expect(result).toEqual({ ok: true, data: { bookmarked: true } });
     expect(state.calls).toEqual([
-      { op: "problem.findFirst", args: { where: { id: "prob-1", status: "PUBLISHED" }, select: { id: true } } },
+      { op: "problem.findFirst", args: { where: { id: "prob-1", status: "PUBLISHED" }, select: { id: true, visibility: true } } },
       {
         op: "bookmark.createMany",
         args: { data: [{ userId: "user-1", problemId: "prob-1" }], skipDuplicates: true },

@@ -4,7 +4,7 @@
 # the sets older than RECX_BACKUP_KEEP_DAYS removed only after a new one
 # verified. docs/DEPLOYMENT.md §8.
 [Unit]
-Description=REC Code backup set (database + test data)
+Description=REC Code backup set (database + test data + course files)
 After=docker.service
 Requires=docker.service
 
@@ -12,6 +12,7 @@ Requires=docker.service
 Type=oneshot
 Environment=RECX_BACKUP_DIR=/srv/recx/backups
 Environment=TESTDATA_DIR=/srv/recx/testdata
+Environment=COURSE_FILES_DIR=/srv/recx/course-files
 Environment=RECX_BACKUP_KEEP_DAYS=14
 ExecStart=/bin/bash -c 'set -euo pipefail; \
   export DATABASE_URL_DIRECT="$(cat /etc/recx/secrets/database_url_host)"; \

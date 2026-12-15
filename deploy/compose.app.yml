@@ -114,6 +114,8 @@ services:
       # their department, exactly as it did before downloads existed.
       EXAM_BROWSER_DOWNLOAD_DIR: /srv/exam-browser
       EXAM_BROWSER_SECRET_FILE: /run/secrets/exam_browser_secret
+      # Course material (December 2026), shared with the converter service.
+      COURSE_FILES_DIR: /srv/course-files
     volumes:
       # Read only, and into the WEB containers rather than the edge: the
       # super-admin's switch is read per request by the route that serves
@@ -121,6 +123,7 @@ services:
       # over a link. deploy/exam-browser/README.md is how a release gets
       # here. Both replicas mount the same directory.
       - ${RECX_EXAM_BROWSER_DIR:-./exam-browser/public}:/srv/exam-browser:ro
+      - ${RECX_COURSE_FILES_DIR:-/srv/recx/course-files}:/srv/course-files
     secrets:
       - database_url
       - ip_hash_pepper
@@ -167,6 +170,29 @@ services:
       - database_url_direct
       - smtp_url
     networks: [app, data, monitoring]
+    logging: *logging
+
+  # ── The course document converter: one (December 2026) ────────────────
+  # Dockerfile target `converter` (LibreOffice and poppler; the web image
+  # carries neither). Reads untrusted uploads, so it gets the database
+  # network only, a read-only root and a tmpfs for its scratch. It shares
+  # the course files store with the web replicas on this host.
+  converter:
+    image: ${RECX_CONVERTER_IMAGE:?set to the converter image@sha256:... built by CI (Dockerfile target converter)}
+    restart: unless-stopped
+    command: ["node", "apps/scheduler/dist/converter.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_DIRECT_FILE: /run/secrets/database_url_direct
+      COURSE_FILES_DIR: /srv/course-files
+    volumes:
+      - ${RECX_COURSE_FILES_DIR:-/srv/recx/course-files}:/srv/course-files
+    secrets:
+      - database_url_direct
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    networks: [data]
     logging: *logging
 
   # ── Redis: transport, with a floor under it ─────────────────────────────

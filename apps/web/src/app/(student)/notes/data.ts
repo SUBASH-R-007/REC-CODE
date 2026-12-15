@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { db } from "@/lib/db";
+import { LISTED_PROBLEM_WHERE } from "@/lib/problems/visibility";
 import { noteIdSchema } from "@/components/notes/note-schema";
 import type { NoteProblemOption } from "@/components/notes/note-editor";
 
@@ -10,7 +11,8 @@ import type { NoteProblemOption } from "@/components/notes/note-editor";
  * one (the page then 404s).
  */
 
-const PUBLISHED = { status: "PUBLISHED", liveVersionId: { not: null } } as const;
+/** A problem a note may be started from or linked to: listed (lib/problems/visibility.ts). */
+const PUBLISHED = LISTED_PROBLEM_WHERE;
 
 export interface OwnNote {
   id: string;
@@ -34,7 +36,7 @@ export const getOwnNote = cache(async (rawId: string, userId: string): Promise<O
       problemId: true,
       createdAt: true,
       updatedAt: true,
-      problem: { select: { slug: true, displayCode: true, title: true, status: true, liveVersionId: true } },
+      problem: { select: { slug: true, displayCode: true, title: true, status: true, liveVersionId: true, visibility: true } },
     },
   });
   if (!note) return null;
@@ -46,7 +48,7 @@ export const getOwnNote = cache(async (rawId: string, userId: string): Promise<O
           slug: problem.slug,
           displayCode: problem.displayCode,
           title: problem.title,
-          published: problem.status === "PUBLISHED" && problem.liveVersionId !== null,
+          published: problem.status === "PUBLISHED" && problem.liveVersionId !== null && problem.visibility !== "HIDDEN",
         }
       : null,
   };

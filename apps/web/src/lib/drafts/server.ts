@@ -1,6 +1,7 @@
 import "server-only";
 import { isSubmitLanguage, type SubmitLanguageKey } from "@recx/shared";
 import { db } from "@/lib/db";
+import { mayOpenProblemById } from "@/lib/problems/visibility";
 import { clampClientTime, type DraftSave } from "@/lib/drafts/schema";
 import { NotFoundError, RateLimitError } from "@/lib/errors";
 import { hitRateLimit } from "@/lib/rate-limit";
@@ -54,9 +55,11 @@ export async function saveServerDraft(userId: string, input: DraftSave, now: Dat
 
   const problem = await db.problem.findFirst({
     where: { id: input.problemId, status: "PUBLISHED", liveVersionId: { not: null } },
-    select: { id: true },
+    select: { id: true, visibility: true },
   });
-  if (!problem) throw new NotFoundError("That problem is not available.");
+  if (!problem || (problem.visibility !== "PUBLIC" && !(await mayOpenProblemById(userId, problem.id, now)))) {
+    throw new NotFoundError("That problem is not available.");
+  }
 
   const clientUpdatedAt = new Date(clampClientTime(input.clientUpdatedAt, now.getTime()));
   const key = { userId, problemId: problem.id, language: input.language };

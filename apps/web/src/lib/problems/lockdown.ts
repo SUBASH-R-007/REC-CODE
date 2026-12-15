@@ -10,6 +10,7 @@ import {
   type SebKeys,
   type SebVerdict,
 } from "@recx/shared";
+import type { ProblemVisibility } from "@recx/db";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { examBrowserVersionFloor, sebKeysFor } from "@/lib/exam/containment";
@@ -60,11 +61,17 @@ export const LOCKDOWN_MESSAGES: Readonly<Record<LockdownRefusal, string>> = Obje
   recx_required: "This problem can only be solved in REC Exam Browser. Open it from the problem page.",
 });
 
-/** The problem's id and lockdown, read fresh: a change applies on the next request. */
-export async function problemLockdownBySlug(
-  slug: string,
-): Promise<{ readonly id: string; readonly lockdown: ProblemLockdown } | null> {
-  return db.problem.findUnique({ where: { slug }, select: { id: true, lockdown: true } });
+/**
+ * The problem's id, lockdown and visibility, read fresh: a change applies on
+ * the next request. Visibility rides along because the same three places
+ * check it (lib/problems/visibility.ts).
+ */
+export async function problemLockdownBySlug(slug: string): Promise<{
+  readonly id: string;
+  readonly lockdown: ProblemLockdown;
+  readonly visibility: ProblemVisibility;
+} | null> {
+  return db.problem.findUnique({ where: { slug }, select: { id: true, lockdown: true, visibility: true } });
 }
 
 /** `APP_URL`, or null where the environment is not loaded (unit tests). */

@@ -8,16 +8,7 @@ import { CONTENT_ORIGIN_LABEL } from "@recx/shared/authoring";
 import { requirePageRole } from "@/lib/auth/guards";
 import { renderMarkdown } from "@/lib/markdown";
 import { getAdminProblem } from "@/server/queries/admin-problems";
-import {
-  CheckerForm,
-  DetailsForm,
-  HelpForm,
-  InteractorForm,
-  JudgingForm,
-  StarterCodeForm,
-  LockdownForm,
-  TopicsForm,
-} from "@/components/admin/problems/draft-forms";
+import { CheckerForm, DetailsForm, HelpForm, InteractorForm, JudgingForm, LockdownForm, StarterCodeForm, TopicsForm, VisibilityForm } from "@/components/admin/problems/draft-forms";
 import { COMPARE_MODE_OPTIONS, LANGUAGE_OPTIONS, ORIGIN_OPTIONS, TOPIC_OPTIONS, VERDICT_OPTIONS } from "@/components/admin/problems/options";
 import { DefectReports } from "@/components/admin/problems/defect-reports";
 import { ProblemNav } from "@/components/admin/problems/problem-nav";
@@ -328,6 +319,16 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
             />
             <CardBody>
               <LockdownForm problemId={problem.id} lockdown={problem.lockdown} />
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Visibility"
+              subtitle="Whether students can open this problem at all once it is published. Applies at once; assessments use their own papers and are not affected."
+            />
+            <CardBody>
+              <VisibilityForm problemId={problem.id} visibility={problem.visibility} />
             </CardBody>
           </Card>
 

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FilePlus2, Lock, Upload } from "lucide-react";
+import { EyeOff, FilePlus2, GraduationCap, Lock, Upload } from "lucide-react";
 import { ButtonLink, Card, cn, DifficultyBadge, EmptyState, Input, Select } from "@recx/design";
 import { REVIEW_STAGE_LABEL, REVIEW_STAGES } from "@recx/shared/authoring";
 import { requirePageRole } from "@/lib/auth/guards";
 import { listAdminProblems, parseStage } from "@/server/queries/admin-problems";
 import { StageBadge } from "@/components/admin/problems/stage-badge";
+import { VisibilityToggle } from "@/components/admin/problems/draft-forms";
 
 export const metadata: Metadata = { title: "Problems" };
 
@@ -138,7 +139,7 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
       ) : (
         <Card className="p-0">
           <div role="region" tabIndex={0} aria-label="Problems" className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-sm">
+            <table className="w-full min-w-[50rem] text-sm">
               <caption className="sr-only">
                 Problems, page {list.page} of {list.pageCount} ({list.total} in all)
               </caption>
@@ -159,6 +160,9 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
                   <th scope="col" className="px-4 py-3">
                     Updated
                   </th>
+                  <th scope="col" className="px-4 py-3">
+                    Students
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -175,6 +179,17 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
                         <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-xs font-medium text-primary">
                           <Lock className="h-3 w-3" aria-hidden />
                           {LOCKDOWN_LABEL[p.lockdown]}
+                        </span>
+                      ) : null}
+                      {p.visibility === "HIDDEN" ? (
+                        <span className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-medium text-warning">
+                          <EyeOff className="h-3 w-3" aria-hidden />
+                          Hidden from students
+                        </span>
+                      ) : p.visibility === "COURSE" ? (
+                        <span className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-xs font-medium text-primary">
+                          <GraduationCap className="h-3 w-3" aria-hidden />
+                          Course only
                         </span>
                       ) : null}
                     </td>
@@ -201,6 +216,15 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
                       )}
                     </td>
                     <td className="px-4 py-3 text-text-secondary">{DATE.format(p.updatedAt)}</td>
+                    <td className="px-4 py-3">
+                      {p.visibility === "COURSE" ? (
+                        <Link href={`/admin/problems/${p.id}`} className="text-xs text-text-secondary hover:text-primary hover:underline">
+                          Change
+                        </Link>
+                      ) : (
+                        <VisibilityToggle problemId={p.id} hidden={p.visibility === "HIDDEN"} title={p.title} />
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

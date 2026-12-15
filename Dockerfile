@@ -1,6 +1,8 @@
 # REC Code — the application image.
 #
-# One image, three entrypoints, which is what deploy/compose.app.yml expects:
+# One image, three entrypoints, which is what deploy/compose.app.yml expects
+# (plus a second, smaller target for the course document converter -- see
+# "The document converter" below):
 #
 #   node apps/web/server.js            the web app (2 replicas)
 #   node apps/scheduler/dist/main.js   the scheduler (exactly one)
@@ -84,6 +86,34 @@ RUN rm -rf /out/scheduler/node_modules/.prisma \
  && cp -r node_modules/.prisma /out/scheduler/node_modules/.prisma \
  && test -f /out/scheduler/node_modules/.prisma/client/default.js
 
+# ── The document converter (December 2026) ─────────────────────────────
+#
+# A target of its own, so LibreOffice is never in the web image:
+#
+#   docker build --target converter -t recx-converter:$(git rev-parse --short HEAD) .
+#
+# It turns uploaded course documents (Word, PowerPoint, Excel, OpenDocument,
+# PDF, …) into page images and nothing else: no compiler, no interpreter a
+# student's code could reach. It runs the scheduler bundle's second entry,
+# with the same production node_modules. Fonts: metric-compatible stand-ins
+# for the Office defaults (Carlito for Calibri, Caladea for Cambria,
+# Liberation for Arial/Times/Courier) so pages lay out as they were written,
+# and Noto for the Indic scripts. Stated BEFORE `runtime` so that a plain
+# `docker build` still produces the web image.
+FROM ${NODE_IMAGE} AS converter
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      poppler-utils fonts-dejavu-core fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core \
+ && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build --chown=node:node /src/apps/scheduler/dist ./apps/scheduler/dist
+COPY --from=build --chown=node:node /out/scheduler/node_modules ./apps/scheduler/node_modules
+COPY --from=build --chown=node:node /out/scheduler/package.json ./apps/scheduler/package.json
+USER node
+CMD ["node", "apps/scheduler/dist/converter.js"]
+
 # ── The image that ships ────────────────────────────────────────────────
 FROM ${NODE_IMAGE} AS runtime
 # openssl for the Prisma query engine; ca-certificates for TLS to S3 and SMTP.
@@ -123,8 +153,9 @@ COPY --from=build --chown=node:node /src/apps/judge-worker/dist ./apps/judge-wor
 COPY --from=build --chown=node:node /out/judge-worker/node_modules ./apps/judge-worker/node_modules
 COPY --from=build --chown=node:node /out/judge-worker/package.json ./apps/judge-worker/package.json
 
-# Nothing here writes to the filesystem: uploads spool to a tmpfs the compose
-# file mounts, and the test data lives in S3/MinIO.
+# Nothing here writes to the image's filesystem: uploads spool to a tmpfs the
+# compose file mounts, the test data lives in S3/MinIO (or the mounted local
+# store), and course files in the mounted COURSE_FILES_DIR.
 USER node
 EXPOSE 3000
 

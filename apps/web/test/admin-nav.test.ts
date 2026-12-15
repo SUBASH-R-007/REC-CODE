@@ -42,6 +42,9 @@ describe("admin navigation", () => {
           "/admin/aptitude",
           "/admin/sheets",
           "/admin/tracks",
+          // December 2026: courses beside sheets and tracks, the other
+          // things an admin builds for students to work through.
+          "/admin/courses",
           "/admin/contests",
           "/admin/assessments",
           "/admin/announcements",

@@ -12,7 +12,7 @@ import {
   updateDraftJudging,
   upsertStarterCode,
 } from "@/server/actions/admin-problem-content";
-import { previewStatement, setProblemLockdown, setProblemTopics } from "@/server/actions/admin-problems";
+import { previewStatement, setProblemLockdown, setProblemTopics, setProblemVisibility } from "@/server/actions/admin-problems";
 import { useActionRunner, useDraftSeq } from "./use-action";
 
 /**
@@ -649,5 +649,93 @@ export function LockdownForm({ problemId, lockdown }: { problemId: string; lockd
         Save
       </Button>
     </form>
+  );
+}
+
+type Visibility = "PUBLIC" | "HIDDEN" | "COURSE";
+
+const VISIBILITY_CHOICES: ReadonlyArray<{ value: Visibility; label: string; hint: string }> = [
+  { value: "PUBLIC", label: "Visible to students", hint: "As before. Listed under Problems once published, and open to every student." },
+  {
+    value: "HIDDEN",
+    label: "Hidden from students",
+    hint: "Off every list, search and recommendation, and no student can open, run or submit it, even published. Students in a live contest that uses it keep it until the contest ends. Show it again at any time.",
+  },
+  {
+    value: "COURSE",
+    label: "Course only",
+    hint: "Never listed under Problems. Only students enrolled in a published course that includes it can open it, from the course.",
+  },
+];
+
+/**
+ * Who may open this problem once it is published (December 2026). Applies
+ * at once; may be set before publishing so a course-only problem is never
+ * public for a moment.
+ */
+export function VisibilityForm({ problemId, visibility }: { problemId: string; visibility: Visibility }) {
+  const { run, pending, error } = useActionRunner();
+  const [choice, setChoice] = useState<Visibility>(visibility);
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => setProblemVisibility({ problemId, visibility: choice }), {
+          success: "Saved. Students see the change on their next page load.",
+        });
+      }}
+    >
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm font-medium text-text">Who can open this problem</legend>
+        {VISIBILITY_CHOICES.map((c) => (
+          <label key={c.value} className="flex items-start gap-2.5 rounded-xl border border-border p-3 text-sm text-text has-[:checked]:border-primary has-[:checked]:bg-primary-subtle">
+            <input
+              type="radio"
+              name="visibility"
+              value={c.value}
+              checked={choice === c.value}
+              onChange={() => setChoice(c.value)}
+              className="mt-0.5 h-4 w-4 accent-primary"
+            />
+            <span>
+              <span className="font-medium">{c.label}</span>
+              <span className="mt-0.5 block text-xs text-text-secondary">{c.hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <ErrorLine error={error} />
+      <Button type="submit" variant="outline" loading={pending} disabled={choice === visibility}>
+        Save
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * The one-click switch on the problems list: hide a public problem, or show
+ * a hidden one. A course-only problem is changed on its own page.
+ */
+export function VisibilityToggle({ problemId, hidden, title }: { problemId: string; hidden: boolean; title: string }) {
+  const { run, pending, error } = useActionRunner();
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        loading={pending}
+        aria-label={`${hidden ? "Show" : "Hide"} ${title} ${hidden ? "to" : "from"} students`}
+        onClick={() =>
+          run(() => setProblemVisibility({ problemId, visibility: hidden ? "PUBLIC" : "HIDDEN" }), {
+            success: hidden ? "Shown to students." : "Hidden from students.",
+          })
+        }
+      >
+        {hidden ? "Show" : "Hide"}
+      </Button>
+      <ErrorLine error={error} />
+    </span>
   );
 }

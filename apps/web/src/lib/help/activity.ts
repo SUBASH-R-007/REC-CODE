@@ -1,6 +1,7 @@
 import "server-only";
 import { campusDay } from "@recx/shared";
 import { db } from "@/lib/db";
+import { mayOpenProblemById } from "@/lib/problems/visibility";
 import { ACTIVITY_POLICY } from "@/lib/help/activity-policy";
 
 /**
@@ -59,9 +60,12 @@ export async function recordActivityPing(input: {
     // so even the opening claim is bounded by real time.
     const problem = await db.problem.findFirst({
       where: { id: problemId, status: "PUBLISHED", liveVersionId: { not: null } },
-      select: { id: true },
+      select: { id: true, visibility: true },
     });
-    if (!problem) return { status: "not-found" };
+    // Nor for a problem this student may not open (hidden or course-only).
+    if (!problem || (problem.visibility !== "PUBLIC" && !(await mayOpenProblemById(userId, problemId, now)))) {
+      return { status: "not-found" };
+    }
     const created = await db.problemActivity.createMany({
       data: [{ userId, problemId, activeSeconds: 0, lastPingAt: now }],
       skipDuplicates: true,

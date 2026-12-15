@@ -2,6 +2,7 @@ import "server-only";
 import type { VerdictDisplay } from "@recx/shared";
 import { campusDay, campusDayDate, isoWeekKey, recommend, solveXp, type Recommendation } from "@recx/shared";
 import { db } from "@/lib/db";
+import { LISTED_PROBLEM_WHERE } from "@/lib/problems/visibility";
 import { displayFor } from "@/lib/judge/view";
 import { loadRecommendExtras } from "@/server/queries/recommend";
 import {
@@ -27,7 +28,13 @@ import {
  * is not for pages: tests/repo/xp-ledger.test.ts).
  */
 
-const PUBLISHED = { status: "PUBLISHED", liveVersionId: { not: null } } as const;
+/**
+ * A problem to OFFER: published, live and public (lib/problems/visibility.ts).
+ * The student's own unfinished attempts use OPENABLE instead, which keeps a
+ * course-only problem they started in a course and drops only a hidden one.
+ */
+const PUBLISHED = LISTED_PROBLEM_WHERE;
+const OPENABLE = { status: "PUBLISHED", liveVersionId: { not: null }, visibility: { not: "HIDDEN" } } as const;
 const PROBLEM_REF = { id: true, slug: true, displayCode: true, title: true, difficulty: true } as const;
 
 /** Enrolled, unfinished plans searched for a "next item" (bounded). */
@@ -95,7 +102,7 @@ export async function getDashboard(userId: string, now: Date = new Date()): Prom
       select: { date: true, submissions: true, solved: true },
     }),
     db.userProblemStatus.findFirst({
-      where: { userId, status: "ATTEMPTED", problem: PUBLISHED },
+      where: { userId, status: "ATTEMPTED", problem: OPENABLE },
       orderBy: { lastAttemptAt: "desc" },
       select: { attempts: true, lastAttemptAt: true, problem: { select: PROBLEM_REF } },
     }),
@@ -107,6 +114,7 @@ export async function getDashboard(userId: string, now: Date = new Date()): Prom
             ...PROBLEM_REF,
             status: true,
             liveVersionId: true,
+            visibility: true,
             statuses: { where: { userId }, select: { status: true } },
           },
         },
@@ -136,7 +144,7 @@ export async function getDashboard(userId: string, now: Date = new Date()): Prom
         totalCases: true,
         createdAt: true,
         languageConfig: { select: { label: true } },
-        problem: { select: { slug: true, title: true, displayCode: true, status: true } },
+        problem: { select: { slug: true, title: true, displayCode: true, status: true, visibility: true } },
       },
     }),
     // A first problem to try: an Easy one never attempted, else any unsolved one.
@@ -190,7 +198,7 @@ export async function getDashboard(userId: string, now: Date = new Date()): Prom
 
   let daily: DailyCandidate | null = null;
   const dp = dailyRow?.problem;
-  if (dp && dp.status === "PUBLISHED" && dp.liveVersionId !== null) {
+  if (dp && dp.status === "PUBLISHED" && dp.liveVersionId !== null && dp.visibility === "PUBLIC") {
     const problem: ProblemRef = {
       id: dp.id,
       slug: dp.slug,
@@ -254,7 +262,7 @@ export async function getDashboard(userId: string, now: Date = new Date()): Prom
         slug: r.problem.slug,
         title: r.problem.title,
         displayCode: r.problem.displayCode,
-        published: r.problem.status === "PUBLISHED",
+        published: r.problem.status === "PUBLISHED" && r.problem.visibility !== "HIDDEN",
       },
     })),
     plans: enrollments.map((e) => ({

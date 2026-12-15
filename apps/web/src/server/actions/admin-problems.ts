@@ -21,7 +21,10 @@ import {
 } from "@/lib/authoring/schemas";
 import { createProblemWithDraft, setProblemTopics as setTopics, startRevision as openRevision } from "@/lib/authoring/lifecycle";
 import { approveVersion as approve, returnVersion, revokeApproval, submitVersionForReview, withdrawVersion } from "@/lib/authoring/review";
+import type { ProblemVisibility } from "@recx/db";
 import { db } from "@/lib/db";
+import { revalidateProblems } from "@/lib/problems/cache";
+import { PROBLEM_VISIBILITIES } from "@/lib/problems/visibility";
 import { ConflictError, NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
 import { requestIpHash } from "@/lib/ip";
 import {
@@ -42,6 +45,7 @@ import { renderMarkdown } from "@/lib/markdown";
  *   startRevision            problem.revision.created           NORMAL
  *   setProblemTopics         problem.topics.changed             NORMAL
  *   setProblemLockdown       problem.lockdown.changed           SENSITIVE (how students must open it)
+ *   setProblemVisibility     problem.visibility.changed         SENSITIVE (whether students may open it at all)
  *   submitForReview          problem.review.submitted           NORMAL (originality attestation required)
  *   withdrawFromReview       problem.review.withdrawn           NORMAL
  *   returnToDraft            problem.review.returned            NORMAL
@@ -170,6 +174,58 @@ export async function setProblemLockdown(input: {
     revalidatePath(`/problems/${before.slug}`);
     return { lockdown: data.lockdown };
   }, "setProblemLockdown");
+}
+
+const visibilitySchema = z
+  .object({
+    problemId: z.string().min(1).max(64),
+    visibility: z.enum(PROBLEM_VISIBILITIES),
+  })
+  .strict();
+
+/**
+ * Who may open one problem once it is published (December 2026): every
+ * student (PUBLIC), no student (HIDDEN) or only students enrolled in a
+ * course that has it (COURSE). On the Problem, not a revision, so it applies
+ * at once and needs no review; it may be set before publishing too, so a
+ * course-only problem is never public for a moment. The rule itself, and its
+ * two exceptions (staff, and a live contest entry), are in
+ * lib/problems/visibility.ts.
+ *
+ * SENSITIVE for the same reason as the lockdown: it decides who can work on
+ * a problem at all.
+ */
+export async function setProblemVisibility(input: {
+  problemId: string;
+  visibility: ProblemVisibility;
+}): Promise<ActionResult<{ visibility: ProblemVisibility }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole(...STAFF);
+    const data = visibilitySchema.parse(input);
+    const before = await db.problem.findUnique({
+      where: { id: data.problemId },
+      select: { slug: true, visibility: true },
+    });
+    if (!before) throw new NotFoundError("That problem was not found.");
+    if (before.visibility !== data.visibility) {
+      await db.problem.update({ where: { id: data.problemId }, data: { visibility: data.visibility } });
+      await audit({
+        actorId: actor.id,
+        action: "problem.visibility.changed",
+        entityType: "Problem",
+        entityId: data.problemId,
+        sensitivity: "SENSITIVE",
+        metadata: { from: before.visibility, to: data.visibility },
+        ipHash: await requestIpHash(),
+      });
+    }
+    revalidateProblem(data.problemId);
+    // The catalogue's company filter is cached under the problems tag.
+    revalidateProblems();
+    revalidatePath(`/problems/${before.slug}`);
+    revalidatePath("/admin/problems");
+    return { visibility: data.visibility };
+  }, "setProblemVisibility");
 }
 
 export async function submitForReview(input: {

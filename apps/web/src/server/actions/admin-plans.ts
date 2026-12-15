@@ -477,7 +477,13 @@ export async function addPlanItems(input: AddPlanItemsInput): Promise<ActionResu
       const section = await tx.studyPlanSection.findUnique({ where: { id: parsed.sectionId }, select: { planId: true } });
       if (!section || section.planId !== plan.id) throw new NotFoundError("That section was not found.");
       const problems = await tx.problem.findMany({
-        where: { displayCode: { in: codes, mode: "insensitive" }, status: "PUBLISHED", liveVersionId: { not: null } },
+        // Not a course-only problem: a sheet is not a course (December 2026).
+        where: {
+          displayCode: { in: codes, mode: "insensitive" },
+          status: "PUBLISHED",
+          liveVersionId: { not: null },
+          visibility: { not: "COURSE" },
+        },
         select: { id: true, displayCode: true },
       });
       const byCode = new Map(problems.map((p) => [p.displayCode.toUpperCase(), p]));

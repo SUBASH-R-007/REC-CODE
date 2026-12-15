@@ -2,7 +2,8 @@
 # Restore a backup set into a database (Phase 10e).
 #
 #   scripts/ops/restore.sh BACKUP_SET_DIR --into postgresql://…/recx_scratch
-#                                        [--testdata DIR] [--jobs N] [--force]
+#                                        [--testdata DIR] [--course-files DIR]
+#                                        [--jobs N] [--force]
 #
 # ── It verifies first, every time ──────────────────────────────────────────
 #
@@ -24,6 +25,7 @@ set -euo pipefail
 SET_DIR=""
 TARGET=""
 TESTDATA_OUT=""
+COURSE_FILES_OUT=""
 JOBS=4
 FORCE=0
 
@@ -31,6 +33,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --into) TARGET="$2"; shift 2 ;;
     --testdata) TESTDATA_OUT="$2"; shift 2 ;;
+    --course-files) COURSE_FILES_OUT="$2"; shift 2 ;;
     --jobs) JOBS="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
@@ -126,6 +129,18 @@ if [ -n "$TESTDATA_OUT" ]; then
 else
   printf '  testdata … SKIPPED (no --testdata): the database is restored WITHOUT its blobs.\n'
   printf '            A platform served from this state judges against test cases it cannot read.\n'
+fi
+
+# ── 5. The course files, if asked and if the set has them (December 2026) ──
+if [ -f "$SET_DIR/course-files.tar.zst" ]; then
+  if [ -n "$COURSE_FILES_OUT" ]; then
+    mkdir -p "$COURSE_FILES_OUT"
+    printf '  course files … '
+    zstd -d -q -c "$SET_DIR/course-files.tar.zst" | tar --extract --directory "$COURSE_FILES_OUT"
+    printf 'ok (%s)\n' "$COURSE_FILES_OUT"
+  else
+    printf '  course files … SKIPPED (no --course-files): course documents and videos are not restored.\n'
+  fi
 fi
 
 printf '\nrestored. Next: the drift check, against this database:\n'

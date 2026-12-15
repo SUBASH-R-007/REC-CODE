@@ -126,6 +126,8 @@ services:
       TOTP_ENCRYPTION_KEY_FILE: /run/secrets/totp_encryption_key
       # Published REC Exam Browser installers (deploy/exam-browser/README.md).
       EXAM_BROWSER_DOWNLOAD_DIR: /srv/exam-browser
+      # Course material (December 2026), shared with the converter service.
+      COURSE_FILES_DIR: /srv/course-files
       # The AI helper stays off without a key. To enable it, put the key in
       # RECX_CREDENTIALS_DIR/ai_api_key and uncomment this line and the two
       # matching `ai_api_key` lines below (docs/RUNBOOK.md §2.16).
@@ -135,6 +137,7 @@ services:
       # owns it (docs/DEPLOYMENT.md §5).
       - ${RECX_TESTDATA_DIR:-/srv/recx/testdata}:/srv/testdata
       - ${RECX_EXAM_BROWSER_DIR:-/srv/recx/exam-browser}:/srv/exam-browser:ro
+      - ${RECX_COURSE_FILES_DIR:-/srv/recx/course-files}:/srv/course-files
     secrets:
       - database_url
       - redis_url
@@ -187,6 +190,34 @@ services:
         condition: service_healthy
     mem_limit: 1g
     networks: [app, data]
+    logging: *logging
+
+  # ── The course document converter: one (December 2026) ────────────────
+  # Turns uploaded course documents into page images (Dockerfile target
+  # `converter`, which carries LibreOffice; the web image does not). It reads
+  # untrusted files, so: the database network only, a read-only root, its
+  # scratch in a tmpfs, and no secret but the direct database URL. It shares
+  # the course files store with the web replicas.
+  converter:
+    image: ${RECX_CONVERTER_IMAGE:?set to the converter image@sha256:... (docker build --target converter) — docs/RUNBOOK.md §2.38}
+    restart: unless-stopped
+    command: ["node", "apps/scheduler/dist/converter.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_DIRECT_FILE: /run/secrets/database_url_direct
+      COURSE_FILES_DIR: /srv/course-files
+    volumes:
+      - ${RECX_COURSE_FILES_DIR:-/srv/recx/course-files}:/srv/course-files
+    secrets:
+      - database_url_direct
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 1536m
+    networks: [data]
     logging: *logging
 
   # ── Redis: transport, reachable by the judge VM ─────────────────────────
@@ -281,7 +312,7 @@ networks:
   edge:
   # Caddy ↔ web ↔ scheduler ↔ Redis.
   app:
-  # web and scheduler ↔ Postgres.
+  # web, scheduler and the converter ↔ Postgres.
   data:
 
 volumes:

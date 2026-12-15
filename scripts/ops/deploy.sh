@@ -107,7 +107,7 @@ fi
 
 # ── 4. Pull, then one replica at a time ───────────────────────────────────
 note "pulling"
-docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" pull web scheduler | sed 's/^/    /'
+docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" pull web scheduler converter | sed 's/^/    /'
 
 replicas="$(docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" ps --format '{{.Name}}' web 2>/dev/null || true)"
 if [ -z "$replicas" ]; then
@@ -133,6 +133,10 @@ else
   done
   note "restarting the scheduler"
   docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --no-deps --force-recreate scheduler | sed 's/^/    /'
+  # The course document converter (December 2026): a document it was in the
+  # middle of is taken again once its claim goes stale.
+  note "restarting the converter"
+  docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --no-deps --force-recreate converter | sed 's/^/    /'
 fi
 
 note "DEPLOYED $IMAGE"

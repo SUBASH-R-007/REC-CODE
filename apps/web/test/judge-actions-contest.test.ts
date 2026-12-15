@@ -85,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.user.mockResolvedValue({ id: "user_1" });
   h.problem.mockResolvedValue({
+    visibility: "PUBLIC",
     id: "prob_1",
     status: "PUBLISHED",
     liveVersion: {

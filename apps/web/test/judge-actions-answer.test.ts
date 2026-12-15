@@ -47,6 +47,7 @@ const { submitSolution, runCode } = await import("@/server/actions/judge");
 
 function problemOf(ioMode: string) {
   h.problem.mockResolvedValue({
+    visibility: "PUBLIC",
     id: "prob_answer",
     status: "PUBLISHED",
     liveVersion: { id: "ver_1", ioMode, compareMode: "TOKEN", functionSignature: null, maxEditedLines: null },

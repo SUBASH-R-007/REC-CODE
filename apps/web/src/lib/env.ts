@@ -78,6 +78,15 @@ const shape = {
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   /** Private spool directory for problem-import uploads (default: <os tmpdir>/recx-imports). */
   IMPORT_SPOOL_DIR: z.string().optional(),
+  /**
+   * Course files (December 2026): every uploaded learning material, and the
+   * page images the converter renders from a document. Shared by the web
+   * replicas and the converter service; never served as a directory -- a
+   * student gets one page image or a video stream at a time, through a route
+   * that checks the enrolment (lib/courses/storage.ts). Default for
+   * development: <os tmpdir>/recx-course-files.
+   */
+  COURSE_FILES_DIR: z.string().optional(),
   /** Trust X-Forwarded-For from the reverse proxy (Caddy) only when set. */
   TRUST_PROXY: z
     .enum(["true", "false"])

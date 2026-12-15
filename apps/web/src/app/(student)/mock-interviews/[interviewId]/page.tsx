@@ -63,7 +63,7 @@ export default async function MockRoomPage({ params }: { params: Promise<{ inter
   const problems =
     role === "MENTOR"
       ? await db.problem.findMany({
-          where: { status: "PUBLISHED", liveVersionId: { not: null } },
+          where: { status: "PUBLISHED", liveVersionId: { not: null }, visibility: "PUBLIC" },
           orderBy: { displayCode: "asc" },
           take: 200,
           select: { id: true, displayCode: true, title: true, difficulty: true },

@@ -61,7 +61,9 @@ describe("shell navigation model", () => {
       // Phase 12c put Revision second in PRACTICE, directly after Problems:
       // revising IS practice, and a student who has to find it under their
       // own profile will not.
-      ["Practice", ["/problems", "/revision", "/sheets", "/learn"]],
+      // December 2026: Courses last, after Learn -- a course is staff-run
+      // learning, and a student only has one once an admin enrols them.
+      ["Practice", ["/problems", "/revision", "/sheets", "/learn", "/courses"]],
       // Contests arrived in Phase 5.
       ["Compete", ["/contests", "/leaderboard"]],
       // ASSESS was reserved empty for Phases 6-7; aptitude was its first

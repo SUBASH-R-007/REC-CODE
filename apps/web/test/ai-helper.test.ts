@@ -34,7 +34,7 @@ const h = vi.hoisted(() => {
     // No live sitting holds this problem (lib/exam/live-sitting.ts).
     assessmentAttempt: { findFirst: async () => null },
     platformSetting: { findUnique: vi.fn(async () => rows.setting) },
-    problem: { findUnique: vi.fn(async () => rows.problem) },
+    problem: { findUnique: vi.fn(async () => (rows.problem ? { visibility: "PUBLIC", ...rows.problem } : null)) },
     userProblemStatus: { findUnique: vi.fn(async () => rows.status) },
     problemActivity: { findUnique: vi.fn(async () => rows.activity) },
     problemVersion: {

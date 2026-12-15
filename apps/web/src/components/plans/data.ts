@@ -148,6 +148,7 @@ export async function getPlanDetail(slug: string, userId: string): Promise<PlanD
                   difficulty: true,
                   status: true,
                   liveVersionId: true,
+                  visibility: true,
                 },
               },
             },
@@ -185,7 +186,8 @@ export async function getPlanDetail(slug: string, userId: string): Promise<PlanD
         displayCode: item.problem.displayCode,
         title: item.problem.title,
         difficulty: item.problem.difficulty,
-        available: item.problem.status === "PUBLISHED" && item.problem.liveVersionId !== null,
+        available:
+          item.problem.status === "PUBLISHED" && item.problem.liveVersionId !== null && item.problem.visibility === "PUBLIC",
         solve,
       };
     });

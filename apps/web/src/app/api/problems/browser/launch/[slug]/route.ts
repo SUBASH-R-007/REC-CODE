@@ -2,6 +2,7 @@ import { examBrowserLaunchUrl } from "@recx/shared";
 import { requireActionUser } from "@/lib/auth/guards";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { mayOpenProblemById } from "@/lib/problems/visibility";
 import { AppError } from "@/lib/errors";
 import { mintLaunchToken } from "@/lib/exam/exam-browser";
 import { pageRequest } from "@/lib/exam/containment";
@@ -39,7 +40,12 @@ export async function POST(_request: Request, context: { params: Promise<{ slug:
     where: { slug },
     select: { id: true, status: true, lockdown: true },
   });
-  if (!problem || problem.status !== "PUBLISHED" || problem.lockdown !== "RECX") {
+  if (
+    !problem ||
+    problem.status !== "PUBLISHED" ||
+    problem.lockdown !== "RECX" ||
+    !(await mayOpenProblemById(userId, problem.id))
+  ) {
     return Response.json({ error: "That problem was not found." }, { status: 404, headers: noStore });
   }
 

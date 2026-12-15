@@ -90,7 +90,7 @@ async function readStats(userId: string) {
 const publishedCounts = cache(async (): Promise<Record<Difficulty, number>> => {
   const rows = await db.problem.groupBy({
     by: ["difficulty"],
-    where: { status: "PUBLISHED", liveVersionId: { not: null } },
+    where: { status: "PUBLISHED", liveVersionId: { not: null }, visibility: "PUBLIC" },
     _count: { _all: true },
   });
   const counts: Record<Difficulty, number> = { EASY: 0, MEDIUM: 0, HARD: 0 };
@@ -248,7 +248,9 @@ export function cohortMedianSql(problemIds: readonly string[]): Prisma.Sql {
 
 async function readTimeToSolve(userId: string): Promise<TimeToSolveRow[]> {
   const mine = await db.userProblemStatus.findMany({
-    where: { userId, status: "SOLVED", activeSecondsToSolve: { not: null } },
+    // Public problems only: a profile is seen by others, and a course-only
+    // or hidden problem's title is not theirs to read.
+    where: { userId, status: "SOLVED", activeSecondsToSolve: { not: null }, problem: { visibility: "PUBLIC" } },
     orderBy: { firstAcceptedAt: "desc" },
     take: TIME_TO_SOLVE_LIMIT,
     select: {
