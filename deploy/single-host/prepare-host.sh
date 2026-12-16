@@ -102,6 +102,12 @@ install -d /etc/chrony/conf.d
 echo "allow $BRIDGE_NET" > /etc/chrony/conf.d/recx-judge.conf
 systemctl restart chrony
 
+# Campus time for the host too: journal lines, file times and the 02:30
+# backup timer all read in IST. Containers set TZ themselves (compose);
+# Postgres stays UTC.
+step "time zone: Asia/Kolkata"
+timedatectl set-timezone Asia/Kolkata
+
 step "directories"
 install -d -m 0700 /etc/recx
 install -d -m 0755 /srv/recx

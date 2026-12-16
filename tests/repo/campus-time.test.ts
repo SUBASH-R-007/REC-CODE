@@ -91,6 +91,10 @@ describe("calendar days are campus days", () => {
 });
 
 describe("the deployed processes run in campus time", () => {
+  it("prepare-host.sh sets the host to Asia/Kolkata", () => {
+    expect(readRepoFile("deploy/single-host/prepare-host.sh")).toMatch(/^timedatectl set-timezone Asia\/Kolkata$/m);
+  });
+
   for (const file of ["deploy/compose.single-host.yml", "deploy/compose.app.yml"]) {
     const compose = readRepoFile(file);
     const service = (name: string) => {
