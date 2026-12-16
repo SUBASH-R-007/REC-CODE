@@ -1090,7 +1090,7 @@ drill.
 DATABASE_URL_DIRECT=... TESTDATA_DIR=.../storage/testdata \
   scripts/ops/backup.sh --out ~/recx-backups
 
-scripts/ops/verify-backup.sh ~/recx-backups/recx-backup-YYYYMMDDTHHMMSSZ
+scripts/ops/verify-backup.sh ~/recx-backups/recx-backup-YYYYMMDDTHHMMSS+0530
 ```
 
 A set is `database.dump` (pg_dump -Fc), `testdata.tar.zst` and

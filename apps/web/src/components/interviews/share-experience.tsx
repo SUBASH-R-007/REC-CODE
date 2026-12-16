@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Send } from "lucide-react";
 import { Button, Card, CardBody, CardHeader, Field, Input, Select, useToast } from "@recx/design";
 import {
+  campusYear,
   INTERVIEW_EARLIEST_YEAR,
   INTERVIEW_LIMITS,
   INTERVIEW_MODES,
@@ -44,7 +45,7 @@ export function ShareExperience({ problems }: { problems: Array<{ id: string; di
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  const thisYear = new Date().getFullYear();
+  const thisYear = campusYear(new Date());
   const [companyName, setCompanyName] = useState("");
   const [role, setRole] = useState("");
   const [mode, setMode] = useState<InterviewMode>("ON_CAMPUS");

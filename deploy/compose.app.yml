@@ -76,6 +76,10 @@ services:
     command: ["node", "apps/web/server.js"]
     environment:
       NODE_ENV: production
+      # Campus time (IST) for anything that formats a date without naming
+      # a zone. The app pins IST itself; this is the safety net. Postgres
+      # stays UTC: its timestamp columns hold UTC.
+      TZ: Asia/Kolkata
       PORT: "3000"
       APP_URL: ${RECX_APP_URL:?the public origin, e.g. https://code.rajalakshmi.edu.in}
       REDIS_URL: redis://redis:6379
@@ -161,6 +165,10 @@ services:
     command: ["node", "apps/scheduler/dist/main.js"]
     environment:
       NODE_ENV: production
+      # Campus time (IST) for anything that formats a date without naming
+      # a zone. The app pins IST itself; this is the safety net. Postgres
+      # stays UTC: its timestamp columns hold UTC.
+      TZ: Asia/Kolkata
       REDIS_URL: redis://redis:6379
       METRICS_PORT: "9101"
       MAIL_TRANSPORT: smtp
@@ -183,6 +191,10 @@ services:
     command: ["node", "apps/scheduler/dist/converter.js"]
     environment:
       NODE_ENV: production
+      # Campus time (IST) for anything that formats a date without naming
+      # a zone. The app pins IST itself; this is the safety net. Postgres
+      # stays UTC: its timestamp columns hold UTC.
+      TZ: Asia/Kolkata
       DATABASE_URL_DIRECT_FILE: /run/secrets/database_url_direct
       COURSE_FILES_DIR: /srv/course-files
     volumes:

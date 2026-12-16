@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { formatCampusClock } from "@recx/shared";
 
 /**
  * Keeps a staff page current while candidates are sitting (trial-run fix).
@@ -34,7 +35,7 @@ export function LiveRefresh({ active, seconds = 15 }: { readonly active: boolean
     <p className="flex flex-wrap items-center gap-2 text-xs text-muted" aria-live="polite">
       <span>
         {paused ? "Live updates paused." : `Updating every ${seconds} seconds while candidates are sitting.`} Last
-        updated {refreshedAt.toLocaleTimeString()}.
+        updated {formatCampusClock(refreshedAt)}.
       </span>
       <button
         type="button"

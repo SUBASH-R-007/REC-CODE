@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState } from "@recx/design";
-import { AT_RISK_QUIET_DAYS, formatCampusDay } from "@recx/shared";
+import { AT_RISK_QUIET_DAYS, campusDay, formatCampusDay } from "@recx/shared";
 import { requireMentorPage } from "@/lib/auth/guards";
 import { loadMentorScope } from "@/lib/auth/mentor-scope";
 import { myMentees } from "@/server/queries/mentor-mentees";
@@ -89,7 +89,7 @@ export default async function MentorPage() {
                   </dl>
 
                   <p className="mt-2 text-sm text-text-secondary">
-                    Assigned {formatCampusDay(mentee.assignedAt.toISOString().slice(0, 10))}:{" "}
+                    Assigned {formatCampusDay(campusDay(mentee.assignedAt))}:{" "}
                     &ldquo;{mentee.reason}&rdquo;
                   </p>
                 </li>

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Send } from "lucide-react";
 import { Button, Field, Textarea, useToast } from "@recx/design";
-import { WRITTEN_LIMITS, WRITTEN_NOTICES } from "@recx/shared";
+import { formatCampusClock, WRITTEN_LIMITS, WRITTEN_NOTICES } from "@recx/shared";
 import { saveWrittenDraft, submitWrittenAnswer } from "@/server/actions/written";
 
 const SAVE_AFTER_MS = 3_000;
@@ -100,7 +100,7 @@ export function AnswerForm({
           {saving
             ? "Saving…"
             : savedAt
-              ? `Draft saved at ${savedAt.toLocaleTimeString("en-IN")}`
+              ? `Draft saved at ${formatCampusClock(savedAt)}`
               : "Your draft saves itself as you write."}{" "}
           · {words} words
         </p>
