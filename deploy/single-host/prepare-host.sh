@@ -119,6 +119,7 @@ step "nightly backup timer (scripts/ops/backup.sh)"
 sed "s|@REPO@|$REPO|g" "$REPO/deploy/single-host/systemd/recx-backup.service" > /etc/systemd/system/recx-backup.service
 install -m 0644 "$REPO/deploy/single-host/systemd/recx-backup.timer" /etc/systemd/system/recx-backup.timer
 systemctl daemon-reload
-systemctl enable recx-backup.timer >/dev/null
+# --now: `enable` alone waits for the next boot to start it.
+systemctl enable --now recx-backup.timer >/dev/null
 
 step "done. Next: edit /etc/recx/single-host.env, then make-secrets.sh (docs/DEPLOYMENT.md §4–§5)."
