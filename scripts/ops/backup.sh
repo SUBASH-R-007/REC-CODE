@@ -67,7 +67,9 @@ for tool in pg_dump zstd sha256sum tar; do
   command -v "$tool" > /dev/null || { printf 'backup.sh: %s is not installed\n' "$tool" >&2; exit 2; }
 done
 
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+# Campus time (IST), with the offset in the name so it can't be misread:
+# recx-backup-20261216T083000+0530-nightly.
+STAMP="$(TZ=Asia/Kolkata date +%Y%m%dT%H%M%S%z)"
 SET_DIR="$OUT_ROOT/recx-backup-$STAMP${LABEL:+-$LABEL}"
 
 # Both or neither: anything that leaves this script early takes the directory

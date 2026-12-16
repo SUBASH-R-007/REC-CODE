@@ -76,7 +76,7 @@ export default async function SuperAuditPage({ searchParams }: { searchParams: P
       </Notice>
 
       <Card>
-        <CardHeader title={`Chain for ${shownDay}`} subtitle={`${head.rows.toLocaleString("en-IN")} row(s)`} />
+        <CardHeader title={`Chain for ${shownDay} (UTC day)`} subtitle={`${head.rows.toLocaleString("en-IN")} row(s)`} />
         <CardBody className="space-y-3">
           <p className="break-all font-mono text-xs text-text-secondary">Terminal hash {head.hash}</p>
           <AuditVerifyButton day={shownDay} />

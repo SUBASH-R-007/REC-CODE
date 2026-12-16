@@ -1,4 +1,4 @@
-import { isAptitudeArea } from "@recx/shared";
+import { campusDay, isAptitudeArea } from "@recx/shared";
 import { requireActionRole } from "@/lib/auth/guards";
 import { audit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
@@ -116,7 +116,7 @@ export async function GET(request: Request): Promise<Response> {
     },
   });
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = campusDay(new Date());
   return new Response(stream, {
     headers: {
       "content-type": "text/csv; charset=utf-8",

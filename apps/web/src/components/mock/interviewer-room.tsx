@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Play, Radio } from "lucide-react";
 import { Button, Card, CardBody, CardHeader, Field, Select, Textarea, useToast } from "@recx/design";
-import { MOCK_FEEDBACK_NOTICE, MOCK_INTERVIEW_LIMITS, MOCK_INTERVIEW_RATINGS, MOCK_INTERVIEW_RATING_LABEL, RATING_MAX, RATING_MIN } from "@recx/shared";
+import { formatCampusClock, MOCK_FEEDBACK_NOTICE, MOCK_INTERVIEW_LIMITS, MOCK_INTERVIEW_RATINGS, MOCK_INTERVIEW_RATING_LABEL, RATING_MAX, RATING_MIN } from "@recx/shared";
 import { finishMockInterview, startMockInterview } from "@/server/actions/mock-interviews";
 
 interface Mirror {
@@ -119,7 +119,7 @@ export function InterviewerRoom({
           {mirror && mirror.source ? (
             <>
               <p className="mb-2 text-xs text-muted">
-                {mirror.language} · last changed {new Date(mirror.updatedAt).toLocaleTimeString("en-IN")}
+                {mirror.language} · last changed {formatCampusClock(new Date(mirror.updatedAt))}
               </p>
               {/* Read-only by construction: a <pre>, not a disabled editor. */}
               <pre className="scroll-thin max-h-[28rem] overflow-auto rounded-xl border border-border bg-background p-3 font-mono text-sm">

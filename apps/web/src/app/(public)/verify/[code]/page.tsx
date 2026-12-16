@@ -4,6 +4,7 @@ import {
   TOPIC_LABEL,
   TOPICS,
   VERIFY_COPY,
+  campusDay,
   formatCampusDay,
   isExportCode,
   topicsTouched,
@@ -80,7 +81,7 @@ export default async function VerifyPage({ params }: { params: Promise<{ code: s
         </p>
         <p className="text-xs text-muted">
           Issued {formatCampusDay(payload.issuedOn)}
-          {row.expiresAt ? `, valid until ${formatCampusDay(row.expiresAt.toISOString().slice(0, 10))}` : ""}.
+          {row.expiresAt ? `, valid until ${formatCampusDay(campusDay(row.expiresAt))}` : ""}.
         </p>
       </section>
 

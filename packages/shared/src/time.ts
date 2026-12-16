@@ -62,6 +62,29 @@ export function formatCampusDay(day: string | null | undefined): string {
   return Number.isNaN(at.getTime()) ? "—" : DAY_FORMAT.format(at);
 }
 
+/**
+ * "14:05:09 IST" — a clock time on its own, for "last updated" and "saved
+ * at" lines. Pinned to campus time like everything above: these lines are
+ * drawn in the browser, and a browser's zone is whatever that machine was
+ * set to.
+ */
+const CLOCK_FORMAT = new Intl.DateTimeFormat("en-IN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+  timeZone: CAMPUS_TIME_ZONE,
+});
+
+export function formatCampusClock(date: Date | null | undefined): string {
+  return date && !Number.isNaN(date.getTime()) ? `${CLOCK_FORMAT.format(date)} IST` : "—";
+}
+
+/** The campus year containing `at`, e.g. 2026 — not the server's or the browser's. */
+export function campusYear(at: Date): number {
+  return Number(campusDay(at).slice(0, 4));
+}
+
 /** The campus day as a UTC-midnight Date, for @db.Date columns. */
 export function campusDayDate(at: Date): Date {
   return new Date(`${campusDay(at)}T00:00:00.000Z`);
