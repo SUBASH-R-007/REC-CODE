@@ -207,6 +207,8 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       // cohort scorable on it, which is the class of act this capability
       // already holds.
       "super-aptitude#publishAptitudeQuestion",
+      // December 2026: "Publish without review" for a whole import.
+      "super-aptitude#publishAptitudeImportWithoutReview",
     ],
     privileged: ["PROBLEM_DELETE", "VERSION_DELETE", "GLOBAL_REJUDGE"],
   },
@@ -769,6 +771,9 @@ export const STAFF_CAPABILITIES = deepFreeze([
       // being served, and "this question is wrong" must not wait.
       "admin-aptitude#retireAptitudeQuestion",
       "admin-aptitude#saveAptitudePassage",
+      // December 2026: which full mocks students see. Hiding one only stops
+      // new sittings, and showing one is refused while the bank cannot fill it.
+      "admin-aptitude#setMockPatternVisibility",
     ],
     routes: [
       "app/api/admin/aptitude/import/route.ts#POST",
@@ -784,6 +789,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "app/admin/aptitude/[questionId]/page.tsx",
       "app/admin/aptitude/import/page.tsx",
       "app/admin/aptitude/import/[importId]/page.tsx",
+      "app/admin/aptitude/mocks/page.tsx",
     ],
   },
   {

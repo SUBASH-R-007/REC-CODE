@@ -12,6 +12,7 @@ import {
   type AptitudeTopic,
 } from "@recx/shared";
 import { db } from "@/lib/db";
+import { patternsVisibleTo } from "@/lib/aptitude/pattern-visibility";
 import { APTITUDE_PUBLIC_SELECT } from "@/server/queries/aptitude-select";
 
 /**
@@ -112,7 +113,7 @@ export interface PatternCard {
 /** The published patterns, with this student's own history of each. */
 export async function patternCardsFor(userId: string): Promise<PatternCard[]> {
   const patterns = await db.mockPattern.findMany({
-    where: { status: "PUBLISHED" },
+    where: patternsVisibleTo(userId),
     orderBy: { slug: "asc" },
     select: {
       slug: true,
@@ -162,7 +163,7 @@ export async function patternCardsFor(userId: string): Promise<PatternCard[]> {
 /** One pattern's cover page: everything stated BEFORE the clock starts. */
 export async function patternCoverFor(slug: string, userId: string) {
   const pattern = await db.mockPattern.findFirst({
-    where: { slug, status: "PUBLISHED" },
+    where: { slug, ...patternsVisibleTo(userId) },
     select: {
       slug: true,
       name: true,

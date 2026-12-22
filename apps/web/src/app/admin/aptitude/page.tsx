@@ -83,6 +83,9 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
             <ButtonLink href="/admin/aptitude/import" size="sm" variant="secondary">
               Import a CSV
             </ButtonLink>
+            <ButtonLink href="/admin/aptitude/mocks" size="sm" variant="secondary">
+              Full mocks
+            </ButtonLink>
             {/* A plain anchor, not a Link: this is a download, and the route
                 answers with Content-Disposition: attachment so a browser
                 never renders an answer key inline. */}

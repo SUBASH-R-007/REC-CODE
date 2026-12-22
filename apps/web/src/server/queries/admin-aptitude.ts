@@ -10,6 +10,8 @@ import {
 } from "@recx/shared";
 import { db } from "@/lib/db";
 import { APTITUDE_ANSWER_SELECT } from "@/server/queries/aptitude-select";
+import { patternFillProblem } from "@/lib/aptitude/start";
+import { unpublishedFromImport } from "@/lib/aptitude/super-publish";
 
 /**
  * Staff reads of the aptitude question bank (Phase 7d).
@@ -327,3 +329,37 @@ export const APTITUDE_FILTER_OPTIONS = Object.freeze({
   topics: APTITUDE_TOPICS.map((topic) => ({ topic, label: APTITUDE_TOPIC_LABEL[topic] })),
   statuses: ["DRAFT", "IN_REVIEW", "PUBLISHED", "RETIRED"] as const,
 });
+
+/**
+ * Every full mock, for the admin who decides which ones students see
+ * (December 2026). A handful of patterns, so no paging; each carries whether
+ * today's published bank can fill it, which is the question an admin needs
+ * answered before pressing "Show to students".
+ */
+export async function listMockPatternsForAdmin() {
+  const patterns = await db.mockPattern.findMany({
+    orderBy: { slug: "asc" },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      funnelLabel: true,
+      status: true,
+      visibleToStudents: true,
+      totalQuestions: true,
+      totalTimeSec: true,
+      _count: { select: { sections: true, attempts: true } },
+    },
+  });
+  return Promise.all(
+    patterns.map(async (pattern) => ({
+      ...pattern,
+      fillProblem: pattern.status === "PUBLISHED" ? await patternFillProblem(pattern.id) : null,
+    })),
+  );
+}
+
+/** How many of one import's questions are still unpublished drafts. */
+export async function unpublishedCountForImport(importId: string): Promise<number> {
+  return (await unpublishedFromImport(db, importId)).length;
+}

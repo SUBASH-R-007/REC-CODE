@@ -508,7 +508,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `roles.manage` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
 | `settings.write` | super-admin | - | - | - | - | yes | 18 actions, 7 pages |
 | `accounts.status` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
-| `problems.lifecycle` | super-admin | - | - | - | - | yes | 5 actions |
+| `problems.lifecycle` | super-admin | - | - | - | - | yes | 6 actions |
 | `ratings.manage` | super-admin | - | - | - | - | yes | 1 action |
 | `integrity.overturn` | super-admin | - | - | - | - | yes | 1 action, 1 page |
 | `audit.readFull` | super-admin | - | - | - | - | yes | 1 action, 1 page |
@@ -534,7 +534,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `assessments.manage` | staff | - | - | yes | - | yes | 21 actions, 1 route, 6 pages |
 | `announcements.manage` | staff | - | - | yes | - | yes | 3 actions, 3 pages |
 | `accommodations.request` | staff | - | - | yes | - | yes | 2 actions, 3 pages |
-| `aptitude.authoring` | staff | - | - | yes | - | yes | 6 actions, 2 routes, 5 pages |
+| `aptitude.authoring` | staff | - | - | yes | - | yes | 7 actions, 2 routes, 6 pages |
 | `problems.author` | staff | - | - | yes | - | yes | 21 actions, 4 pages |
 | `problems.validate` | staff | - | - | yes | - | yes | 2 actions, 1 page |
 | `problems.review` | staff | - | - | yes | - | yes | 3 actions |

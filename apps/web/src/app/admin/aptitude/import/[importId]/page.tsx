@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@recx/design";
 import { requirePageRole } from "@/lib/auth/guards";
-import { getAptitudeImport } from "@/server/queries/admin-aptitude";
+import { getAptitudeImport, unpublishedCountForImport } from "@/server/queries/admin-aptitude";
+import { ImportPublishPanel } from "@/components/admin/aptitude/import-publish-panel";
 import { AdminPageHeader, TBODY_ROW, TD, TH, THEAD_ROW, TableFrame, formatDateTime } from "@/components/admin/admin-ui";
 
 export const metadata: Metadata = { title: "Import result" };
@@ -27,7 +28,7 @@ export default async function AptitudeImportResultPage({
   params: Promise<{ importId: string }>;
   searchParams: Promise<{ page?: string | string[] }>;
 }) {
-  await requirePageRole("ADMIN", "SUPER_ADMIN");
+  const actor = await requirePageRole("ADMIN", "SUPER_ADMIN");
   const { importId } = await params;
   const raw = (await searchParams).page;
   const page = Number((Array.isArray(raw) ? raw[0] : raw) ?? "1") || 1;
@@ -35,6 +36,8 @@ export default async function AptitudeImportResultPage({
   const result = await getAptitudeImport(importId, page);
   if (!result) notFound();
   const { import: record, rows } = result;
+  // Only a super admin publishes, so only a super admin is offered it.
+  const unpublished = actor.role === "SUPER_ADMIN" ? await unpublishedCountForImport(record.id) : 0;
 
   const issues = (value: unknown): Issue[] => (Array.isArray(value) ? (value as Issue[]) : []);
 
@@ -76,6 +79,8 @@ export default async function AptitudeImportResultPage({
           ))}
         </dl>
       )}
+
+      {unpublished > 0 ? <ImportPublishPanel importId={record.id} pending={unpublished} /> : null}
 
       {record.defaultTopic ? (
         <p className="text-sm text-text-secondary">

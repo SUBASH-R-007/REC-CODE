@@ -4229,6 +4229,11 @@ model MockPattern {
   modelledOnCompany     Boolean           @default(false)
   description           String
   status                MockPatternStatus @default(DRAFT)
+  /// Whether students see this mock (December 2026). A pattern is published
+  /// by the content script, but no mock reaches a student until an admin
+  /// adds it on /admin/aptitude/mocks; hiding one later stops new sittings
+  /// and lets a sitting already under way finish.
+  visibleToStudents     Boolean           @default(false)
   /// Maintained by recx_sync_pattern_totals; never aggregated on read.
   totalQuestions        Int               @default(0)
   totalTimeSec          Int               @default(0)

@@ -39,7 +39,8 @@ export default async function AptitudePage() {
       <header className="space-y-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">Aptitude</h1>
         <p className="max-w-3xl text-sm text-text-secondary">
-          Quantitative, logical and verbal practice, and full mocks. Every question has a worked explanation.
+          Quantitative, logical and verbal practice{patterns.length > 0 ? ", and full mocks" : ""}. Every question has a
+          worked explanation.
         </p>
         {attempted > 0 ? (
           <p className="text-sm text-text-secondary">
