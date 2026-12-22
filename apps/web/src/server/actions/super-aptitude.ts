@@ -5,7 +5,12 @@ import { z } from "zod";
 import { requireSuperAdmin } from "@/lib/auth/guards";
 import { audit, auditMany } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { publishImportWithoutReview, publishQuestion, type PublishedQuestion } from "@/lib/aptitude/super-publish";
+import {
+  publishImportWithoutReview,
+  publishQuestion,
+  publishSelectionWithoutReview,
+  type PublishedQuestion,
+} from "@/lib/aptitude/super-publish";
 import { NotFoundError, runAction, type ActionResult } from "@/lib/errors";
 
 /**
@@ -95,6 +100,39 @@ export async function publishAptitudeImportWithoutReview(
     revalidatePath(`/admin/aptitude/import/${parsed.importId}`);
     return { published: published.length, failed };
   }, "publishAptitudeImportWithoutReview");
+}
+
+const selectionSchema = z
+  .object({
+    /** A page of the bank list is 50 rows; 100 leaves room and still bounds the loop. */
+    questionIds: z.array(z.string().min(1).max(64)).min(1).max(100),
+    /** The checkbox: "I have checked these questions myself". */
+    confirm: z.literal(true),
+  })
+  .strict();
+
+/**
+ * Publish the questions a super admin ticked on the bank list, without a
+ * second reviewer (December 2026). The import page publishes a whole file;
+ * this publishes a hand-picked set, under the same gate, question by
+ * question, and reports every one that stayed a draft with its reason.
+ */
+export async function publishSelectedAptitudeQuestions(
+  input: unknown,
+): Promise<ActionResult<{ published: number; failed: Array<{ questionId: string; displayCode: string; message: string }> }>> {
+  return runAction(async () => {
+    const actor = await requireSuperAdmin();
+    const parsed = selectionSchema.parse(input);
+    const { published, failed } = await publishSelectionWithoutReview(db, {
+      actorId: actor.id,
+      questionIds: parsed.questionIds,
+      now: new Date(),
+    });
+    await auditMany(published.map((question) => publishedAudit(actor.id, question)));
+    revalidatePath("/admin/aptitude");
+    for (const question of published) revalidatePath(`/admin/aptitude/${question.id}`);
+    return { published: published.length, failed };
+  }, "publishSelectedAptitudeQuestions");
 }
 
 function publishedAudit(actorId: string, question: PublishedQuestion, importId?: string) {

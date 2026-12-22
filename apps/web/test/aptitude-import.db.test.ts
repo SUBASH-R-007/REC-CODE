@@ -69,6 +69,7 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
   let shared: typeof import("@recx/shared");
   let publish: typeof import("@/lib/aptitude/super-publish");
   let publishAptitudeImportWithoutReview: (typeof import("@/server/actions/super-aptitude"))["publishAptitudeImportWithoutReview"];
+  let publishSelectedAptitudeQuestions: (typeof import("@/server/actions/super-aptitude"))["publishSelectedAptitudeQuestions"];
 
   /** Thrown to roll a transaction back once its assertions have run. */
   class Rollback extends Error {}
@@ -154,7 +155,9 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
   beforeAll(async () => {
     ({ db } = await import("@/lib/db"));
     ({ runAptitudeImport } = await import("@/lib/aptitude/import"));
-    ({ publishAptitudeQuestion, publishAptitudeImportWithoutReview } = await import("@/server/actions/super-aptitude"));
+    ({ publishAptitudeQuestion, publishAptitudeImportWithoutReview, publishSelectedAptitudeQuestions } = await import(
+      "@/server/actions/super-aptitude"
+    ));
     publish = await import("@/lib/aptitude/super-publish");
     shared = await import("@recx/shared");
     authorId = await staff("author");
@@ -354,5 +357,61 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
       where: { id: { in: importedIds }, status: "PUBLISHED" },
     });
     expect(stillDraft).toBe(0);
+  }, 120_000);
+
+  it("publishes the questions ticked on the bank list, and reports each one it could not", async () => {
+    const outcome = await importCsv(csv({ rows: 3, withBadKey: false, batch: "picked" }), `${tag}-picked`);
+    expect(outcome.created).toBe(3);
+    const rows = await db.aptitudeQuestion.findMany({
+      where: { sourceBatch: `${tag}-picked` },
+      select: { id: true, displayCode: true },
+      orderBy: { displayCode: "asc" },
+    });
+    importedIds.push(...rows.map((row) => row.id));
+    const [good, short, untouched] = rows as [(typeof rows)[0], (typeof rows)[0], (typeof rows)[0]];
+    await db.aptitudeQuestion.update({ where: { id: short.id }, data: { explanation: "Too short." } });
+
+    await rolledBack(async (tx) => {
+      const result = await publish.publishSelectionWithoutReview(tx, {
+        actorId: authorId,
+        // A duplicate tick, and an id that does not exist.
+        questionIds: [good.id, short.id, good.id, "no-such-question"],
+        now: new Date(),
+      });
+      expect(result.published.map((question) => question.id)).toEqual([good.id]);
+      expect(result.failed).toHaveLength(2);
+      expect(result.failed.find((failure) => failure.questionId === short.id)!.message).toMatch(/explanation/i);
+      expect(result.failed.find((failure) => failure.questionId === short.id)!.displayCode).toBe(short.displayCode);
+      expect(result.failed.find((failure) => failure.questionId === "no-such-question")!.message).toMatch(/not found/i);
+
+      const after = await tx.aptitudeQuestion.findMany({
+        where: { id: { in: rows.map((row) => row.id) } },
+        select: { id: true, status: true },
+      });
+      const status = new Map(after.map((row) => [row.id, row.status]));
+      expect(status.get(good.id)).toBe("PUBLISHED");
+      expect(status.get(short.id)).toBe("DRAFT");
+      // Not ticked, so not touched.
+      expect(status.get(untouched.id)).toBe("DRAFT");
+
+      // Ticking it again is reported, not an error.
+      const again = await publish.publishSelectionWithoutReview(tx, {
+        actorId: authorId,
+        questionIds: [good.id],
+        now: new Date(),
+      });
+      expect(again.published).toHaveLength(0);
+      expect(again.failed[0]!.message).toMatch(/already published/i);
+    });
+
+    const after = await db.aptitudeQuestion.count({ where: { id: { in: rows.map((row) => row.id) }, status: "PUBLISHED" } });
+    expect(after).toBe(0);
+  }, 120_000);
+
+  it("will not publish a selection without the confirmation, or an empty one", async () => {
+    const one = await db.aptitudeQuestion.findFirstOrThrow({ where: { id: { in: importedIds } }, select: { id: true } });
+    expect((await publishSelectedAptitudeQuestions({ questionIds: [one.id] })).ok).toBe(false);
+    expect((await publishSelectedAptitudeQuestions({ questionIds: [], confirm: true })).ok).toBe(false);
+    expect(await db.aptitudeQuestion.count({ where: { id: { in: importedIds }, status: "PUBLISHED" } })).toBe(0);
   }, 120_000);
 });

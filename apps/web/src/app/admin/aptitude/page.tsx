@@ -9,6 +9,12 @@ import {
   listAptitudeQuestions,
   publishedPoolByTopic,
 } from "@/server/queries/admin-aptitude";
+import {
+  BulkPublishBar,
+  BulkPublishProvider,
+  SelectAllQuestions,
+  SelectQuestion,
+} from "@/components/admin/aptitude/bulk-publish";
 import { AdminPageHeader, TBODY_ROW, TD, TH, THEAD_ROW, TableFrame, formatDateTime } from "@/components/admin/admin-ui";
 
 export const metadata: Metadata = { title: "Aptitude bank" };
@@ -42,7 +48,7 @@ const one = (value: string | string[] | undefined): string | undefined =>
  * candidate discovers mid-sitting.
  */
 export default async function AdminAptitudePage({ searchParams }: { searchParams: SearchParams }) {
-  await requirePageRole("ADMIN", "SUPER_ADMIN");
+  const actor = await requirePageRole("ADMIN", "SUPER_ADMIN");
   const params = await searchParams;
 
   const area = one(params.area);
@@ -60,6 +66,12 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
     page: Number(one(params.page) ?? "1") || 1,
   });
   const pool = await publishedPoolByTopic();
+  // Ticking questions to publish them together is a super admin's, because
+  // publishing is (problems.lifecycle). Only an unpublished row can be ticked.
+  const canPublish = actor.role === "SUPER_ADMIN";
+  const selectable = canPublish
+    ? list.rows.filter((row) => row.status === "DRAFT" || row.status === "IN_REVIEW").map((row) => row.id)
+    : [];
 
   const link = (next: Record<string, string | undefined>) => {
     const query = new URLSearchParams();
@@ -156,62 +168,75 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
           description="Nothing matches those filters. Import a CSV or write a question."
         />
       ) : (
-        <TableFrame label="Aptitude questions">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Every aptitude question in the bank that matches the filters</caption>
-            <thead>
-              <tr className={THEAD_ROW}>
-                <th className={TH}>Code</th>
-                <th className={TH}>Topic</th>
-                <th className={TH}>Kind</th>
-                <th className={TH}>Status</th>
-                <th className={TH}>Working</th>
-                <th className={TH}>Served</th>
-                <th className={TH}>Accuracy</th>
-                <th className={TH}>Updated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.rows.map((row) => (
-                <tr key={row.id} className={TBODY_ROW}>
-                  <td className={TD}>
-                    <Link href={`/admin/aptitude/${row.id}`} className="font-medium text-primary underline">
-                      {row.displayCode}
-                    </Link>
-                  </td>
-                  <td className={TD}>
-                    <div>{row.topicLabel}</div>
-                    <div className="text-xs text-muted">{APTITUDE_AREA_LABEL[row.area]}</div>
-                  </td>
-                  <td className={TD}>{row.kind.toLowerCase().replaceAll("_", " ")}</td>
-                  <td className={TD}>
-                    <Badge tone={row.status === "PUBLISHED" ? "success" : row.status === "RETIRED" ? "default" : "info"}>
-                      {row.status.toLowerCase().replace("_", " ")}
-                    </Badge>
-                  </td>
-                  <td className={TD}>
-                    {/* The explanation is mandatory at publish, so a draft with
-                        none is a draft that cannot be published yet. */}
-                    {row.hasExplanation ? (
-                      <span className="text-text-secondary">Written</span>
-                    ) : (
-                      <span className="text-warning">Missing</span>
-                    )}
-                  </td>
-                  <td className={TD}>{row.timesServed}</td>
-                  <td className={TD}>
-                    {row.accuracyPercent === null ? (
-                      <span className="text-muted">—</span>
-                    ) : (
-                      <span>{row.accuracyPercent}%</span>
-                    )}
-                  </td>
-                  <td className={TD}>{formatDateTime(row.updatedAt)}</td>
+        <BulkPublishProvider selectable={selectable}>
+          {canPublish ? <BulkPublishBar /> : null}
+          <TableFrame label="Aptitude questions">
+            <table className="w-full text-sm">
+              <caption className="sr-only">Every aptitude question in the bank that matches the filters</caption>
+              <thead>
+                <tr className={THEAD_ROW}>
+                  {canPublish ? (
+                    <th className={TH}>
+                      <SelectAllQuestions />
+                    </th>
+                  ) : null}
+                  <th className={TH}>Code</th>
+                  <th className={TH}>Topic</th>
+                  <th className={TH}>Kind</th>
+                  <th className={TH}>Status</th>
+                  <th className={TH}>Working</th>
+                  <th className={TH}>Served</th>
+                  <th className={TH}>Accuracy</th>
+                  <th className={TH}>Updated</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableFrame>
+              </thead>
+              <tbody>
+                {list.rows.map((row) => (
+                  <tr key={row.id} className={TBODY_ROW}>
+                    {canPublish ? (
+                      <td className={TD}>
+                        {selectable.includes(row.id) ? <SelectQuestion id={row.id} label={row.displayCode} /> : null}
+                      </td>
+                    ) : null}
+                    <td className={TD}>
+                      <Link href={`/admin/aptitude/${row.id}`} className="font-medium text-primary underline">
+                        {row.displayCode}
+                      </Link>
+                    </td>
+                    <td className={TD}>
+                      <div>{row.topicLabel}</div>
+                      <div className="text-xs text-muted">{APTITUDE_AREA_LABEL[row.area]}</div>
+                    </td>
+                    <td className={TD}>{row.kind.toLowerCase().replaceAll("_", " ")}</td>
+                    <td className={TD}>
+                      <Badge tone={row.status === "PUBLISHED" ? "success" : row.status === "RETIRED" ? "default" : "info"}>
+                        {row.status.toLowerCase().replace("_", " ")}
+                      </Badge>
+                    </td>
+                    <td className={TD}>
+                      {/* The explanation is mandatory at publish, so a draft with
+                          none is a draft that cannot be published yet. */}
+                      {row.hasExplanation ? (
+                        <span className="text-text-secondary">Written</span>
+                      ) : (
+                        <span className="text-warning">Missing</span>
+                      )}
+                    </td>
+                    <td className={TD}>{row.timesServed}</td>
+                    <td className={TD}>
+                      {row.accuracyPercent === null ? (
+                        <span className="text-muted">—</span>
+                      ) : (
+                        <span>{row.accuracyPercent}%</span>
+                      )}
+                    </td>
+                    <td className={TD}>{formatDateTime(row.updatedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableFrame>
+        </BulkPublishProvider>
       )}
 
       {list.pageCount > 1 ? (
