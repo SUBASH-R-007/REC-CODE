@@ -1036,6 +1036,17 @@ wrote down:
   never sees a body this app has not already refused by size. Remove the
   entry when the zod 4 migration lands.
 
+* **GHSA-rwwr-mcmf-whxp — plist can recurse without bound parsing a binary
+  plist.** It reaches this repository only through electron-builder, which
+  builds the REC Exam Browser installer and pins `plist@3.1.0` exactly, in
+  its newest release too (26.18.0). The fix is plist **5**, an ES-module-only
+  rewrite that electron-builder does not load. What makes it safe meanwhile:
+  plist runs only on the build machine, never in the live site, and the
+  only plist it is handed is this repository's own checked-in XML
+  (`apps/exam-browser/build/entitlements.mac.plist`) — never a binary plist,
+  never one from outside. Remove the entry when electron-builder moves to a
+  patched plist.
+
 The check blocks now. `.github/workflows/ci.yml` runs
 `pnpm audit --audit-level=high` on the Linux runner before lint, so the next
 advisory is a failed build rather than a discovery.
@@ -1124,3 +1135,4 @@ list for two years.
 | A compromised judge host can forge results for jobs it claims | Medium | the residual risk of any remote judge; contained to claimed jobs | rejudge-on-second-node for assessments |
 | Sign-in rate limiter fails open when Redis is down | Low | §2: availability over strictness, Argon2id cost still applies | — |
 | zod memory exhaustion on oversized constrained collections (GHSA-mrhx-c7xc-m3w5) | High, bounded to Low here | §10d: there is no patched zod 3.x — the fix is zod 4, which validates every boundary in this repository and is a migration with its own gate. Meanwhile §10e means zod never sees a body the app has not already refused by size, so the collection it could be handed is bounded before it reaches the parser | the zod 4 migration lands; remove the id from `pnpm.auditConfig.ignoreGhsas` with it |
+| plist unbounded recursion on binary input (GHSA-rwwr-mcmf-whxp) | High, bounded to Low here | §10d: reached only through electron-builder, which pins plist 3.1.0 even in its newest release; the fix is plist 5, which it cannot load. plist runs only at installer build time and is handed only this repository's own XML entitlements file | electron-builder moves to a patched plist; remove the id from `pnpm.auditConfig.ignoreGhsas` with it |
