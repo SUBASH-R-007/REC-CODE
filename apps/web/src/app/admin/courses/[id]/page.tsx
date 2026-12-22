@@ -4,10 +4,13 @@ import { notFound } from "next/navigation";
 import { EyeOff, FileText, GraduationCap, ListChecks, PlayCircle, SquareCode, Users } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader } from "@recx/design";
 import { requireAdminScopePage } from "@/lib/auth/scope";
-import { getAdminCourse, type AdminCourseItem } from "@/server/queries/admin-courses";
+import { getAdminCourse, listCourseOptions, type AdminCourseItem } from "@/server/queries/admin-courses";
 import { AdminPageHeader, formatDateTime, istLocalInput } from "@/components/admin/admin-ui";
 import { AutoRefresh } from "@/components/admin/auto-refresh";
 import { CourseSettingsForm, CourseStatusPanel, DeleteCourseForm } from "@/components/admin/courses/course-forms";
+import { SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
+import { BulkCourseItemsBar } from "@/components/admin/courses/bulk-courses";
+import { CopyTopicForm, DuplicateCourseForm } from "@/components/admin/courses/course-tools";
 import { CourseStatusBadge, fileSize } from "@/components/admin/courses/course-badges";
 import {
   AddItemPanel,
@@ -100,8 +103,10 @@ export default async function AdminCoursePage({ params }: { params: Params }) {
   const { scope } = await requireAdminScopePage();
   const { id } = await params;
   if (!/^[a-z0-9]{1,64}$/.test(id)) notFound();
-  const course = await getAdminCourse(scope, id);
+  const [course, options] = await Promise.all([getAdminCourse(scope, id), listCourseOptions()]);
   if (!course) notFound();
+  // This course first, and offered even when it is archived.
+  const copyTargets = [{ id: course.id, title: course.title }, ...options.filter((c) => c.id !== course.id)];
   const now = new Date();
   const preparing = course.topics.some((t) => t.items.some((i) => i.material?.state === "PENDING"));
 
@@ -143,88 +148,103 @@ export default async function AdminCoursePage({ params }: { params: Params }) {
           Topics
         </h2>
         {course.topics.length === 0 ? <p className="text-sm text-text-secondary">No topics yet. Add the first one below.</p> : null}
-        {course.topics.map((topic, ti) => (
-          <Card key={topic.id}>
-            <CardBody className="space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="font-display text-base font-semibold">
-                    <span className="text-muted">{ti + 1}.</span> {topic.title}
-                  </h3>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {topic.hidden ? (
-                      <Badge tone="warning">
-                        <EyeOff className="h-3 w-3" aria-hidden /> Hidden from students
-                      </Badge>
-                    ) : null}
-                    {topic.releaseAt ? (
-                      <Badge tone={topic.releaseAt > now ? "info" : "default"}>
-                        {topic.releaseAt > now ? "Opens" : "Opened"} {formatDateTime(topic.releaseAt)}
-                      </Badge>
-                    ) : null}
+        <SelectionProvider rows={course.topics.flatMap((t) => t.items.map((i) => ({ id: i.id, label: i.title })))}>
+          <BulkCourseItemsBar topics={course.topics.map((t, i) => ({ id: t.id, title: `${i + 1}. ${t.title}` }))} />
+          {course.topics.map((topic, ti) => (
+            <Card key={topic.id}>
+              <CardBody className="space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-semibold">
+                      <span className="text-muted">{ti + 1}.</span> {topic.title}
+                    </h3>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {topic.hidden ? (
+                        <Badge tone="warning">
+                          <EyeOff className="h-3 w-3" aria-hidden /> Hidden from students
+                        </Badge>
+                      ) : null}
+                      {topic.releaseAt ? (
+                        <Badge tone={topic.releaseAt > now ? "info" : "default"}>
+                          {topic.releaseAt > now ? "Opens" : "Opened"} {formatDateTime(topic.releaseAt)}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {topic.summary ? <p className="mt-1 whitespace-pre-wrap text-sm text-text-secondary">{topic.summary}</p> : null}
                   </div>
-                  {topic.summary ? <p className="mt-1 whitespace-pre-wrap text-sm text-text-secondary">{topic.summary}</p> : null}
-                </div>
-                <TopicToolbar
-                  topicId={topic.id}
-                  title={topic.title}
-                  hidden={topic.hidden}
-                  first={ti === 0}
-                  last={ti === course.topics.length - 1}
-                  itemCount={topic.items.length}
-                />
-              </div>
-              <details className="rounded-xl border border-border p-3">
-                <summary className="cursor-pointer text-sm font-medium">Edit topic and release date</summary>
-                <div className="mt-3">
-                  <TopicEditForm
+                  <TopicToolbar
                     topicId={topic.id}
                     title={topic.title}
-                    summary={topic.summary}
-                    releaseAtLocal={topic.releaseAt ? istLocalInput(topic.releaseAt) : ""}
+                    hidden={topic.hidden}
+                    first={ti === 0}
+                    last={ti === course.topics.length - 1}
+                    itemCount={topic.items.length}
                   />
                 </div>
-              </details>
-              {topic.items.length > 0 ? (
-                <ul className="divide-y divide-border rounded-xl border border-border">
-                  {topic.items.map((item, ii) => (
-                    <li key={item.id} className="space-y-2 px-4 py-3">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0 space-y-1">
-                          <p className="flex items-center gap-2 text-sm font-medium">
-                            <ItemIcon item={item} />
-                            <span className="truncate">{item.title}</span>
-                            {!item.required ? <Badge tone="default">Optional</Badge> : null}
-                          </p>
-                          <ItemDetail item={item} courseId={course.id} />
-                          {item.material?.state === "FAILED" ? (
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-danger">
-                              <span>{item.material.failure ?? "The converter could not read this file."}</span>
-                              <RetryMaterialButton itemId={item.id} />
-                            </div>
-                          ) : null}
+                <details className="rounded-xl border border-border p-3">
+                  <summary className="cursor-pointer text-sm font-medium">Edit topic and release date</summary>
+                  <div className="mt-3">
+                    <TopicEditForm
+                      topicId={topic.id}
+                      title={topic.title}
+                      summary={topic.summary}
+                      releaseAtLocal={topic.releaseAt ? istLocalInput(topic.releaseAt) : ""}
+                    />
+                  </div>
+                </details>
+                <details className="rounded-xl border border-border p-3">
+                  <summary className="cursor-pointer text-sm font-medium">Copy this topic</summary>
+                  <div className="mt-3">
+                    <CopyTopicForm topicId={topic.id} title={topic.title} courseId={course.id} courses={copyTargets} />
+                  </div>
+                </details>
+                {topic.items.length > 0 ? (
+                  <ul className="divide-y divide-border rounded-xl border border-border">
+                    {topic.items.map((item, ii) => (
+                      <li key={item.id} className="space-y-2 px-4 py-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <p className="flex items-center gap-2 text-sm font-medium">
+                              <SelectRow id={item.id} />
+                              <ItemIcon item={item} />
+                              <span className="truncate">{item.title}</span>
+                              {!item.required ? <Badge tone="default">Optional</Badge> : null}
+                              {item.hidden ? (
+                                <Badge tone="warning">
+                                  <EyeOff className="h-3 w-3" aria-hidden /> Hidden from students
+                                </Badge>
+                              ) : null}
+                            </p>
+                            <ItemDetail item={item} courseId={course.id} />
+                            {item.material?.state === "FAILED" ? (
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-danger">
+                                <span>{item.material.failure ?? "The converter could not read this file."}</span>
+                                <RetryMaterialButton itemId={item.id} />
+                              </div>
+                            ) : null}
+                          </div>
+                          <ItemToolbar itemId={item.id} title={item.title} hidden={item.hidden} first={ii === 0} last={ii === topic.items.length - 1} />
                         </div>
-                        <ItemToolbar itemId={item.id} title={item.title} first={ii === 0} last={ii === topic.items.length - 1} />
-                      </div>
-                      <details>
-                        <summary className="cursor-pointer text-xs text-text-secondary">Edit</summary>
-                        <div className="mt-2">
-                          <ItemEditForm
-                            itemId={item.id}
-                            title={item.title}
-                            required={item.required}
-                            minSeconds={item.material?.kind === "DOCUMENT" ? item.material.minSeconds : null}
-                          />
-                        </div>
-                      </details>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <AddItemPanel topicId={topic.id} />
-            </CardBody>
-          </Card>
-        ))}
+                        <details>
+                          <summary className="cursor-pointer text-xs text-text-secondary">Edit</summary>
+                          <div className="mt-2">
+                            <ItemEditForm
+                              itemId={item.id}
+                              title={item.title}
+                              required={item.required}
+                              minSeconds={item.material?.kind === "DOCUMENT" ? item.material.minSeconds : null}
+                            />
+                          </div>
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <AddItemPanel topicId={topic.id} />
+              </CardBody>
+            </Card>
+          ))}
+        </SelectionProvider>
         <Card>
           <CardBody>
             <AddTopicForm courseId={course.id} />
@@ -242,6 +262,13 @@ export default async function AdminCoursePage({ params }: { params: Params }) {
             sequential={course.sequential}
             quizWeight={course.quizWeight}
           />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="Duplicate" subtitle="For another batch or section, or to try changes without touching this one." />
+        <CardBody>
+          <DuplicateCourseForm courseId={course.id} title={course.title} />
         </CardBody>
       </Card>
 

@@ -195,7 +195,12 @@ export default async function SubmissionPage({ params }: Params) {
         {detail.source !== null ? (
           <SourceView source={detail.source} language={detail.editorLanguage} label={`Submitted code, ${view.languageLabel}`} />
         ) : detail.sourceWithheld ? (
-          <p className="text-sm text-text-secondary">Only the student and super-admins can see the code of a submission.</p>
+          <p className="text-sm text-text-secondary">
+            Staff read a student&apos;s code in the admin console, where each read is recorded.{" "}
+            <Link href={`/admin/submissions/${view.id}` as never} prefetch={false} className="font-medium text-primary hover:underline">
+              Open it there
+            </Link>
+          </p>
         ) : (
           <p className="text-sm text-text-secondary">The code of this submission has been archived and is no longer shown here.</p>
         )}

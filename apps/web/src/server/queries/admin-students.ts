@@ -8,8 +8,8 @@ import { filtersToWhere, STUDENT_PAGE_SIZE, type StudentFilters } from "@/lib/ad
 /**
  * Read side of /admin/students. Every query is shaped by the viewer's scope
  * (scopedStudentWhere) or keyed by a ScopedStudent the page already resolved
- * through requireScopedStudentPage. Submissions are metadata only — never
- * source — and notes and drafts are never read (tests/repo/admin-scope.test.ts).
+ * through requireScopedStudentPage. Submissions here are metadata only (their
+ * code is read, audited, by queries/admin-submissions.ts), and notes and drafts are never read (tests/repo/admin-scope.test.ts).
  */
 
 export interface StudentListRow {

@@ -9,7 +9,8 @@ import { standingOf, type CourseStructure, type StudentRows, type StudentStandin
  *
  * The one rule: a student sees a course only when it is PUBLISHED and an
  * admin enrolled them. A topic shows once it is released (not hidden, and
- * past its date if it has one); in a sequential course a released topic
+ * past its date if it has one), without the items an admin hid one by one;
+ * in a sequential course a released topic
  * stays locked until the required items before it are done. Staff (ADMIN,
  * SUPER_ADMIN) may open any course, draft included, as a preview: nothing
  * they do there is recorded.
@@ -34,6 +35,7 @@ const ITEM_SELECT = {
   kind: true,
   title: true,
   required: true,
+  hidden: true,
   position: true,
   problemId: true,
   problem: { select: { slug: true, displayCode: true, title: true, difficulty: true, status: true, liveVersionId: true, visibility: true } },
@@ -78,6 +80,8 @@ export interface CourseItemView {
   readonly kind: CourseItemKind;
   readonly title: string;
   readonly required: boolean;
+  /** Hidden on its own. Only staff ever get an item with this set. */
+  readonly hidden: boolean;
   readonly problem: {
     readonly id: string;
     readonly slug: string;
@@ -153,6 +157,7 @@ function viewOf(row: CourseRow): CourseView {
           kind: i.kind,
           title: i.title,
           required: i.required,
+          hidden: i.hidden,
           problem:
             i.problem && i.problemId
               ? {
@@ -189,6 +194,11 @@ export async function readCourseView(courseId: string): Promise<CourseView | nul
   return row ? viewOf(row) : null;
 }
 
+/** The course without the items hidden one by one: what a student is given. */
+function withoutHiddenItems(course: CourseView): CourseView {
+  return { ...course, topics: course.topics.map((t) => ({ ...t, items: t.items.filter((i) => !i.hidden) })) };
+}
+
 /** The shape the calculator needs. */
 export function structureOf(course: CourseView): CourseStructure {
   return {
@@ -202,6 +212,7 @@ export function structureOf(course: CourseView): CourseStructure {
         id: i.id,
         kind: i.kind,
         required: i.required,
+        hidden: i.hidden,
         problemId: i.problem?.id ?? null,
         quiz: i.quiz ? { mode: i.quiz.mode, maxScore: i.quiz.maxScore } : null,
       })),
@@ -285,7 +296,7 @@ export async function courseForViewer(viewer: Viewer, where: { slug: string } | 
     });
     if (!enrolled) return null;
   }
-  const course = viewOf(row);
+  const course = preview ? viewOf(row) : withoutHiddenItems(viewOf(row));
   const rows = await ownRows(viewer.id, course);
   return { course, rows, standing: standingOf(structureOf(course), rows, now), preview };
 }
@@ -299,7 +310,8 @@ export interface ViewerItem extends ViewerCourse {
 
 /**
  * One item as this viewer may open it, or null when they may not see it at
- * all: not their course, or a topic that is hidden or not yet released.
+ * all: not their course, a hidden item, or a topic that is hidden or not
+ * yet released.
  * `locked` is separate on purpose -- the page says why, an action refuses.
  */
 export async function itemForViewer(viewer: Viewer, itemId: string, now = new Date()): Promise<ViewerItem | null> {
@@ -336,7 +348,7 @@ export async function enrolledCourses(userId: string, now = new Date()): Promise
   for (const e of enrolments) {
     const row = await readCourseRow({ id: e.courseId });
     if (!row) continue;
-    const course = viewOf(row);
+    const course = withoutHiddenItems(viewOf(row));
     const rows = await ownRows(userId, course);
     const standing = standingOf(structureOf(course), rows, now);
     out.push({
@@ -383,6 +395,7 @@ export async function materialAccess(viewer: Viewer, itemId: string, now = new D
       id: true,
       courseId: true,
       kind: true,
+      hidden: true,
       topic: { select: { hidden: true, releaseAt: true } },
       course: {
         select: {
@@ -398,7 +411,7 @@ export async function materialAccess(viewer: Viewer, itemId: string, now = new D
   });
   if (!item || item.kind !== "MATERIAL" || !item.material) return { ok: false, reason: "not-found" };
   if (!preview) {
-    if (item.course.status !== "PUBLISHED" || item.course.enrollments.length === 0 || !topicReleased(item.topic, now)) {
+    if (item.hidden || item.course.status !== "PUBLISHED" || item.course.enrollments.length === 0 || !topicReleased(item.topic, now)) {
       return { ok: false, reason: "not-found" };
     }
     if (item.course.sequential) {

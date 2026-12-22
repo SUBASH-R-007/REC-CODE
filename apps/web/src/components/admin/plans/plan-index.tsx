@@ -3,6 +3,7 @@ import { Lock } from "lucide-react";
 import type { StudyPlanKind } from "@recx/db";
 import { Badge } from "@recx/design";
 import type { AdminPlanRow } from "@/server/queries/admin-plans";
+import { SelectAllRows, SelectRow } from "@/components/admin/bulk/selection";
 import { TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDate } from "@/components/admin/admin-ui";
 
 export const ADMIN_PLAN_PATH: Record<StudyPlanKind, "/admin/sheets" | "/admin/tracks"> = {
@@ -34,7 +35,7 @@ export function PlanStateBadges({
   );
 }
 
-/** Every plan of one kind with its state and the enrolments of the viewer's students. */
+/** Every plan of one kind with its state and the enrolments of the viewer's students. Inside a SelectionProvider. */
 export function PlanIndex({ kind, plans, noun }: { kind: StudyPlanKind; plans: AdminPlanRow[]; noun: string }) {
   return (
     <TableFrame label={`${noun}s`}>
@@ -42,6 +43,9 @@ export function PlanIndex({ kind, plans, noun }: { kind: StudyPlanKind; plans: A
         <caption className="sr-only">{`Every ${noun}`}</caption>
         <thead>
           <tr className={THEAD_ROW}>
+            <th scope="col" className={TH}>
+              <SelectAllRows label="Select every row" />
+            </th>
             <th scope="col" className={TH}>
               Title
             </th>
@@ -65,6 +69,9 @@ export function PlanIndex({ kind, plans, noun }: { kind: StudyPlanKind; plans: A
         <tbody>
           {plans.map((p) => (
             <tr key={p.id} className={TBODY_ROW}>
+              <td className={TD}>
+                <SelectRow id={p.id} />
+              </td>
               <th scope="row" className={`${TD} text-left font-normal`}>
                 <Link href={`${ADMIN_PLAN_PATH[kind]}/${p.id}` as never} className="font-medium hover:text-primary hover:underline">
                   {p.title}

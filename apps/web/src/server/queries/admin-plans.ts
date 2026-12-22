@@ -109,6 +109,41 @@ export interface AdminPlanDetail {
   completedInScope: number;
 }
 
+export interface PlanSectionOption {
+  readonly kind: StudyPlanKind;
+  readonly planId: string;
+  readonly planTitle: string;
+  readonly sectionId: string;
+  readonly sectionTitle: string;
+}
+
+/** Every section of every sheet and track staff may edit, for "add to a sheet" pickers. A seed-managed plan is read-only, so not offered. */
+export async function listPlanSectionOptions(): Promise<PlanSectionOption[]> {
+  const sections = await db.studyPlanSection.findMany({
+    where: { plan: { seedManaged: false } },
+    orderBy: [{ plan: { kind: "asc" } }, { plan: { title: "asc" } }, { sortOrder: "asc" }],
+    take: 2_000,
+    select: { id: true, title: true, plan: { select: { id: true, title: true, kind: true } } },
+  });
+  return sections.map((s) => ({
+    kind: s.plan.kind,
+    planId: s.plan.id,
+    planTitle: s.plan.title,
+    sectionId: s.id,
+    sectionTitle: s.title,
+  }));
+}
+
+/** The sheets staff enrol students on, for "enroll on a sheet" pickers. */
+export async function listStaffSheetOptions(): Promise<Array<{ id: string; title: string }>> {
+  return db.studyPlan.findMany({
+    where: { kind: "SHEET", enrollmentMode: "STAFF", seedManaged: false },
+    orderBy: { title: "asc" },
+    take: 1_000,
+    select: { id: true, title: true },
+  });
+}
+
 /** The plan with its sections and items, or null when it does not exist or is of another kind. */
 export async function getPlanForEdit(
   id: string,

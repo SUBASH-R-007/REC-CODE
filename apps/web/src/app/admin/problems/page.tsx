@@ -2,9 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { EyeOff, FilePlus2, GraduationCap, Lock, Upload } from "lucide-react";
 import { ButtonLink, Card, cn, DifficultyBadge, EmptyState, Input, Select } from "@recx/design";
+import { TOPICS, TOPIC_LABEL } from "@recx/shared";
 import { REVIEW_STAGE_LABEL, REVIEW_STAGES } from "@recx/shared/authoring";
-import { requirePageRole } from "@/lib/auth/guards";
-import { listAdminProblems, parseStage } from "@/server/queries/admin-problems";
+import { requireAdminScopePage } from "@/lib/auth/scope";
+import { PROBLEM_VISIBILITIES } from "@/lib/problems/visibility";
+import { listCourseTopicOptions } from "@/server/queries/admin-courses";
+import { listPlanSectionOptions } from "@/server/queries/admin-plans";
+import { listAdminProblems, parseStage, PROBLEM_PAGE_SIZES } from "@/server/queries/admin-problems";
+import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
+import { BulkProblemsBar } from "@/components/admin/problems/bulk-problems";
 import { StageBadge } from "@/components/admin/problems/stage-badge";
 import { VisibilityToggle } from "@/components/admin/problems/draft-forms";
 
@@ -17,6 +23,15 @@ const LOCKDOWN_LABEL = {
   RECX: "REC Exam Browser",
 } as const;
 
+const LOCKDOWNS = ["NONE", "RESTRICTED", "SEB", "RECX"] as const;
+
+const VISIBILITY_LABEL = { PUBLIC: "Shown to students", HIDDEN: "Hidden from students", COURSE: "Course only" } as const;
+
+/** The value if it is one of the allowed ones, else null (a hand-typed URL is a filter not applied). */
+function oneOf<T extends string>(allowed: readonly T[], value: string): T | null {
+  return (allowed as readonly string[]).includes(value) ? (value as T) : null;
+}
+
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -25,22 +40,37 @@ const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", 
 
 /**
  * Problem authoring: every problem with its live revision and open draft,
- * filterable by review stage (the review queue), title and difficulty.
+ * filterable by review stage (the review queue), title, difficulty, topic,
+ * who can see it and how it opens. Ticked rows can be changed together
+ * (December 2026).
  */
 export default async function AdminProblemsPage({ searchParams }: { searchParams: SearchParams }) {
-  const user = await requirePageRole("ADMIN", "SUPER_ADMIN");
+  const { user } = await requireAdminScopePage();
   const params = await searchParams;
   const stage = parseStage(first(params.stage));
   const q = first(params.q).slice(0, 100);
   const rawDifficulty = first(params.difficulty);
   const difficulty = rawDifficulty === "EASY" || rawDifficulty === "MEDIUM" || rawDifficulty === "HARD" ? rawDifficulty : null;
+  const visibility = oneOf(PROBLEM_VISIBILITIES, first(params.visibility));
+  const lockdown = oneOf(LOCKDOWNS, first(params.lockdown));
+  const topic = oneOf(TOPICS, first(params.topic));
+  const size = Number(first(params.size)) || PROBLEM_PAGE_SIZES[0];
   const page = Number(first(params.page)) || 1;
-  const list = await listAdminProblems({ id: user.id, role: user.role }, { stage, q, difficulty, page });
+  const [list, courseTopics, planSections] = await Promise.all([
+    listAdminProblems({ id: user.id, role: user.role }, { stage, q, difficulty, visibility, lockdown, topic, page, size }),
+    listCourseTopicOptions(),
+    listPlanSectionOptions(),
+  ]);
+  const filtered = Boolean(stage || q || difficulty || visibility || lockdown || topic);
   const pageHref = (n: number) => {
     const sp = new URLSearchParams();
     if (stage) sp.set("stage", stage);
     if (q) sp.set("q", q);
     if (difficulty) sp.set("difficulty", difficulty);
+    if (visibility) sp.set("visibility", visibility);
+    if (lockdown) sp.set("lockdown", lockdown);
+    if (topic) sp.set("topic", topic);
+    if (size !== PROBLEM_PAGE_SIZES[0]) sp.set("size", String(size));
     sp.set("page", String(n));
     return `/admin/problems?${sp.toString()}`;
   };
@@ -58,7 +88,7 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Problems</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Author, review, validate and publish. Every revision is reviewed by a second admin before students see it.
+            Author, review, validate and publish. Tick problems in the list to change many at once.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -95,7 +125,7 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
         </ul>
       </nav>
 
-      <form method="get" className="grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end" role="search" aria-label="Filter problems">
+      <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end" role="search" aria-label="Filter problems">
         <div>
           <label htmlFor="problems-q" className="mb-1.5 block text-sm font-medium text-text">
             Search
@@ -126,112 +156,179 @@ export default async function AdminProblemsPage({ searchParams }: { searchParams
             <option value="HARD">Hard</option>
           </Select>
         </div>
-        <button
-          type="submit"
-          className="h-10 rounded-xl border border-border-strong bg-surface px-4 text-sm font-medium text-text hover:bg-primary-subtle"
-        >
-          Filter
-        </button>
+        <div>
+          <label htmlFor="problems-topic" className="mb-1.5 block text-sm font-medium text-text">
+            Topic
+          </label>
+          <Select id="problems-topic" name="topic" defaultValue={topic ?? ""}>
+            <option value="">Any topic</option>
+            {TOPICS.map((t) => (
+              <option key={t} value={t}>
+                {TOPIC_LABEL[t]}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <label htmlFor="problems-visibility" className="mb-1.5 block text-sm font-medium text-text">
+            Who can see it
+          </label>
+          <Select id="problems-visibility" name="visibility" defaultValue={visibility ?? ""}>
+            <option value="">Any</option>
+            {PROBLEM_VISIBILITIES.map((v) => (
+              <option key={v} value={v}>
+                {VISIBILITY_LABEL[v]}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <label htmlFor="problems-lockdown" className="mb-1.5 block text-sm font-medium text-text">
+            How it opens
+          </label>
+          <Select id="problems-lockdown" name="lockdown" defaultValue={lockdown ?? ""}>
+            <option value="">Any</option>
+            {LOCKDOWNS.map((l) => (
+              <option key={l} value={l}>
+                {l === "NONE" ? "Normal (any browser)" : LOCKDOWN_LABEL[l]}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <label htmlFor="problems-size" className="mb-1.5 block text-sm font-medium text-text">
+            Rows per page
+          </label>
+          <Select id="problems-size" name="size" defaultValue={String(size)}>
+            {PROBLEM_PAGE_SIZES.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            className="h-10 rounded-xl border border-border-strong bg-surface px-4 text-sm font-medium text-text hover:bg-primary-subtle"
+          >
+            Filter
+          </button>
+          {filtered ? (
+            <Link href="/admin/problems" className="text-sm text-primary underline-offset-2 hover:underline">
+              Clear
+            </Link>
+          ) : null}
+        </div>
       </form>
 
-      {list.rows.length === 0 ? (
-        <EmptyState title="No problems match" description="Change the filters, create a problem, or import a package." />
-      ) : (
-        <Card className="p-0">
-          <div role="region" tabIndex={0} aria-label="Problems" className="overflow-x-auto">
-            <table className="w-full min-w-[50rem] text-sm">
-              <caption className="sr-only">
-                Problems, page {list.page} of {list.pageCount} ({list.total} in all)
-              </caption>
-              <thead className="text-left text-xs uppercase tracking-wide text-muted">
-                <tr>
-                  <th scope="col" className="px-4 py-3">
-                    Problem
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Difficulty
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Live
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Open revision
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Updated
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Students
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.rows.map((p) => (
-                  <tr key={p.id} className="border-t border-border">
-                    <td className="px-4 py-3">
-                      <Link href={`/admin/problems/${p.id}`} className="font-medium text-text hover:text-primary hover:underline">
-                        {p.title}
-                      </Link>
-                      <div className="font-mono text-xs text-muted">
-                        {p.displayCode} · {p.slug}
-                      </div>
-                      {p.lockdown !== "NONE" ? (
-                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-xs font-medium text-primary">
-                          <Lock className="h-3 w-3" aria-hidden />
-                          {LOCKDOWN_LABEL[p.lockdown]}
-                        </span>
-                      ) : null}
-                      {p.visibility === "HIDDEN" ? (
-                        <span className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-medium text-warning">
-                          <EyeOff className="h-3 w-3" aria-hidden />
-                          Hidden from students
-                        </span>
-                      ) : p.visibility === "COURSE" ? (
-                        <span className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-xs font-medium text-primary">
-                          <GraduationCap className="h-3 w-3" aria-hidden />
-                          Course only
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">
-                      <DifficultyBadge difficulty={p.difficulty} />
-                    </td>
-                    <td className="px-4 py-3">
-                      {p.status === "RETIRED" ? (
-                        <StageBadge stage="RETIRED" />
-                      ) : p.liveRevision !== null ? (
-                        <span className="tabular-nums">Revision {p.liveRevision}</span>
-                      ) : (
-                        <span className="text-muted">Not published</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      {p.open ? (
-                        <span className="inline-flex flex-wrap items-center gap-2">
-                          <span className="tabular-nums">r{p.open.revision}</span>
-                          <StageBadge stage={p.open.stage} />
-                        </span>
-                      ) : (
-                        <span className="text-muted">None</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-text-secondary">{DATE.format(p.updatedAt)}</td>
-                    <td className="px-4 py-3">
-                      {p.visibility === "COURSE" ? (
-                        <Link href={`/admin/problems/${p.id}`} className="text-xs text-text-secondary hover:text-primary hover:underline">
-                          Change
-                        </Link>
-                      ) : (
-                        <VisibilityToggle problemId={p.id} hidden={p.visibility === "HIDDEN"} title={p.title} />
-                      )}
-                    </td>
+      <SelectionProvider rows={list.rows.map((p) => ({ id: p.id, label: `${p.displayCode} ${p.title}` }))}>
+        <BulkProblemsBar targets={{ courseTopics, planSections }} canRetire={user.role === "SUPER_ADMIN"} />
+        {list.rows.length === 0 ? (
+          <EmptyState title="No problems match" description="Change the filters, create a problem, or import a package." />
+        ) : (
+          <Card className="p-0">
+            <div role="region" tabIndex={0} aria-label="Problems" className="overflow-x-auto">
+              <table className="w-full min-w-[50rem] text-sm">
+                <caption className="sr-only">
+                  Problems, page {list.page} of {list.pageCount} ({list.total} in all)
+                </caption>
+                <thead className="text-left text-xs uppercase tracking-wide text-muted">
+                  <tr>
+                    <th scope="col" className="py-3 pl-4">
+                      <SelectAllRows label="Select every problem on this page" />
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Problem
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Difficulty
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Live
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Open revision
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Updated
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Students
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
+                </thead>
+                <tbody>
+                  {list.rows.map((p) => (
+                    <tr key={p.id} className="border-t border-border">
+                      <td className="py-3 pl-4 align-top">
+                        <SelectRow id={p.id} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <Link href={`/admin/problems/${p.id}`} className="font-medium text-text hover:text-primary hover:underline">
+                          {p.title}
+                        </Link>
+                        <div className="font-mono text-xs text-muted">
+                          {p.displayCode} · {p.slug}
+                        </div>
+                        {p.lockdown !== "NONE" ? (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-xs font-medium text-primary">
+                            <Lock className="h-3 w-3" aria-hidden />
+                            {LOCKDOWN_LABEL[p.lockdown]}
+                          </span>
+                        ) : null}
+                        {p.visibility === "HIDDEN" ? (
+                          <span className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-medium text-warning">
+                            <EyeOff className="h-3 w-3" aria-hidden />
+                            Hidden from students
+                          </span>
+                        ) : p.visibility === "COURSE" ? (
+                          <span className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-xs font-medium text-primary">
+                            <GraduationCap className="h-3 w-3" aria-hidden />
+                            Course only
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3">
+                        <DifficultyBadge difficulty={p.difficulty} />
+                      </td>
+                      <td className="px-4 py-3">
+                        {p.status === "RETIRED" ? (
+                          <StageBadge stage="RETIRED" />
+                        ) : p.liveRevision !== null ? (
+                          <span className="tabular-nums">Revision {p.liveRevision}</span>
+                        ) : (
+                          <span className="text-muted">Not published</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {p.open ? (
+                          <span className="inline-flex flex-wrap items-center gap-2">
+                            <span className="tabular-nums">r{p.open.revision}</span>
+                            <StageBadge stage={p.open.stage} />
+                          </span>
+                        ) : (
+                          <span className="text-muted">None</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-text-secondary">{DATE.format(p.updatedAt)}</td>
+                      <td className="px-4 py-3">
+                        {p.visibility === "COURSE" ? (
+                          <Link href={`/admin/problems/${p.id}`} className="text-xs text-text-secondary hover:text-primary hover:underline">
+                            Change
+                          </Link>
+                        ) : (
+                          <VisibilityToggle problemId={p.id} hidden={p.visibility === "HIDDEN"} title={p.title} />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )}
+      </SelectionProvider>
 
       {list.pageCount > 1 && (
         <nav aria-label="Pages" className="flex items-center justify-between text-sm">

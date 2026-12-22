@@ -200,6 +200,8 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
     roles: SUPER_ONLY,
     actions: [
       "super-problems#retireProblem",
+      // December 2026: the ticked problems on /admin/problems, one by one.
+      "super-problems#bulkRetireProblems",
       "super-problems#requestProblemDeletion",
       "super-problems#requestVersionDeletion",
       "super-judge#requestGlobalRejudge",
@@ -441,6 +443,18 @@ export const STAFF_CAPABILITIES = deepFreeze([
   },
   {
     /**
+     * December 2026. Reading the code a student submitted, one submission at
+     * a time. Scoped, and every read writes a SENSITIVE audit row naming the
+     * student before the code is fetched (queries/admin-submissions.ts).
+     */
+    key: "submissions.read",
+    label: "Browse in-scope students' submissions and read their submitted code (each read audited)",
+    roles: STAFF,
+    actions: [],
+    pages: ["app/admin/submissions/page.tsx", "app/admin/submissions/[id]/page.tsx"],
+  },
+  {
+    /**
      * Phase 8d. The review queue the inactivity sweep hands to a human, and
      * the two things a human can do with an item.
      *
@@ -479,6 +493,8 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-cohorts#addCohortMembers",
       "admin-cohorts#addClassToCohort",
       "admin-cohorts#addStudentToCohort",
+      "admin-bulk#bulkAddToCohort",
+      "admin-bulk#bulkRemoveFromCohort",
       "admin-cohorts#removeCohortMember",
     ],
     pages: ["app/admin/cohorts/page.tsx", "app/admin/cohorts/[id]/page.tsx", "app/admin/students/[id]/page.tsx"],
@@ -487,7 +503,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
     key: "students.signOut",
     label: "Sign an in-scope student out everywhere",
     roles: STAFF,
-    actions: ["admin-students#forceSignOutStudent"],
+    actions: ["admin-students#forceSignOutStudent", "admin-bulk#bulkSignOutStudents"],
     pages: ["app/admin/students/[id]/page.tsx"],
   },
   {
@@ -534,6 +550,8 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-plans#createStudyPlan",
       "admin-plans#updateStudyPlan",
       "admin-plans#setStudyPlanPublished",
+      "admin-plans#duplicateStudyPlan",
+      "admin-bulk#bulkSetPlansPublished",
       "admin-plans#detachPlanFromSeed",
       "admin-plans#addPlanSection",
       "admin-plans#renamePlanSection",
@@ -546,6 +564,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
       // them. Each action limits students to the actor's AdminScope.
       "admin-plans#setStudyPlanEnrollmentMode",
       "admin-plans#enrollStudentsInPlan",
+      "admin-bulk#bulkEnrollInPlan",
       "admin-plans#unenrollStudentFromPlan",
       // December 2026: hide a sheet's section from students, or show it.
       "admin-plans#setPlanSectionHidden",
@@ -593,7 +612,21 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-courses#deleteCourseQuizQuestion",
       "admin-courses#moveCourseQuizQuestion",
       "admin-courses#enrollStudentsInCourse",
+      "admin-bulk#bulkEnrollInCourse",
       "admin-courses#unenrollStudentFromCourse",
+      // December 2026: more control over one course, and many rows at once.
+      "admin-course-tools#setCourseItemHidden",
+      "admin-course-tools#setCourseItemRequired",
+      "admin-course-tools#moveCourseItemToTopic",
+      "admin-course-tools#bulkChangeCourseItems",
+      "admin-course-tools#addCourseProblems",
+      "admin-course-tools#duplicateCourse",
+      "admin-course-tools#copyCourseTopic",
+      "admin-course-tools#bulkSetCourseStatus",
+      "admin-course-tools#bulkUnenrollFromCourse",
+      "admin-course-tools#setCourseItemDone",
+      "admin-course-tools#bulkMarkCourseItemDone",
+      "admin-course-tools#resetCourseQuizAttempts",
     ],
     routes: [
       "app/api/admin/courses/materials/route.ts#POST",
@@ -616,6 +649,10 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-contests#addContestProblem",
       "admin-contests#removeContestProblem",
       "admin-contests#publishContest",
+      "admin-contests#updateContest",
+      "admin-contests#duplicateContest",
+      "admin-contests#deleteDraftContest",
+      "admin-bulk#bulkPublishContests",
     ],
     pages: [
       "app/admin/contests/page.tsx",
@@ -651,6 +688,8 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-assessments#removeAssessmentMcq",
       "admin-assessments#scheduleExamSession",
       "admin-assessments#setAssessmentStatus",
+      "admin-bulk#bulkSetAssessmentStatus",
+      "admin-bulk#bulkSetAssessmentResults",
       // Phase 12y: releasing the marks to the candidates, and taking
       // them back. Audited at SENSITIVE in both directions.
       "admin-assessments#setAssessmentResultsPublished",
@@ -742,6 +781,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-announcements#saveAnnouncementDraft",
       "admin-announcements#publishAnnouncement",
       "admin-announcements#archiveAnnouncement",
+      "admin-bulk#bulkArchiveAnnouncements",
     ],
     pages: [
       "app/admin/announcements/page.tsx",
@@ -769,9 +809,11 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-aptitude#updateAptitudeQuestion",
       "admin-aptitude#reviseAptitudeExplanation",
       "admin-aptitude#submitAptitudeQuestionForReview",
+      "admin-bulk#bulkSubmitAptitudeQuestions",
       // Retiring is ADMIN's, not SUPER_ADMIN's: it only ever stops a question
       // being served, and "this question is wrong" must not wait.
       "admin-aptitude#retireAptitudeQuestion",
+      "admin-bulk#bulkRetireAptitudeQuestions",
       "admin-aptitude#saveAptitudePassage",
       // December 2026: which full mocks students see. Hiding one only stops
       // new sittings, and showing one is refused while the bank cannot fill it.
@@ -804,6 +846,14 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-problems#setProblemTopics",
       "admin-problems#setProblemLockdown",
       "admin-problems#setProblemVisibility",
+      // December 2026: the same, for the problems ticked on the list. Each
+      // bulk action runs the single-problem action per row.
+      "admin-problems-bulk#bulkSubmitProblems",
+      "admin-problems-bulk#bulkSetProblemLockdown",
+      "admin-problems-bulk#bulkSetProblemVisibility",
+      "admin-problems-bulk#bulkChangeProblemTopic",
+      "admin-problems-bulk#bulkAddProblemsToCourse",
+      "admin-problems-bulk#bulkAddProblemsToPlan",
       "admin-problems#submitForReview",
       "admin-problems#withdrawFromReview",
       "admin-problems#previewStatement",
@@ -832,20 +882,30 @@ export const STAFF_CAPABILITIES = deepFreeze([
     key: "problems.validate",
     label: "Validate a draft against its reference solutions",
     roles: STAFF,
-    actions: ["admin-problems#startProblemValidation", "admin-problems#refreshValidation"],
+    actions: [
+      "admin-problems#startProblemValidation",
+      "admin-problems#refreshValidation",
+      "admin-problems-bulk#bulkValidateProblems",
+    ],
     pages: ["app/admin/problems/[id]/validate/page.tsx"],
   },
   {
     key: "problems.review",
     label: "Review a draft: approve, return to its author, revoke an approval (never your own)",
     roles: STAFF,
-    actions: ["admin-problems#approveVersion", "admin-problems#returnToDraft", "admin-problems#revokeVersionApproval"],
+    actions: [
+      "admin-problems#approveVersion",
+      "admin-problems#returnToDraft",
+      "admin-problems#revokeVersionApproval",
+      "admin-problems-bulk#bulkApproveProblems",
+      "admin-problems-bulk#bulkReturnProblems",
+    ],
   },
   {
     key: "problems.publish",
     label: "Publish an approved revision, or a new problem's first revision without review",
     roles: STAFF,
-    actions: ["admin-problems#publishProblemVersion"],
+    actions: ["admin-problems#publishProblemVersion", "admin-problems-bulk#bulkPublishProblems"],
   },
   {
     key: "problems.import",

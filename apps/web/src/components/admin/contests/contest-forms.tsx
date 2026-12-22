@@ -7,8 +7,11 @@ import { istLocalInput } from "@/components/admin/admin-ui";
 import {
   addContestProblem,
   createContest,
+  deleteDraftContest,
+  duplicateContest,
   publishContest,
   removeContestProblem,
+  updateContest,
 } from "@/server/actions/admin-contests";
 
 /**
@@ -36,15 +39,32 @@ function istInputToIso(local: string): string {
   return new Date(`${local}:00+05:30`).toISOString();
 }
 
-export function CreateContestForm({ canGoCollegeWide }: { canGoCollegeWide: boolean }) {
+/** A draft being edited: what the form starts from. Times are absolute; the form shows them as IST. */
+export interface ContestFormValues {
+  readonly id: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly rules: string;
+  readonly kind: "ICPC" | "SUBTASK";
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+  readonly freezeMinutes: number;
+  readonly isRated: boolean;
+  readonly visibility: "PUBLIC" | "COHORT";
+  readonly audienceBatchYear: number | null;
+  readonly audienceDepartmentCode: string | null;
+}
+
+/** Create a contest, or edit the draft passed as `contest`. */
+export function ContestForm({ canGoCollegeWide, contest }: { canGoCollegeWide: boolean; contest?: ContestFormValues }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [visibility, setVisibility] = useState<"PUBLIC" | "COHORT">(canGoCollegeWide ? "PUBLIC" : "COHORT");
+  const [visibility, setVisibility] = useState<"PUBLIC" | "COHORT">(contest?.visibility ?? (canGoCollegeWide ? "PUBLIC" : "COHORT"));
   const { toast } = useToast();
   const router = useRouter();
 
-  const inTwoHours = new Date(Date.now() + 2 * 60 * 60 * 1000);
-  const andTwoMore = new Date(inTwoHours.getTime() + 2 * 60 * 60 * 1000);
+  const startsAt = contest?.startsAt ?? new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const endsAt = contest?.endsAt ?? new Date(startsAt.getTime() + 2 * 60 * 60 * 1000);
 
   return (
     <form
@@ -52,7 +72,7 @@ export function CreateContestForm({ canGoCollegeWide }: { canGoCollegeWide: bool
       action={(formData) =>
         start(async () => {
           setError(null);
-          const result = await createContest({
+          const values = {
             slug: String(formData.get("slug") ?? ""),
             title: String(formData.get("title") ?? ""),
             rules: String(formData.get("rules") ?? ""),
@@ -68,24 +88,28 @@ export function CreateContestForm({ canGoCollegeWide }: { canGoCollegeWide: bool
             audienceDepartmentCode: formData.get("audienceDepartmentCode")
               ? String(formData.get("audienceDepartmentCode"))
               : null,
-          });
-          if (result.ok) {
+          };
+          const result = contest ? await updateContest({ contestId: contest.id, contest: values }) : await createContest(values);
+          if (!result.ok) {
+            setError(result.error);
+          } else if (contest) {
+            toast("Contest saved.", "success");
+            router.refresh();
+          } else {
             toast("Contest created as a draft. Add its problems next.", "success");
             router.push(`/admin/contests/${result.data.id}`);
-          } else {
-            setError(result.error);
           }
         })
       }
     >
       <Field label="Title" htmlFor="title">
-        <Input id="title" name="title" required maxLength={120} autoComplete="off" />
+        <Input id="title" name="title" defaultValue={contest?.title} required maxLength={120} autoComplete="off" />
       </Field>
       <Field label="Address" htmlFor="slug" hint="Lower-case words joined by hyphens, e.g. div2-round-7.">
-        <Input id="slug" name="slug" required maxLength={80} autoComplete="off" />
+        <Input id="slug" name="slug" defaultValue={contest?.slug} required maxLength={80} autoComplete="off" />
       </Field>
       <Field label="Scoring" htmlFor="kind">
-        <Select id="kind" name="kind" defaultValue="ICPC">
+        <Select id="kind" name="kind" defaultValue={contest?.kind ?? "ICPC"}>
           {KINDS.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
@@ -95,10 +119,10 @@ export function CreateContestForm({ canGoCollegeWide }: { canGoCollegeWide: bool
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Starts" htmlFor="startsAt" hint="Campus time (IST).">
-          <Input id="startsAt" name="startsAt" type="datetime-local" required defaultValue={istLocalInput(inTwoHours)} />
+          <Input id="startsAt" name="startsAt" type="datetime-local" required defaultValue={istLocalInput(startsAt)} />
         </Field>
         <Field label="Ends" htmlFor="endsAt">
-          <Input id="endsAt" name="endsAt" type="datetime-local" required defaultValue={istLocalInput(andTwoMore)} />
+          <Input id="endsAt" name="endsAt" type="datetime-local" required defaultValue={istLocalInput(endsAt)} />
         </Field>
       </div>
       <Field
@@ -106,7 +130,7 @@ export function CreateContestForm({ canGoCollegeWide }: { canGoCollegeWide: bool
         htmlFor="freezeMinutes"
         hint="0 for no freeze. A freeze needs a contest of at least 90 minutes."
       >
-        <Input id="freezeMinutes" name="freezeMinutes" inputMode="numeric" defaultValue="30" />
+        <Input id="freezeMinutes" name="freezeMinutes" inputMode="numeric" defaultValue={contest?.freezeMinutes ?? 30} />
       </Field>
       <Field label="Audience" htmlFor="visibility">
         <Select
@@ -115,26 +139,26 @@ export function CreateContestForm({ canGoCollegeWide }: { canGoCollegeWide: bool
           value={visibility}
           onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "COHORT")}
         >
-          {canGoCollegeWide ? <option value="PUBLIC">The whole college</option> : null}
+          {canGoCollegeWide || contest?.visibility === "PUBLIC" ? <option value="PUBLIC">The whole college</option> : null}
           <option value="COHORT">One cohort</option>
         </Select>
       </Field>
       {visibility === "COHORT" ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Batch" htmlFor="audienceBatchYear" hint="Leave blank for every batch.">
-            <Input id="audienceBatchYear" name="audienceBatchYear" inputMode="numeric" autoComplete="off" />
+            <Input id="audienceBatchYear" name="audienceBatchYear" defaultValue={contest?.audienceBatchYear ?? ""} inputMode="numeric" autoComplete="off" />
           </Field>
           <Field label="Department" htmlFor="audienceDepartmentCode" hint="Leave blank for every department.">
-            <Input id="audienceDepartmentCode" name="audienceDepartmentCode" autoComplete="off" />
+            <Input id="audienceDepartmentCode" name="audienceDepartmentCode" defaultValue={contest?.audienceDepartmentCode ?? ""} autoComplete="off" />
           </Field>
         </div>
       ) : null}
       <label className="flex items-center gap-2 text-sm text-text">
-        <input type="checkbox" name="isRated" defaultChecked />
+        <input type="checkbox" name="isRated" defaultChecked={contest?.isRated ?? true} />
         Rated — but only if at least 30 students take part
       </label>
       <Field label="Rules" htmlFor="rules" hint="Markdown. Students read this before they start.">
-        <Textarea id="rules" name="rules" required rows={8} maxLength={20_000} />
+        <Textarea id="rules" name="rules" defaultValue={contest?.rules} required rows={8} maxLength={20_000} />
       </Field>
 
       {error ? (
@@ -144,7 +168,7 @@ export function CreateContestForm({ canGoCollegeWide }: { canGoCollegeWide: bool
       ) : null}
       <div>
         <Button type="submit" loading={pending}>
-          Create draft
+          {contest ? "Save changes" : "Create draft"}
         </Button>
       </div>
     </form>
@@ -224,6 +248,70 @@ export function RemoveProblemButton({ contestProblemId, index }: { contestProble
     >
       Remove
     </Button>
+  );
+}
+
+/** Copy a contest with its problems into a new draft, and open it. */
+export function DuplicateContestButton({ contestId }: { contestId: string }) {
+  const [pending, start] = useTransition();
+  const { toast } = useToast();
+  const router = useRouter();
+  return (
+    <Button
+      variant="outline"
+      loading={pending}
+      onClick={() =>
+        start(async () => {
+          const result = await duplicateContest({ contestId });
+          if (result.ok) {
+            toast("Copied to a new draft. Check its window before publishing.", "success");
+            router.push(`/admin/contests/${result.data.id}`);
+          } else {
+            toast(result.error, "error");
+          }
+        })
+      }
+    >
+      Duplicate
+    </Button>
+  );
+}
+
+export function DeleteDraftContestButton({ contestId }: { contestId: string }) {
+  const [pending, start] = useTransition();
+  const [confirming, setConfirming] = useState(false);
+  const { toast } = useToast();
+  const router = useRouter();
+  if (!confirming) {
+    return (
+      <Button variant="ghost" onClick={() => setConfirming(true)}>
+        Delete draft
+      </Button>
+    );
+  }
+  return (
+    <span className="inline-flex gap-1">
+      <Button
+        variant="danger"
+        loading={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await deleteDraftContest({ contestId });
+            if (result.ok) {
+              toast("Draft deleted.", "success");
+              router.push("/admin/contests");
+            } else {
+              toast(result.error, "error");
+            }
+          })
+        }
+      >
+        Delete for good
+      </Button>
+      <Button variant="ghost" onClick={() => setConfirming(false)}>
+        Cancel
+      </Button>
+    </span>
   );
 }
 

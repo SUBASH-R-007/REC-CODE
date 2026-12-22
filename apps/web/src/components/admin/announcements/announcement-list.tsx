@@ -3,6 +3,7 @@ import { Archive, CircleCheck, CircleDashed, Clock, TriangleAlert } from "lucide
 import { Badge } from "@recx/design";
 import type { AdminAnnouncementRow, AnnouncementState } from "@/server/queries/admin-announcements";
 import { describeAudience } from "@/lib/admin/announcement-audience";
+import { SelectAllRows, SelectRow } from "@/components/admin/bulk/selection";
 import { TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDateTime } from "@/components/admin/admin-ui";
 
 const STATE: Record<AnnouncementState, { label: string; tone: "default" | "success" | "info"; Icon: typeof Clock }> = {
@@ -31,7 +32,7 @@ export function ImportantBadge() {
   );
 }
 
-/** Announcements whose audience the viewer's scope covers. */
+/** Announcements whose audience the viewer's scope covers. Inside a SelectionProvider. */
 export function AnnouncementList({ rows }: { rows: AdminAnnouncementRow[] }) {
   return (
     <TableFrame label="Announcements">
@@ -39,6 +40,9 @@ export function AnnouncementList({ rows }: { rows: AdminAnnouncementRow[] }) {
         <caption className="sr-only">Announcements for students in your scope</caption>
         <thead>
           <tr className={THEAD_ROW}>
+            <th scope="col" className={TH}>
+              <SelectAllRows label="Select every announcement not yet archived" />
+            </th>
             <th scope="col" className={TH}>
               Title
             </th>
@@ -59,6 +63,9 @@ export function AnnouncementList({ rows }: { rows: AdminAnnouncementRow[] }) {
         <tbody>
           {rows.map((a) => (
             <tr key={a.id} className={TBODY_ROW}>
+              <td className={TD}>
+                <SelectRow id={a.id} />
+              </td>
               <th scope="row" className={`${TD} text-left font-normal`}>
                 <Link href={`/admin/announcements/${a.id}` as never} className="font-medium hover:text-primary hover:underline">
                   {a.title}

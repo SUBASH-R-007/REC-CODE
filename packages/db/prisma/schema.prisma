@@ -5363,6 +5363,8 @@ model CourseItem {
   title     String
   /// Counts toward completion (and, for a sequential course, unlocking).
   required  Boolean        @default(true)
+  /// Hidden from students until an admin shows it: neither listed, owed nor graded.
+  hidden    Boolean        @default(false)
   /// PROBLEM items only (CHECK `CourseItem_problem_check`): a published
   /// problem, public or course-only. Once per course.
   problemId String?
@@ -5488,6 +5490,9 @@ model CourseItemProgress {
   pagesSeen     Int[]      @default([])
   lastPingAt    DateTime?
   completedAt   DateTime?
+  /// Set when staff marked the item done for the student; null = they did it.
+  /// The only way a quiz or problem item has a completed row here.
+  markedById    String?
   updatedAt     DateTime   @updatedAt
 
   @@id([userId, itemId])

@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -198,6 +199,79 @@ export async function createStudyPlan(input: CreateStudyPlanInput): Promise<Acti
     revalidatePath(ADMIN_PATH[parsed.kind]);
     redirect(`${ADMIN_PATH[parsed.kind]}/${id}`);
   }, "createStudyPlan");
+}
+
+const duplicateSchema = z.object({ planId: idSchema, title: titleSchema }).strict();
+export type DuplicateStudyPlanInput = z.input<typeof duplicateSchema>;
+
+/**
+ * Copy a sheet or track, with its sections and problems, into a new one:
+ * unpublished, nobody enrolled, and never seed-managed -- so copying a
+ * seeded plan is the way to have an edited version beside it.
+ */
+export async function duplicateStudyPlan(input: DuplicateStudyPlanInput): Promise<ActionResult<{ id: string; kind: StudyPlanKind }>> {
+  return runAction(async () => {
+    const { user } = await requireAdminScopeAction();
+    const parsed = duplicateSchema.parse(input);
+    const source = await db.studyPlan.findUnique({
+      where: { id: parsed.planId },
+      select: {
+        slug: true,
+        kind: true,
+        description: true,
+        sortOrder: true,
+        enrollmentMode: true,
+        sections: {
+          orderBy: { sortOrder: "asc" },
+          select: {
+            title: true,
+            sortOrder: true,
+            hidden: true,
+            items: { orderBy: { sortOrder: "asc" }, select: { problemId: true, sortOrder: true } },
+          },
+        },
+      },
+    });
+    if (!source) throw new NotFoundError("That study plan was not found.");
+    const slug = `${source.slug.toLowerCase().slice(0, 66).replace(/-+$/, "")}-copy-${randomBytes(3).toString("hex")}`;
+    const created = await db.$transaction(
+      async (tx) => {
+        const plan = await tx.studyPlan.create({
+          data: {
+            slug,
+            kind: source.kind,
+            title: parsed.title,
+            description: source.description,
+            sortOrder: source.sortOrder,
+            enrollmentMode: source.enrollmentMode,
+            published: false,
+            seedManaged: false,
+            createdById: user.id,
+            updatedById: user.id,
+          },
+          select: { id: true },
+        });
+        for (const section of source.sections) {
+          const copy = await tx.studyPlanSection.create({
+            data: { planId: plan.id, title: section.title, sortOrder: section.sortOrder, hidden: section.hidden },
+            select: { id: true },
+          });
+          await tx.studyPlanItem.createMany({ data: section.items.map((i) => ({ ...i, planId: plan.id, sectionId: copy.id })) });
+        }
+        await recountStudyPlan(tx, plan.id);
+        return plan;
+      },
+      { timeout: 30_000 },
+    );
+    await record(user.id, "plan.created", created.id, {
+      kind: source.kind,
+      slug,
+      enrollmentMode: source.enrollmentMode,
+      copiedFrom: source.slug,
+    });
+    revalidatePath(ADMIN_PATH[source.kind]);
+    return { id: created.id, kind: source.kind };
+  }, "duplicateStudyPlan");
 }
 
 const updateSchema = z.object({

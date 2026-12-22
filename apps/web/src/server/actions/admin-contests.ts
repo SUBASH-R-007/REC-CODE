@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { canFreeze, FREEZE_MIN_DURATION_MINUTES } from "@recx/shared";
 import { z } from "zod";
@@ -97,19 +98,24 @@ const createSchema = z
   });
 export type CreateContestInput = z.input<typeof createSchema>;
 
+/** A college-wide contest is a super-admin's; a cohort one must name its cohort. */
+function assertAudience(
+  role: string,
+  contest: { visibility: "PUBLIC" | "COHORT"; audienceBatchYear?: number | null; audienceDepartmentCode?: string | null },
+) {
+  if (contest.visibility === "PUBLIC" && role !== "SUPER_ADMIN") {
+    throw new ValidationError("Only a super-admin can run a college-wide contest. Choose a cohort, or ask a super-admin.");
+  }
+  if (contest.visibility === "COHORT" && !contest.audienceBatchYear && !contest.audienceDepartmentCode) {
+    throw new ValidationError("A cohort contest needs a batch, a department, or both.");
+  }
+}
+
 export async function createContest(input: CreateContestInput): Promise<ActionResult<{ id: string; slug: string }>> {
   return runAction(async () => {
     const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
     const parsed = createSchema.parse(input);
-
-    if (parsed.visibility === "PUBLIC" && actor.role !== "SUPER_ADMIN") {
-      throw new ValidationError(
-        "Only a super-admin can run a college-wide contest. Choose a cohort, or ask a super-admin.",
-      );
-    }
-    if (parsed.visibility === "COHORT" && !parsed.audienceBatchYear && !parsed.audienceDepartmentCode) {
-      throw new ValidationError("A cohort contest needs a batch, a department, or both.");
-    }
+    assertAudience(actor.role, parsed);
 
     const existing = await db.contest.findUnique({ where: { slug: parsed.slug }, select: { id: true } });
     if (existing) throw new ConflictError("A contest already uses that address.");
@@ -145,6 +151,147 @@ export async function createContest(input: CreateContestInput): Promise<ActionRe
     revalidatePath("/admin/contests");
     return contest;
   }, "createContest");
+}
+
+const updateSchema = z.object({ contestId: z.string().trim().min(1).max(64), contest: createSchema }).strict();
+
+/**
+ * Change a DRAFT contest: anything on it, its window included (December
+ * 2026). Once published the window, kind and rating are fixed -- the
+ * database refuses too -- so a published contest is not edited here.
+ */
+export async function updateContest(input: z.input<typeof updateSchema>): Promise<ActionResult<{ id: string }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const { contestId, contest: next } = updateSchema.parse(input);
+    const current = await db.contest.findUnique({
+      where: { id: contestId },
+      select: { id: true, status: true, visibility: true, audienceBatchYear: true, audienceDepartmentCode: true },
+    });
+    if (!current) throw new NotFoundError("That contest was not found.");
+    // Both as it was and as it would be: an ADMIN does not take over a college-wide one either.
+    assertAudience(actor.role, current);
+    assertAudience(actor.role, next);
+    const taken = await db.contest.findFirst({ where: { slug: next.slug, id: { not: contestId } }, select: { id: true } });
+    if (taken) throw new ConflictError("A contest already uses that address.");
+
+    // Conditional on DRAFT in the statement itself: a publish may have landed since the read.
+    const updated = await db.contest.updateMany({
+      where: { id: contestId, status: "DRAFT" },
+      data: {
+        slug: next.slug,
+        title: next.title,
+        rules: next.rules,
+        kind: next.kind,
+        visibility: next.visibility,
+        startsAt: next.startsAt,
+        endsAt: next.endsAt,
+        freezeMinutes: next.freezeMinutes,
+        isRated: next.isRated,
+        audienceBatchYear: next.visibility === "COHORT" ? (next.audienceBatchYear ?? null) : null,
+        audienceDepartmentCode: next.visibility === "COHORT" ? (next.audienceDepartmentCode ?? null) : null,
+      },
+    });
+    if (updated.count === 0) throw new ConflictError("Only a draft contest can be changed. Duplicate this one instead.");
+    await audit({
+      actorId: actor.id,
+      action: "contest.updated",
+      entityType: "Contest",
+      entityId: contestId,
+      sensitivity: "SENSITIVE",
+      metadata: { slug: next.slug, startsAt: next.startsAt.toISOString(), endsAt: next.endsAt.toISOString() },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath("/admin/contests");
+    revalidatePath(`/admin/contests/${contestId}`);
+    return { id: contestId };
+  }, "updateContest");
+}
+
+const contestIdSchema = z.object({ contestId: z.string().trim().min(1).max(64) }).strict();
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Copy a contest and its pinned problems into a new draft. A window that has
+ * passed is moved to this time tomorrow, keeping its length.
+ */
+export async function duplicateContest(input: z.input<typeof contestIdSchema>): Promise<ActionResult<{ id: string }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const { contestId } = contestIdSchema.parse(input);
+    const source = await db.contest.findUnique({
+      where: { id: contestId },
+      select: {
+        slug: true,
+        title: true,
+        rules: true,
+        kind: true,
+        visibility: true,
+        startsAt: true,
+        endsAt: true,
+        freezeMinutes: true,
+        isRated: true,
+        audienceBatchYear: true,
+        audienceDepartmentCode: true,
+        problems: { select: { problemVersionId: true, index: true, points: true } },
+      },
+    });
+    if (!source) throw new NotFoundError("That contest was not found.");
+    assertAudience(actor.role, source);
+    const { problems, ...rest } = source;
+    const startsAt = source.startsAt.getTime() > Date.now() ? source.startsAt : new Date(Date.now() + DAY_MS);
+    const created = await db.contest.create({
+      data: {
+        ...rest,
+        slug: `${source.slug.slice(0, 66).replace(/-+$/, "")}-copy-${randomBytes(3).toString("hex")}`,
+        title: `Copy of ${source.title}`.slice(0, 120),
+        status: "DRAFT",
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + (source.endsAt.getTime() - source.startsAt.getTime())),
+        createdById: actor.id,
+        problems: { create: problems },
+      },
+      select: { id: true, slug: true },
+    });
+    await audit({
+      actorId: actor.id,
+      action: "contest.created",
+      entityType: "Contest",
+      entityId: created.id,
+      sensitivity: "SENSITIVE",
+      metadata: { slug: created.slug, copiedFrom: source.slug, problems: String(problems.length) },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath("/admin/contests");
+    return { id: created.id };
+  }, "duplicateContest");
+}
+
+/** Delete a contest that was never published. A published one is part of students' records and stays. */
+export async function deleteDraftContest(input: z.input<typeof contestIdSchema>): Promise<ActionResult<{ deleted: true }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const { contestId } = contestIdSchema.parse(input);
+    const contest = await db.contest.findUnique({
+      where: { id: contestId },
+      select: { slug: true, title: true, visibility: true, audienceBatchYear: true, audienceDepartmentCode: true },
+    });
+    if (!contest) throw new NotFoundError("That contest was not found.");
+    assertAudience(actor.role, contest);
+    const deleted = await db.contest.deleteMany({ where: { id: contestId, status: "DRAFT" } });
+    if (deleted.count === 0) throw new ConflictError("Only a draft contest can be deleted.");
+    await audit({
+      actorId: actor.id,
+      action: "contest.deleted",
+      entityType: "Contest",
+      entityId: contestId,
+      sensitivity: "SENSITIVE",
+      metadata: { slug: contest.slug, title: contest.title },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath("/admin/contests");
+    return { deleted: true as const };
+  }, "deleteDraftContest");
 }
 
 const addProblemSchema = z.object({

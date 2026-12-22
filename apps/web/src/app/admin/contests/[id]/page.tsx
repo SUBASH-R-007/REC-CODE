@@ -6,6 +6,9 @@ import { requirePageRole } from "@/lib/auth/guards";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import {
   AddProblemForm,
+  ContestForm,
+  DeleteDraftContestButton,
+  DuplicateContestButton,
   PublishContestButton,
   RemoveProblemButton,
 } from "@/components/admin/contests/contest-forms";
@@ -24,7 +27,7 @@ const TD = "px-3 py-2";
  * and this page makes that visible rather than leaving a surprise.
  */
 export default async function AdminContestPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePageRole("ADMIN", "SUPER_ADMIN");
+  const user = await requirePageRole("ADMIN", "SUPER_ADMIN");
   const { id } = await params;
   const contest = await getAdminContest(id);
   if (!contest) notFound();
@@ -55,10 +58,12 @@ export default async function AdminContestPage({ params }: { params: Promise<{ i
             ) : null}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Badge tone={draft ? "warning" : contest.status === "RUNNING" ? "success" : "default"}>
             {contest.status}
           </Badge>
+          <DuplicateContestButton contestId={contest.id} />
+          {draft ? <DeleteDraftContestButton contestId={contest.id} /> : null}
           {draft ? <PublishContestButton contestId={contest.id} /> : null}
         </div>
       </header>
@@ -196,6 +201,15 @@ export default async function AdminContestPage({ params }: { params: Promise<{ i
           </Card>
         </aside>
       </div>
+
+      {draft ? (
+        <Card className="mt-6">
+          <CardHeader title="Edit this draft" subtitle="Everything can change until the contest is published." />
+          <CardBody>
+            <ContestForm key={contest.id} canGoCollegeWide={user.role === "SUPER_ADMIN"} contest={contest} />
+          </CardBody>
+        </Card>
+      ) : null}
     </div>
   );
 }

@@ -61,7 +61,7 @@ export async function GET(_request: Request, context: { params: Promise<{ course
   const gradedQuizzes = book.course.topics
     .filter((t) => topicReleased(t, now))
     .flatMap((t) => t.items)
-    .filter((i) => i.quiz?.mode === "GRADED");
+    .filter((i) => !i.hidden && i.quiz?.mode === "GRADED");
 
   const at = now.toISOString();
   const header = [

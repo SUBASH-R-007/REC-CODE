@@ -59,11 +59,40 @@ export async function listAdminCourses(scope: StudentScope): Promise<AdminCourse
   }));
 }
 
+export interface CourseTopicOption {
+  readonly courseId: string;
+  readonly courseTitle: string;
+  readonly topicId: string;
+  readonly topicTitle: string;
+}
+
+/** Every topic of every course that is not archived, for "add to a course" pickers. Course content, no student rows. */
+export async function listCourseTopicOptions(): Promise<CourseTopicOption[]> {
+  const topics = await db.courseTopic.findMany({
+    where: { course: { status: { not: "ARCHIVED" } } },
+    orderBy: [{ course: { title: "asc" } }, { position: "asc" }],
+    take: 2_000,
+    select: { id: true, title: true, course: { select: { id: true, title: true } } },
+  });
+  return topics.map((t) => ({ courseId: t.course.id, courseTitle: t.course.title, topicId: t.id, topicTitle: t.title }));
+}
+
+/** Every course that is not archived, for "enroll in a course" and "copy to a course" pickers. */
+export async function listCourseOptions(): Promise<Array<{ id: string; title: string }>> {
+  return db.course.findMany({
+    where: { status: { not: "ARCHIVED" } },
+    orderBy: { title: "asc" },
+    take: 1_000,
+    select: { id: true, title: true },
+  });
+}
+
 export interface AdminCourseItem {
   readonly id: string;
   readonly kind: "MATERIAL" | "QUIZ" | "PROBLEM";
   readonly title: string;
   readonly required: boolean;
+  readonly hidden: boolean;
   readonly problem: {
     readonly displayCode: string;
     readonly slug: string;
@@ -143,6 +172,7 @@ export async function getAdminCourse(scope: StudentScope, courseId: string): Pro
               kind: true,
               title: true,
               required: true,
+              hidden: true,
               problem: { select: { displayCode: true, slug: true, status: true, visibility: true } },
               material: {
                 select: {
@@ -186,6 +216,7 @@ export async function getAdminCourse(scope: StudentScope, courseId: string): Pro
         kind: i.kind,
         title: i.title,
         required: i.required,
+        hidden: i.hidden,
         problem: i.problem,
         material: i.material,
         quiz: i.quiz
@@ -220,6 +251,8 @@ export interface GradebookStudent {
   readonly grade: string | null;
   /** itemId → done, for released topics. */
   readonly done: ReadonlySet<string>;
+  /** problemIds the student solved. */
+  readonly solved: ReadonlySet<string>;
   /** quiz itemId → best percent (0-100), submitted attempts only. */
   readonly quizBest: ReadonlyMap<string, number | null>;
   /** Most recent progress or attempt, if any. */
@@ -286,7 +319,7 @@ export async function courseGradebook(
       : await Promise.all([
           db.courseItemProgress.findMany({
             where: { courseId, user: scopedStudentWhere(scope, { id: { in: ids } }) },
-            select: { userId: true, itemId: true, completedAt: true, updatedAt: true },
+            select: { userId: true, itemId: true, completedAt: true, lastPingAt: true },
           }),
           db.courseQuizAttempt.findMany({
             where: { courseId, user: scopedStudentWhere(scope, { id: { in: ids } }) },
@@ -318,7 +351,8 @@ export async function courseGradebook(
     const standing = standingOf(structure, rows, now);
     const quizBest = new Map<string, number | null>();
     for (const [itemId, q] of rows.quiz) quizBest.set(itemId, q.bestFraction === null ? null : Math.round(q.bestFraction * 1000) / 10);
-    const stamps = [...mine.map((p) => p.updatedAt), ...myAttempts.map((a) => a.submittedAt ?? a.startedAt)];
+    // The student's own activity: a staff mark also writes a progress row, and is not theirs.
+    const stamps = [...mine.flatMap((p) => (p.lastPingAt ? [p.lastPingAt] : [])), ...myAttempts.map((a) => a.submittedAt ?? a.startedAt)];
     return {
       userId: e.user.id,
       collegeId: e.user.collegeId,
@@ -334,6 +368,7 @@ export async function courseGradebook(
       score: standing.score,
       grade: standing.grade,
       done: standing.done,
+      solved: rows.solved,
       quizBest,
       lastActive: stamps.length === 0 ? null : new Date(Math.max(...stamps.map((d) => d.getTime()))),
     };
@@ -348,6 +383,8 @@ export interface StudentCourseItemDetail {
   readonly activeSeconds: number | null;
   readonly pagesSeen: number | null;
   readonly completedAt: Date | null;
+  /** Done because staff marked it, not because the student did it. */
+  readonly markedByStaff: boolean;
   /** Quizzes: every attempt, newest first. */
   readonly attempts: ReadonlyArray<{ readonly startedAt: Date; readonly submittedAt: Date | null; readonly score: number | null; readonly maxScore: number | null }>;
   /** Problems. */
@@ -375,7 +412,7 @@ export async function studentCourseDetail(
   const [progress, attempts] = await Promise.all([
     db.courseItemProgress.findMany({
       where: { courseId, user: scopedStudentWhere(scope, { id: student.userId }) },
-      select: { itemId: true, activeSeconds: true, pagesSeen: true, completedAt: true },
+      select: { itemId: true, activeSeconds: true, pagesSeen: true, completedAt: true, markedById: true },
     }),
     db.courseQuizAttempt.findMany({
       where: { courseId, user: scopedStudentWhere(scope, { id: student.userId }) },
@@ -394,8 +431,10 @@ export async function studentCourseDetail(
         activeSeconds: i.material ? (p?.activeSeconds ?? 0) : null,
         pagesSeen: i.material ? (p?.pagesSeen.length ?? 0) : null,
         completedAt: p?.completedAt ?? null,
+        markedByStaff: p?.completedAt != null && p.markedById !== null,
         attempts: i.quiz ? attempts.filter((a) => a.quizId === i.quiz?.id) : [],
-        solved: i.problem ? student.done.has(i.id) : null,
+        // Solved is the student's own work: a staff mark is not a solve.
+        solved: i.problem ? student.solved.has(i.problem.id) : null,
       });
     }
   }

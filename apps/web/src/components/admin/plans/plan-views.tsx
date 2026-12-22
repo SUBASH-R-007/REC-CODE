@@ -11,6 +11,9 @@ import {
 } from "@/server/queries/admin-plans";
 import { PLAN_KINDS, planHref } from "@/components/plans/kinds";
 import { AdminPageHeader } from "@/components/admin/admin-ui";
+import { BulkPlansBar } from "@/components/admin/bulk/list-bars";
+import { SelectionProvider } from "@/components/admin/bulk/selection";
+import { DuplicatePlanForm } from "@/components/admin/plans/duplicate-plan";
 import { ADMIN_PLAN_PATH, PlanIndex, PlanStateBadges } from "@/components/admin/plans/plan-index";
 import { AccountStatusBadge, TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDate } from "@/components/admin/admin-ui";
 import { ItemPicker } from "@/components/admin/plans/item-picker";
@@ -40,19 +43,24 @@ export function PlanIndexView({ kind, plans }: { kind: StudyPlanKind; plans: Adm
         description={`College-wide ${cfg.noun}s students see at ${cfg.basePath}. Enrolment figures count only your students.`}
         actions={<ButtonLink href={`${ADMIN_PLAN_PATH[kind]}/new`}>New {cfg.noun}</ButtonLink>}
       />
-      <Card className="overflow-hidden">
-        {plans.length === 0 ? (
-          <EmptyState
-            icon={<ListChecks className="h-6 w-6" />}
-            title={`No ${cfg.noun}s yet`}
-            description={`Create a ${cfg.noun}, add sections and published problems, then publish it.`}
-          />
-        ) : (
-          <div className="pb-4 pt-3">
-            <PlanIndex kind={kind} plans={plans} noun={cfg.noun} />
-          </div>
-        )}
-      </Card>
+      <SelectionProvider rows={plans.map((p) => ({ id: p.id, label: p.title }))}>
+        <div className="mb-4">
+          <BulkPlansBar noun={cfg.noun} />
+        </div>
+        <Card className="overflow-hidden">
+          {plans.length === 0 ? (
+            <EmptyState
+              icon={<ListChecks className="h-6 w-6" />}
+              title={`No ${cfg.noun}s yet`}
+              description={`Create a ${cfg.noun}, add sections and published problems, then publish it.`}
+            />
+          ) : (
+            <div className="pb-4 pt-3">
+              <PlanIndex kind={kind} plans={plans} noun={cfg.noun} />
+            </div>
+          )}
+        </Card>
+      </SelectionProvider>
     </>
   );
 }
@@ -201,6 +209,12 @@ export function PlanEditView({
                   sortOrder: String(plan.sortOrder),
                 }}
               />
+            </div>
+          </Card>
+          <Card>
+            <CardHeader title="Duplicate" />
+            <div className="px-5 pb-5 pt-4">
+              <DuplicatePlanForm planId={plan.id} title={plan.title} noun={cfg.noun} path={ADMIN_PLAN_PATH[plan.kind]} />
             </div>
           </Card>
         </div>

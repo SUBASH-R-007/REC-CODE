@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { StudentListRow } from "@/server/queries/admin-students";
 import { formatCohort } from "@/lib/admin/cohort";
+import { SelectAllRows, SelectRow } from "@/components/admin/bulk/selection";
 import { AccountStatusBadge, TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDate } from "@/components/admin/admin-ui";
 
-/** One page of students (50 rows; keyset paging, so never 5,000 DOM rows). */
+/** One page of students (50 rows; keyset paging, so never 5,000 DOM rows). Inside a SelectionProvider. */
 export function StudentTable({ rows }: { rows: StudentListRow[] }) {
   return (
     <TableFrame label="Students">
@@ -11,6 +12,9 @@ export function StudentTable({ rows }: { rows: StudentListRow[] }) {
         <caption className="sr-only">Students in your scope</caption>
         <thead>
           <tr className={THEAD_ROW}>
+            <th scope="col" className={TH}>
+              <SelectAllRows label="Select every student on this page" />
+            </th>
             <th scope="col" className={TH}>
               Student
             </th>
@@ -34,6 +38,9 @@ export function StudentTable({ rows }: { rows: StudentListRow[] }) {
         <tbody>
           {rows.map((s) => (
             <tr key={s.id} className={TBODY_ROW}>
+              <td className={TD}>
+                <SelectRow id={s.id} />
+              </td>
               <th scope="row" className={`${TD} text-left font-normal`}>
                 <Link href={`/admin/students/${s.id}` as never} className="font-medium text-text hover:text-primary hover:underline">
                   {s.firstName} {s.lastName}

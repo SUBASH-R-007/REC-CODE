@@ -6,7 +6,6 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, FileUp, ListChecks, Plus, RotateCcw, S
 import { Button, Field, Input, Textarea, useToast } from "@recx/design";
 import { COURSE_ACCEPT, COURSE_LIMITS, COURSE_UPLOAD_MAX_BYTES, materialTypeOf } from "@recx/shared/courses";
 import {
-  addCourseProblem,
   addCourseQuiz,
   addCourseTopic,
   deleteCourseItem,
@@ -19,6 +18,7 @@ import {
   updateCourseMaterial,
   updateCourseTopic,
 } from "@/server/actions/admin-courses";
+import { addCourseProblems, setCourseItemHidden } from "@/server/actions/admin-course-tools";
 import { useActionRunner } from "@/components/admin/problems/use-action";
 import { FormProblem } from "@/components/admin/courses/course-forms";
 import { QuizSettingsFields, emptyQuizSettings, type QuizSettingsValue } from "@/components/admin/courses/quiz-settings";
@@ -180,7 +180,7 @@ export function TopicEditForm(props: { topicId: string; title: string; summary: 
   );
 }
 
-export function ItemToolbar(props: { itemId: string; title: string; first: boolean; last: boolean }) {
+export function ItemToolbar(props: { itemId: string; title: string; hidden: boolean; first: boolean; last: boolean }) {
   const { run, pending } = useActionRunner();
   const [confirming, setConfirming] = useState(false);
   return (
@@ -204,6 +204,21 @@ export function ItemToolbar(props: { itemId: string; title: string; first: boole
       >
         <ArrowDown className="h-3.5 w-3.5" aria-hidden />
         <span className="sr-only">Move {props.title} down</span>
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        disabled={pending}
+        onClick={() =>
+          run(() => setCourseItemHidden({ itemId: props.itemId, hidden: !props.hidden }), {
+            success: props.hidden ? "Shown to enrolled students." : "Hidden from students. Progress on it is kept.",
+          })
+        }
+      >
+        {props.hidden ? <Eye className="h-3.5 w-3.5" aria-hidden /> : <EyeOff className="h-3.5 w-3.5" aria-hidden />}
+        {props.hidden ? "Show" : "Hide"}
+        <span className="sr-only"> {props.title}</span>
       </Button>
       {confirming ? (
         <>
@@ -306,7 +321,7 @@ export function AddItemPanel({ topicId }: { topicId: string }) {
       <div className="flex flex-wrap items-center gap-1">
         <span className="mr-1 text-xs font-medium uppercase tracking-wide text-muted">Add</span>
         {tab("file", "Document or video", FileUp)}
-        {tab("problem", "Coding problem", SquareCode)}
+        {tab("problem", "Coding problems", SquareCode)}
         {tab("quiz", "Quiz", ListChecks)}
       </div>
       {kind === "file" ? <UploadMaterialForm topicId={topicId} onDone={() => setKind(null)} /> : null}
@@ -439,32 +454,54 @@ function UploadMaterialForm({ topicId, onDone }: { topicId: string; onDone: () =
 }
 
 function AddProblemForm({ topicId, onDone }: { topicId: string; onDone: () => void }) {
+  const { toast } = useToast();
   const { run, pending, error } = useActionRunner();
   const [code, setCode] = useState("");
   const [required, setRequired] = useState(true);
+  const [failed, setFailed] = useState<ReadonlyArray<{ code: string; message: string }>>([]);
   return (
     <form
-      aria-label="Add a coding problem"
+      aria-label="Add coding problems"
       className="mt-3 space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => addCourseProblem({ topicId, displayCode: code, required }), { success: "Problem added.", onSuccess: onDone });
+        run(() => addCourseProblems({ topicId, codes: code, required }), {
+          onSuccess: (data) => {
+            if (data.added > 0) toast(`${data.added} ${data.added === 1 ? "problem" : "problems"} added.`, "success");
+            setFailed(data.failed);
+            // What was not added stays in the box, to correct and try again.
+            setCode(data.failed.map((f) => f.code).join("\n"));
+            if (data.failed.length === 0) onDone();
+          },
+        });
       }}
     >
       <FormProblem error={error} />
+      {failed.length > 0 ? (
+        <div role="alert" className="text-sm text-danger">
+          <p className="font-medium">Not added:</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {failed.map((f) => (
+              <li key={f.code}>
+                {f.message.includes(f.code) ? f.message : `${f.code}: ${f.message}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <Field
-        label="Problem code"
+        label="Problem codes"
         htmlFor={`problemCode-${topicId}`}
-        hint="A published problem from Problems, e.g. REC-0001. For one only this course's students may open, set its Visibility to “Course only” on the problem's page."
+        hint="Published problems from Problems, e.g. REC-0001: one or many (up to 50), separated by spaces, commas or new lines. For one only this course's students may open, set its Visibility to “Course only” on the problem's page."
       >
-        <Input id={`problemCode-${topicId}`} value={code} maxLength={32} onChange={(e) => setCode(e.target.value)} className="max-w-[14rem] font-mono" />
+        <Textarea id={`problemCode-${topicId}`} rows={3} value={code} maxLength={4000} onChange={(e) => setCode(e.target.value)} className="max-w-[24rem] font-mono" />
       </Field>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} className="h-4 w-4 accent-primary" />
         Required
       </label>
       <Button type="submit" size="sm" disabled={pending || code.trim() === ""}>
-        <Plus className="h-3.5 w-3.5" aria-hidden /> Add problem
+        <Plus className="h-3.5 w-3.5" aria-hidden /> Add
       </Button>
     </form>
   );

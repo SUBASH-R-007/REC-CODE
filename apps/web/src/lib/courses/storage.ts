@@ -1,6 +1,6 @@
 import "server-only";
-import { createReadStream } from "node:fs";
-import { rm, stat } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { cp, mkdir, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -46,6 +46,23 @@ export async function removeMaterialFiles(materialId: string): Promise<void> {
   } catch (error) {
     console.warn("[courses] could not remove material files:", error instanceof Error ? error.message : error);
   }
+}
+
+/**
+ * Copy a material's files to a new material id (duplicating a course). With
+ * its rendered pages, or the uploaded file alone when the copy is to be
+ * converted afresh. Throws when the original is not on disk.
+ */
+export async function copyMaterialFiles(fromId: string, toId: string, what: "everything" | "source"): Promise<void> {
+  // Shares the blocks where the disk can (FICLONE), a plain copy elsewhere.
+  const options = { recursive: true, errorOnExist: true, force: false, mode: constants.COPYFILE_FICLONE } as const;
+  const target = coursePath(materialDirKey(toId));
+  if (what === "everything") {
+    await cp(coursePath(materialDirKey(fromId)), target, options);
+    return;
+  }
+  await mkdir(target, { recursive: true });
+  await cp(materialSourcePath(fromId), materialSourcePath(toId), options);
 }
 
 /** One rendered page as a stream, or null when it is not there. */

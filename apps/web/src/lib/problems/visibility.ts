@@ -48,7 +48,8 @@ const STAFF: ReadonlySet<Role> = new Set<Role>(["ADMIN", "SUPER_ADMIN"]);
 
 /**
  * True when an enrolled student reaches this problem through a published
- * course whose topic has opened (shown, and released if it has a date) --
+ * course whose topic has opened (shown, and released if it has a date),
+ * with the item itself not hidden --
  * and, in a course that opens its topics in order, is not still locked
  * behind an earlier topic's required work.
  */
@@ -61,6 +62,7 @@ export async function courseOpensProblem(
     where: {
       problemId,
       kind: "PROBLEM",
+      hidden: false,
       course: { status: "PUBLISHED", enrollments: { some: { userId: user.id } } },
       topic: { hidden: false, OR: [{ releaseAt: null }, { releaseAt: { lte: now } }] },
     },

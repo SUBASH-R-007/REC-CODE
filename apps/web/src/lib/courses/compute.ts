@@ -8,12 +8,15 @@ import { courseGrade, courseScore, lockedTopics, topicReleased } from "@recx/sha
  *
  * What counts:
  *   - only topics that are released now (shown, and past their date): a
- *     topic a student cannot see is neither owed nor graded;
+ *     topic a student cannot see is neither owed nor graded, and the same
+ *     goes for an item hidden on its own;
  *   - completion: required items done, of required items;
  *   - an item is done when its material was completed, its quiz has a
- *     submitted attempt, or its problem is solved;
+ *     submitted attempt, or its problem is solved -- or when staff marked it
+ *     done for the student;
  *   - the score: graded quizzes (best attempt) and coding problems, weighted
- *     by the course (courseScore in @recx/shared/courses).
+ *     by the course (courseScore in @recx/shared/courses). A staff mark
+ *     completes an item and earns no score: only solving a problem does.
  */
 
 export type CourseItemKind = "MATERIAL" | "QUIZ" | "PROBLEM";
@@ -22,6 +25,7 @@ export interface StructureItem {
   readonly id: string;
   readonly kind: CourseItemKind;
   readonly required: boolean;
+  readonly hidden: boolean;
   readonly problemId: string | null;
   /** QUIZ only. */
   readonly quiz: { readonly mode: "GRADED" | "PRACTICE"; readonly maxScore: number } | null;
@@ -42,7 +46,7 @@ export interface CourseStructure {
 }
 
 export interface StudentRows {
-  /** itemId → completedAt of a material. */
+  /** Items with a completed progress row: a material finished, or any item staff marked done. */
   readonly materialDone: ReadonlySet<string>;
   /** quiz itemId → best submitted fraction (0-1), and submitted count. */
   readonly quiz: ReadonlyMap<string, { readonly bestFraction: number | null; readonly submitted: number }>;
@@ -66,9 +70,10 @@ export interface StudentStanding {
 }
 
 export function itemDone(item: StructureItem, rows: StudentRows): boolean {
+  if (rows.materialDone.has(item.id)) return true;
   switch (item.kind) {
     case "MATERIAL":
-      return rows.materialDone.has(item.id);
+      return false;
     case "QUIZ":
       return (rows.quiz.get(item.id)?.submitted ?? 0) > 0;
     case "PROBLEM":
@@ -90,7 +95,7 @@ export function standingOf(course: CourseStructure, rows: StudentRows, now: Date
     let requiredLeft = 0;
     if (open) released.add(topic.id);
     for (const item of topic.items) {
-      if (!open) continue;
+      if (!open || item.hidden) continue;
       const ok = itemDone(item, rows);
       if (ok) done.add(item.id);
       if (item.required) {
@@ -102,7 +107,7 @@ export function standingOf(course: CourseStructure, rows: StudentRows, now: Date
         const fraction = rows.quiz.get(item.id)?.bestFraction ?? null;
         quizzes.push({ best: fraction === null ? null : fraction * item.quiz.maxScore, max: item.quiz.maxScore });
       }
-      if (item.kind === "PROBLEM") problems.push({ solved: ok });
+      if (item.kind === "PROBLEM") problems.push({ solved: item.problemId !== null && rows.solved.has(item.problemId) });
     }
     order.push({ id: topic.id, released: open, requiredLeft });
   }

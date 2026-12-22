@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2, Circle } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, StatCard } from "@recx/design";
@@ -6,6 +7,7 @@ import { percentOf, topicReleased } from "@recx/shared/courses";
 import { requireAdminScopePage } from "@/lib/auth/scope";
 import { studentCourseDetail } from "@/server/queries/admin-courses";
 import { AdminPageHeader, formatDateTime } from "@/components/admin/admin-ui";
+import { ItemDoneButton, ResetAttemptsButton } from "@/components/admin/courses/course-tools";
 import { clockLabel } from "@/components/courses/format";
 
 export const metadata: Metadata = { title: "Course record" };
@@ -63,6 +65,8 @@ export default async function AdminCourseStudentPage({ params }: { params: Param
                       <span className="min-w-0 flex-1">
                         <span className="font-medium">{i.title}</span>
                         {!i.required ? <span className="text-xs text-muted"> (optional)</span> : null}
+                        {i.hidden ? <span className="text-xs text-warning"> (hidden from students: not counted)</span> : null}
+                        {d.markedByStaff ? <span className="text-xs text-info"> (marked done by staff)</span> : null}
                         {i.material ? (
                           <span className="block text-xs text-text-secondary">
                             {clockLabel(d.activeSeconds ?? 0)} in the viewer
@@ -88,10 +92,20 @@ export default async function AdminCourseStudentPage({ params }: { params: Param
                         ) : null}
                         {i.problem ? (
                           <span className="block text-xs text-text-secondary">
-                            <span className="font-mono">{i.problem.displayCode}</span> · {open ? (d.done ? "solved" : "not solved") : "counted once the topic opens"}
+                            <span className="font-mono">{i.problem.displayCode}</span> · {open ? (d.solved ? "solved" : "not solved") : "counted once the topic opens"}{" "}
+                            <Link
+                              href={`/admin/submissions?q=${encodeURIComponent(student.collegeId)}&problem=${encodeURIComponent(i.problem.displayCode)}` as never}
+                              className="font-medium text-primary hover:underline"
+                            >
+                              Submissions and code
+                            </Link>
                           </span>
                         ) : null}
                       </span>
+                      {d.attempts.length > 0 ? (
+                        <ResetAttemptsButton itemId={i.id} userId={student.id} title={i.title} attempts={d.attempts.length} />
+                      ) : null}
+                      <ItemDoneButton itemId={i.id} userId={student.id} title={i.title} done={d.done} markedByStaff={d.markedByStaff} />
                       {i.quiz ? <Badge tone={i.quiz.mode === "GRADED" ? "primary" : "info"}>{i.quiz.mode === "GRADED" ? "Graded" : "Practice"}</Badge> : null}
                     </li>
                   );
