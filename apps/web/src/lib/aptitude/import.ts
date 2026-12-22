@@ -20,6 +20,7 @@ import {
   type RowDefaults,
 } from "@recx/shared";
 import { db } from "@/lib/db";
+import { databaseReason } from "@/lib/db-reason";
 import { APTITUDE_IDENTITY_SELECT } from "@/server/queries/aptitude-select";
 
 /**
@@ -222,7 +223,7 @@ export async function runAptitudeImport(args: {
           errors: [
             {
               path: "row",
-              message: `The database refused this row: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
+              message: `The database refused this row: ${databaseReason(error)}`,
             },
           ],
           warnings: effective.warnings.map((message) => ({ path: "row", message })),

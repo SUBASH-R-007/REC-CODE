@@ -378,6 +378,28 @@ describe("reading one row", () => {
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.code).toBe("APT-00042");
   });
+
+  it("refuses a code that is not the bank's, with the reason, before the database sees it", () => {
+    // An author's own ID in the code column (December 2026): every row of a
+    // 311-row file reached the database, failed its display-code check, and
+    // was reported as "The database refused this row:" with nothing after it.
+    for (const code of ["PL-01-01", "APT-42", "apt-00042", "Q1"]) {
+      const result = rowToQuestion(lmsRow({ code }), DEFAULTS);
+      expect(result.ok, code).toBe(false);
+      if (!result.ok) {
+        expect(result.errors.join(" ")).toContain(`"${code}" is not a question code from this bank`);
+        expect(result.errors.join(" ")).toContain("leave the code column empty");
+      }
+    }
+  });
+
+  it("treats an empty code as a new question", () => {
+    for (const code of ["", "   "]) {
+      const result = rowToQuestion(lmsRow({ code }), DEFAULTS);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.code).toBeNull();
+    }
+  });
 });
 
 describe("the round trip", () => {
