@@ -173,3 +173,39 @@ export async function publishImportWithoutReview(
   }
   return { published, failed };
 }
+
+export interface SelectionPublishOutcome {
+  readonly published: PublishedQuestion[];
+  readonly failed: Array<{ questionId: string; displayCode: string; message: string }>;
+}
+
+/**
+ * Publish, without review, the questions a super admin ticked on the bank
+ * list (December 2026). Same rules as the import's bulk publish: each one
+ * passes the gate a question published by hand does, and one that fails it
+ * stays where it was, with its reason, without stopping the rest. A ticked
+ * question that is already published or retired is reported, not an error,
+ * because two tabs can race to the same row.
+ */
+export async function publishSelectionWithoutReview(
+  client: Client,
+  args: { readonly actorId: string; readonly questionIds: readonly string[]; readonly now: Date },
+): Promise<SelectionPublishOutcome> {
+  const ids = [...new Set(args.questionIds)];
+  const codes = new Map(
+    (
+      await client.aptitudeQuestion.findMany({ where: { id: { in: ids } }, select: { id: true, displayCode: true } })
+    ).map((row) => [row.id, row.displayCode]),
+  );
+  const published: PublishedQuestion[] = [];
+  const failed: Array<{ questionId: string; displayCode: string; message: string }> = [];
+  for (const questionId of ids) {
+    try {
+      published.push(await publishQuestion(client, { actorId: args.actorId, questionId, skipReview: true, now: args.now }));
+    } catch (error) {
+      if (!(error instanceof ValidationError || error instanceof NotFoundError)) throw error;
+      failed.push({ questionId, displayCode: codes.get(questionId) ?? questionId, message: error.message });
+    }
+  }
+  return { published, failed };
+}

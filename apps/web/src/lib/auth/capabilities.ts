@@ -209,6 +209,8 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       "super-aptitude#publishAptitudeQuestion",
       // December 2026: "Publish without review" for a whole import.
       "super-aptitude#publishAptitudeImportWithoutReview",
+      // ...and for the questions ticked on the bank list.
+      "super-aptitude#publishSelectedAptitudeQuestions",
     ],
     privileged: ["PROBLEM_DELETE", "VERSION_DELETE", "GLOBAL_REJUDGE"],
   },

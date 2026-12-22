@@ -508,7 +508,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `roles.manage` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
 | `settings.write` | super-admin | - | - | - | - | yes | 18 actions, 7 pages |
 | `accounts.status` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
-| `problems.lifecycle` | super-admin | - | - | - | - | yes | 6 actions |
+| `problems.lifecycle` | super-admin | - | - | - | - | yes | 7 actions |
 | `ratings.manage` | super-admin | - | - | - | - | yes | 1 action |
 | `integrity.overturn` | super-admin | - | - | - | - | yes | 1 action, 1 page |
 | `audit.readFull` | super-admin | - | - | - | - | yes | 1 action, 1 page |
