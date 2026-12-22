@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { BulkOutcome } from "@/lib/admin/bulk";
+import { bulkIdsSchema, forEachRow } from "@/lib/admin/bulk-rows";
 import { audit } from "@/lib/audit";
 import { requireSuperAdmin } from "@/lib/auth/guards";
 import { db } from "@/lib/db";
@@ -16,6 +18,7 @@ import { revalidateProblems } from "@/lib/problems/cache";
  * Problem lifecycle, SUPER_ADMIN only (capability "problems.lifecycle"):
  *
  *   retireProblem            problem.retired (SENSITIVE)       PUBLISHED → RETIRED under optimistic concurrency
+ *   bulkRetireProblems       problem.retired per problem       the same, for the ticked problems (December 2026)
  *   requestProblemDeletion   privileged.requested (SENSITIVE)  PROBLEM_DELETE, two-person approval
  *   requestVersionDeletion   privileged.requested (SENSITIVE)  VERSION_DELETE, two-person approval
  *
@@ -96,6 +99,21 @@ export async function retireProblem(
     revalidateProblems();
     return { problemId: parsed.problemId, version: problem.version };
   }, "retireProblem");
+}
+
+const bulkRetireSchema = z.object({ problemIds: bulkIdsSchema, reason: reasonSchema }).strict();
+
+/** Retire every ticked problem with one reason, each through retireProblem with its own audit row. */
+export async function bulkRetireProblems(input: z.input<typeof bulkRetireSchema>): Promise<ActionResult<BulkOutcome>> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    const data = bulkRetireSchema.parse(input);
+    const rows = await db.problem.findMany({ where: { id: { in: data.problemIds } }, select: { id: true, version: true } });
+    const versionOf = new Map(rows.map((r) => [r.id, r.version]));
+    return forEachRow(data.problemIds, (problemId) =>
+      retireProblem({ problemId, expectedProblemVersion: versionOf.get(problemId) ?? 0, reason: data.reason }),
+    );
+  }, "bulkRetireProblems");
 }
 
 const problemDeletionSchema = z.object({ problemId: idSchema, reason: reasonSchema });

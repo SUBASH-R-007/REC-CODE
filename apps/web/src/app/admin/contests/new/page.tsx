@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requirePageRole } from "@/lib/auth/guards";
-import { CreateContestForm } from "@/components/admin/contests/contest-forms";
+import { ContestForm } from "@/components/admin/contests/contest-forms";
 
 export const metadata: Metadata = { title: "New contest" };
 
@@ -27,7 +27,7 @@ export default async function NewContestPage() {
           </Link>
         </p>
       </header>
-      <CreateContestForm canGoCollegeWide={user.role === "SUPER_ADMIN"} />
+      <ContestForm canGoCollegeWide={user.role === "SUPER_ADMIN"} />
     </div>
   );
 }

@@ -4,6 +4,8 @@ import { ButtonLink, Card, EmptyState } from "@recx/design";
 import { requireAdminScopePage } from "@/lib/auth/scope";
 import { listAnnouncements } from "@/server/queries/admin-announcements";
 import { AdminPageHeader } from "@/components/admin/admin-ui";
+import { BulkAnnouncementsBar } from "@/components/admin/bulk/list-bars";
+import { SelectionProvider } from "@/components/admin/bulk/selection";
 import { AnnouncementList } from "@/components/admin/announcements/announcement-list";
 
 export const metadata: Metadata = { title: "Announcements" };
@@ -22,19 +24,24 @@ export default async function AdminAnnouncementsPage() {
         description="Notices for your students, shown as a notification and a dashboard banner."
         actions={<ButtonLink href="/admin/announcements/new">New announcement</ButtonLink>}
       />
-      <Card className="overflow-hidden">
-        {rows.length === 0 ? (
-          <EmptyState
-            icon={<Megaphone className="h-6 w-6" />}
-            title="No announcements yet"
-            description="Write a draft, check it, then publish it to your students."
-          />
-        ) : (
-          <div className="pb-4 pt-3">
-            <AnnouncementList rows={rows} />
-          </div>
-        )}
-      </Card>
+      <SelectionProvider rows={rows.filter((a) => a.state !== "archived").map((a) => ({ id: a.id, label: a.title }))}>
+        <div className="mb-4">
+          <BulkAnnouncementsBar />
+        </div>
+        <Card className="overflow-hidden">
+          {rows.length === 0 ? (
+            <EmptyState
+              icon={<Megaphone className="h-6 w-6" />}
+              title="No announcements yet"
+              description="Write a draft, check it, then publish it to your students."
+            />
+          ) : (
+            <div className="pb-4 pt-3">
+              <AnnouncementList rows={rows} />
+            </div>
+          )}
+        </Card>
+      </SelectionProvider>
     </>
   );
 }

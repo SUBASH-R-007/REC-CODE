@@ -552,7 +552,15 @@ const EXEMPTIONS: readonly Exemption[] = [
     call: "submissionSource.findMany",
     count: 1,
     reason:
-      "the answer script (Phase 13h.1), and the ONLY read of a submission's source in admin code. R5 is right about every other one -- a student's practice code is theirs -- and an exam answer handed in for marks is a different object: it is the script, and the examiner who awards the marks may read what they are awarding them for. Narrow by construction: only the submissions that count, only for a FINISHED sitting of an in-scope candidate, and only after the AuditLog row at SENSITIVE naming the candidate, which is written before any of these rows are fetched",
+      "the answer script (Phase 13h.1). An exam answer handed in for marks is a different object: it is the script, and the examiner who awards the marks may read what they are awarding them for. Narrow by construction: only the submissions that count, only for a FINISHED sitting of an in-scope candidate, and only after the AuditLog row at SENSITIVE naming the candidate, which is written before any of these rows are fetched",
+  },
+  {
+    file: "apps/web/src/server/queries/admin-submissions.ts",
+    rule: "R5",
+    call: "submissionSource.findUnique",
+    count: 1,
+    reason:
+      "a submission's code, for the student's own staff (December 2026, asked for by the college): one submission at a time, only for a student inside the reader's AdminScope, and only after the AuditLog row at SENSITIVE naming the student. With the answer script above, the ONLY reads of a submission's source in admin code; drafts and notes stay private",
   },
   {
     file: "apps/web/src/server/actions/admin-courses.ts",

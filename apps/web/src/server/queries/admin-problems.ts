@@ -1,5 +1,5 @@
 import "server-only";
-import type { Prisma, ProblemImportRowStatus, Role } from "@recx/db";
+import type { Prisma, ProblemImportRowStatus, Role, Topic } from "@recx/db";
 import { isVerdict, type CompareMode, type IoMode, type Verdict } from "@recx/shared";
 import {
   REVIEW_STAGES,
@@ -37,6 +37,8 @@ export function assertStaffViewer(viewer: StaffViewer): void {
 }
 
 const PAGE_SIZE = 50;
+/** Rows per page the list offers (December 2026): more, for working on many at once. */
+export const PROBLEM_PAGE_SIZES = [50, 100, 200] as const;
 
 /** Names of staff actors (authors, editors, reviewers, uploaders); never a student. */
 async function userNames(ids: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
@@ -100,14 +102,27 @@ export function parseStage(value: unknown): ReviewStage | null {
 
 export async function listAdminProblems(
   viewer: StaffViewer,
-  filters: { stage: ReviewStage | null; q: string; difficulty: "EASY" | "MEDIUM" | "HARD" | null; page: number },
+  filters: {
+    stage: ReviewStage | null;
+    q: string;
+    difficulty: "EASY" | "MEDIUM" | "HARD" | null;
+    visibility?: AdminProblemRow["visibility"] | null;
+    lockdown?: AdminProblemRow["lockdown"] | null;
+    topic?: Topic | null;
+    page: number;
+    size?: number;
+  },
 ): Promise<AdminProblemList> {
   assertStaffViewer(viewer);
+  const size = (PROBLEM_PAGE_SIZES as readonly number[]).includes(filters.size ?? 0) ? filters.size! : PAGE_SIZE;
   const q = filters.q.trim().slice(0, 100);
   const where: Prisma.ProblemWhereInput = {
     AND: [
       stageWhere(filters.stage),
       filters.difficulty ? { difficulty: filters.difficulty } : {},
+      filters.visibility ? { visibility: filters.visibility } : {},
+      filters.lockdown ? { lockdown: filters.lockdown } : {},
+      filters.topic ? { tags: { some: { topic: filters.topic } } } : {},
       q
         ? {
             OR: [
@@ -126,8 +141,8 @@ export async function listAdminProblems(
     db.problem.findMany({
       where,
       orderBy: [{ updatedAt: "desc" }, { displayCode: "asc" }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
+      skip: (page - 1) * size,
+      take: size,
       select: {
         id: true,
         slug: true,
@@ -173,7 +188,7 @@ export async function listAdminProblems(
     }),
     total,
     page,
-    pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    pageCount: Math.max(1, Math.ceil(total / size)),
     queue: { draft, inReview, approved, published, retired },
   };
 }

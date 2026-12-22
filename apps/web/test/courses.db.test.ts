@@ -26,6 +26,9 @@ const state = vi.hoisted(() => {
   if (process.env.RECX_DB_TESTS === "1") {
     process.env.DATABASE_URL =
       process.env.RECX_TEST_DATABASE_URL ?? "postgresql://recx:recx-dev-only@127.0.0.1:5433/recx_test";
+    // Material files go in a directory of this run's own.
+    process.env.IP_HASH_PEPPER ??= "test-only-pepper-for-the-course-suite-0000";
+    process.env.COURSE_FILES_DIR = `${process.env.TEMP ?? "/tmp"}/recx-course-test-${process.pid}`;
   }
   return { user: null as unknown, audits: [] as Array<Record<string, unknown>> };
 });
@@ -50,6 +53,8 @@ vi.mock("@/lib/audit", () => ({
 type M = {
   db: (typeof import("@/lib/db"))["db"];
   adminCourses: typeof import("@/server/actions/admin-courses");
+  tools: typeof import("@/server/actions/admin-course-tools");
+  storage: typeof import("@/lib/courses/storage");
   adminProblems: typeof import("@/server/actions/admin-problems");
   courses: typeof import("@/server/actions/courses");
   student: typeof import("@/lib/courses/student");
@@ -109,6 +114,8 @@ describe.skipIf(!ENABLED)("problem visibility and courses, against recx_test", (
     m = {
       db: (await import("@/lib/db")).db,
       adminCourses: await import("@/server/actions/admin-courses"),
+      tools: await import("@/server/actions/admin-course-tools"),
+      storage: await import("@/lib/courses/storage"),
       adminProblems: await import("@/server/actions/admin-problems"),
       courses: await import("@/server/actions/courses"),
       student: await import("@/lib/courses/student"),
@@ -150,6 +157,8 @@ describe.skipIf(!ENABLED)("problem visibility and courses, against recx_test", (
       const ids = [problems.open.id, problems.course.id, problems.hidden.id, problems.later.id].filter(Boolean);
       const raw = (sql: string, ...params: unknown[]) => m.db.$executeRawUnsafe(sql, ...params);
       // Every course row cascades from the course; it goes before the users and problems it holds.
+      const files = await m.db.courseMaterial.findMany({ where: { item: { course: { slug: { startsWith: tag } } } }, select: { id: true } });
+      for (const f of files) await m.storage.removeMaterialFiles(f.id);
       await m.db.course.deleteMany({ where: { slug: { startsWith: tag } } });
       if (contestId) {
         await raw(`DELETE FROM "ContestRegistration" WHERE "contestId" = $1`, contestId);
@@ -268,7 +277,7 @@ describe.skipIf(!ENABLED)("problem visibility and courses, against recx_test", (
     it("cannot be published with nothing in it", async () => {
       await as("admin");
       const result = await m.adminCourses.setCourseStatus({ courseId, status: "PUBLISHED" });
-      expect(result).toEqual({ ok: false, error: "Add an item to a shown topic before publishing." });
+      expect(result).toEqual({ ok: false, error: "Add an item that is shown, in a shown topic, before publishing." });
     });
 
     it("is built from topics holding quizzes, questions and coding problems", async () => {
@@ -633,6 +642,203 @@ describe.skipIf(!ENABLED)("problem visibility and courses, against recx_test", (
       const single = await m.queries.courseGradebook(adminScope, courseId, now, u.stuB.id);
       expect(single!.students.map((s) => s.userId)).toEqual([u.stuB.id]);
       expect((await m.queries.courseGradebook(adminScope, courseId, now, u.outsider.id))!.students).toEqual([]);
+    });
+
+    // ── More control over a course (December 2026) ────────────────────────
+
+    describe("an item hidden on its own", () => {
+      it("leaves the student's course, its standing, its files and its problem, and comes back whole", async () => {
+        const before = (await m.student.courseForViewer(viewer("stuA"), { id: courseId }))!.standing;
+        await as("admin");
+        state.audits.length = 0;
+        ok(await m.tools.setCourseItemHidden({ itemId: item.problem, hidden: true }));
+        ok(await m.tools.setCourseItemHidden({ itemId: item.graded, hidden: true }));
+        // Setting what it already is audits nothing.
+        ok(await m.tools.setCourseItemHidden({ itemId: item.graded, hidden: true }));
+        expect(audited("course.item.hidden")).toHaveLength(2);
+
+        const seen = (await m.student.courseForViewer(viewer("stuA"), { id: courseId }))!;
+        const ids = seen.course.topics.flatMap((t) => t.items.map((i) => i.id));
+        expect(ids).not.toContain(item.problem);
+        expect(ids).not.toContain(item.graded);
+        expect(await m.student.itemForViewer(viewer("stuA"), item.graded)).toBeNull();
+        expect(await m.visibility.mayOpenProblemById(u.stuA.id, problems.course.id)).toBe(false);
+        await as("stuB");
+        expect((await m.courses.startCourseQuiz({ itemId: item.graded })).ok).toBe(false);
+        // Nothing graded is left, and nothing required locks topic two for stuB.
+        expect(seen.standing.score).toBeNull();
+        expect((await m.student.itemForViewer(viewer("stuB"), item.practice))?.locked).toBe(false);
+        // Staff still see it, and the gradebook agrees with the student's page.
+        expect(await m.student.itemForViewer(viewer("admin"), item.graded)).not.toBeNull();
+        const scope = await m.scope.loadStudentScope({ id: u.admin.id, role: "ADMIN" });
+        const book = await m.queries.courseGradebook(scope, courseId, new Date(), u.stuA.id);
+        expect(book!.students[0]!.score).toBeNull();
+
+        await as("admin");
+        ok(await m.tools.setCourseItemHidden({ itemId: item.problem, hidden: false }));
+        ok(await m.tools.setCourseItemHidden({ itemId: item.graded, hidden: false }));
+        expect((await m.student.courseForViewer(viewer("stuA"), { id: courseId }))!.standing).toEqual(before);
+      });
+
+      it("a student can change none of it", async () => {
+        await as("stuA");
+        for (const result of [
+          await m.tools.setCourseItemHidden({ itemId: item.graded, hidden: true }),
+          await m.tools.setCourseItemDone({ itemId: item.graded, userId: u.stuA.id, done: true }),
+          await m.tools.resetCourseQuizAttempts({ itemId: item.graded, userId: u.stuA.id }),
+          await m.tools.duplicateCourse({ courseId, title: `${tag} nope` }),
+          await m.tools.bulkChangeCourseItems({ itemIds: [item.graded], change: "delete" }),
+          await m.tools.bulkSetCourseStatus({ courseIds: [courseId], status: "DRAFT" }),
+        ]) {
+          expect(result.ok).toBe(false);
+        }
+        expect(await m.db.courseItem.count({ where: { id: item.graded, hidden: false } })).toBe(1);
+      });
+    });
+
+    describe("a staff mark", () => {
+      const own = async (who: Who) => (await m.student.courseForViewer(viewer(who), { id: courseId }))!.standing;
+
+      it("counts toward completion and opens the next topic, never the score, and is audited", async () => {
+        const before = await own("stuB");
+        expect((await m.student.itemForViewer(viewer("stuB"), item.practice))?.locked).toBe(true);
+        await as("admin");
+        state.audits.length = 0;
+        ok(await m.tools.setCourseItemDone({ itemId: item.graded, userId: u.stuB.id, done: true }));
+        ok(await m.tools.setCourseItemDone({ itemId: item.problem, userId: u.stuB.id, done: true }));
+        expect(audited("course.item.marked_done")).toEqual([
+          expect.objectContaining({ sensitivity: "SENSITIVE", targetUserId: u.stuB.id }),
+          expect.objectContaining({ sensitivity: "SENSITIVE", targetUserId: u.stuB.id }),
+        ]);
+        const after = await own("stuB");
+        expect(after.completion).toBeGreaterThan(before.completion ?? 0);
+        expect(after.score).toBe(before.score);
+        expect((await m.student.itemForViewer(viewer("stuB"), item.practice))?.locked).toBe(false);
+
+        const scope = await m.scope.loadStudentScope({ id: u.admin.id, role: "ADMIN" });
+        const row = (await m.queries.courseGradebook(scope, courseId, new Date(), u.stuB.id))!.students[0]!;
+        expect(row.done.has(item.problem)).toBe(true);
+        expect(row.solved.has(problems.course.id)).toBe(false);
+        // Marking is staff's doing, not the student being active.
+        expect(row.lastActive).toBeNull();
+      });
+
+      it("can be taken back; what the student finished themselves cannot", async () => {
+        await as("admin");
+        ok(await m.tools.setCourseItemDone({ itemId: item.graded, userId: u.stuB.id, done: false }));
+        const bulk = ok(await m.tools.bulkMarkCourseItemDone({ itemId: item.problem, userIds: [u.stuB.id, u.outsider.id], done: false }));
+        expect(bulk.done).toBe(1);
+        expect(bulk.failed.map((f) => f.id)).toEqual([u.outsider.id]);
+        expect((await m.student.itemForViewer(viewer("stuB"), item.practice))?.locked).toBe(true);
+        // stuA read the document themselves.
+        const refused = await m.tools.setCourseItemDone({ itemId: item.document, userId: u.stuA.id, done: false });
+        expect(refused).toEqual({ ok: false, error: "The student finished this themselves, so there is no staff mark to take back." });
+      });
+    });
+
+    it("resetting a quiz deletes one student's attempts at it alone, and records the marks", async () => {
+      await as("admin");
+      state.audits.length = 0;
+      expect((await m.tools.resetCourseQuizAttempts({ itemId: item.graded, userId: u.outsider.id })).ok).toBe(false);
+      expect(ok(await m.tools.resetCourseQuizAttempts({ itemId: item.practice, userId: u.stuA.id }))).toEqual({ removed: 3 });
+      expect(audited("course.quiz.attempts_reset")[0]).toMatchObject({ sensitivity: "SENSITIVE", targetUserId: u.stuA.id, metadata: { removed: 3 } });
+      expect((await m.tools.resetCourseQuizAttempts({ itemId: item.practice, userId: u.stuA.id })).ok).toBe(false);
+      // The graded quiz's attempts are untouched.
+      expect(await m.db.courseQuizAttempt.count({ where: { userId: u.stuA.id, courseId } })).toBe(2);
+    });
+
+    describe("copies", () => {
+      it("a missing file stops the copy, and nothing is left behind", async () => {
+        await as("admin");
+        const before = await m.db.course.count();
+        const result = await m.tools.duplicateCourse({ courseId, title: `${tag} Broken copy` });
+        expect(result).toEqual({ ok: false, error: expect.stringMatching(/Tree notes.*could not be copied/) });
+        expect(await m.db.course.count()).toBe(before);
+      });
+
+      it("a duplicate is a draft with everything in it and nobody enrolled; the original is unchanged", async () => {
+        const { mkdir, readFile, writeFile } = await import("node:fs/promises");
+        const { dirname } = await import("node:path");
+        const material = await m.db.courseMaterial.findUniqueOrThrow({ where: { itemId: item.document }, select: { id: true } });
+        const source = m.storage.materialSourcePath(material.id);
+        await mkdir(dirname(source), { recursive: true });
+        await writeFile(source, "notes");
+
+        await as("admin");
+        const copyId = ok(await m.tools.duplicateCourse({ courseId, title: `${tag} Next batch` })).id;
+        const shape = async (id: string) =>
+          (
+            await m.db.courseTopic.findMany({
+              where: { courseId: id },
+              orderBy: { position: "asc" },
+              select: {
+                title: true,
+                hidden: true,
+                items: {
+                  orderBy: { position: "asc" },
+                  select: { kind: true, title: true, required: true, hidden: true, problemId: true, quiz: { select: { mode: true, _count: { select: { questions: true } } } } },
+                },
+              },
+            })
+          );
+        expect(await shape(copyId)).toEqual(await shape(courseId));
+        const copy = await m.db.course.findUniqueOrThrow({ where: { id: copyId }, include: { _count: { select: { enrollments: true } } } });
+        expect(copy.status).toBe("DRAFT");
+        expect(copy._count.enrollments).toBe(0);
+        expect(await m.db.courseQuizAttempt.count({ where: { courseId: copyId } })).toBe(0);
+        const copied = await m.db.courseMaterial.findFirstOrThrow({ where: { item: { courseId: copyId } }, select: { id: true } });
+        expect(copied.id).not.toBe(material.id);
+        expect(await readFile(m.storage.materialSourcePath(copied.id), "utf8")).toBe("notes");
+      });
+
+      it("a topic copied into its own course starts hidden and leaves out a problem the course has", async () => {
+        await as("admin");
+        const out = ok(await m.tools.copyCourseTopic({ topicId: topic.one, courseId }));
+        expect(out.skippedProblems).toBe(1);
+        const copy = await m.db.courseTopic.findUniqueOrThrow({ where: { id: out.topicId }, include: { items: true } });
+        expect(copy.hidden).toBe(true);
+        expect(copy.items.map((i) => i.kind)).toEqual(["QUIZ"]);
+        ok(await m.adminCourses.deleteCourseTopic({ topicId: out.topicId }));
+      });
+    });
+
+    it("items change together, move between topics, and a published course never ends up empty", async () => {
+      await as("admin");
+      const id = ok(await m.adminCourses.createCourse({ title: `${tag} Bulk` })).id;
+      const one = ok(await m.adminCourses.addCourseTopic({ courseId: id, title: "One" })).id;
+      const two = ok(await m.adminCourses.addCourseTopic({ courseId: id, title: "Two" })).id;
+      const added = ok(await m.tools.addCourseProblems({ topicId: one, codes: `${problems.open.code}, ${problems.later.code.toLowerCase()}\nNOPE-1`, required: true }));
+      expect(added.added).toBe(2);
+      expect(added.failed.map((f) => f.code)).toEqual(["NOPE-1"]);
+      const items = await m.db.courseItem.findMany({ where: { courseId: id }, orderBy: { position: "asc" }, select: { id: true } });
+      const itemIds = items.map((i) => i.id);
+
+      expect(ok(await m.tools.bulkSetCourseStatus({ courseIds: [id, "missing"], status: "PUBLISHED" }))).toMatchObject({ done: 1, failed: [{ id: "missing" }] });
+      expect(ok(await m.tools.bulkChangeCourseItems({ itemIds, change: "optional" }))).toEqual({ done: 2, failed: [] });
+      expect(await m.db.courseItem.count({ where: { courseId: id, required: true } })).toBe(0);
+
+      expect(ok(await m.tools.bulkChangeCourseItems({ itemIds, change: "move", topicId: two }))).toEqual({ done: 2, failed: [] });
+      expect(await m.db.courseItem.findMany({ where: { topicId: two }, orderBy: { position: "asc" }, select: { id: true, position: true } })).toEqual(
+        itemIds.map((itemId, position) => ({ id: itemId, position })),
+      );
+      // Another course's topic is refused.
+      expect(ok(await m.tools.bulkChangeCourseItems({ itemIds, change: "move", topicId: topic.one })).done).toBe(0);
+
+      // The last shown item of a published course stays.
+      const hidden = ok(await m.tools.bulkChangeCourseItems({ itemIds, change: "hide" }));
+      expect(hidden.done).toBe(1);
+      expect(hidden.failed.map((f) => f.id)).toEqual([itemIds[1]]);
+      const removed = ok(await m.tools.bulkChangeCourseItems({ itemIds, change: "delete" }));
+      expect(removed.done).toBe(1);
+      expect(await m.db.courseItem.count({ where: { courseId: id } })).toBe(1);
+    });
+
+    it("students are taken out together, only the ones in scope", async () => {
+      await as("admin");
+      const out = ok(await m.tools.bulkUnenrollFromCourse({ courseId, userIds: [u.stuB.id, u.outsider.id] }));
+      expect(out.done).toBe(1);
+      expect(out.failed.map((f) => f.id)).toEqual([u.outsider.id]);
+      ok(await m.adminCourses.enrollStudentsInCourse({ courseId, by: { kind: "list", identifiers: u.stuB.collegeId } }));
     });
 
     it("taking a student out keeps their progress, and enrolling them again gives it back", async () => {

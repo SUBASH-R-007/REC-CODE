@@ -4,6 +4,8 @@ import { Badge, ButtonLink, EmptyState } from "@recx/design";
 import { requireAdminScopePage } from "@/lib/auth/scope";
 import { describeScope } from "@/lib/auth/scope-where";
 import { formatCampusDateTime } from "@/lib/help/copy";
+import { BulkAssessmentsBar } from "@/components/admin/bulk/list-bars";
+import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import {
   ASSESSMENT_STATUSES,
   listAssessments,
@@ -154,70 +156,81 @@ export default async function AdminAssessmentsPage({
             {result.total} {result.total === 1 ? "assessment" : "assessments"}
             {result.pageCount > 1 ? ` · page ${result.page} of ${result.pageCount}` : ""}
           </p>
-          <div className="overflow-x-auto rounded-2xl border border-border">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Every assessment, newest first</caption>
-              <thead className="border-b border-border bg-elevated text-xs uppercase tracking-wide text-text-secondary">
-                <tr>
-                  <th scope="col" className={TD}>Assessment</th>
-                  <th scope="col" className={TD}>Status</th>
-                  <th scope="col" className={TD}>Watched</th>
-                  <th scope="col" className={TD}>Opens</th>
-                  <th scope="col" className={TD}>Closes</th>
-                  <th scope="col" className={TD}>Questions</th>
-                  <th scope="col" className={TD}>Halls</th>
-                  <th scope="col" className={TD}>Sittings</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.rows.map((a) => (
-                  <tr key={a.id} className="border-b border-border last:border-0">
-                    <th scope="row" className={`${TD} font-normal`}>
-                      <Link href={`/admin/assessments/${a.id}`} className="font-medium text-primary hover:underline">
-                        {a.title}
-                      </Link>
-                      <div className="text-xs text-muted">{a.slug}</div>
+          <SelectionProvider rows={result.rows.map((a) => ({ id: a.id, label: a.title }))}>
+            <div className="mb-4">
+              <BulkAssessmentsBar />
+            </div>
+            <div className="overflow-x-auto rounded-2xl border border-border">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">Every assessment, newest first</caption>
+                <thead className="border-b border-border bg-elevated text-xs uppercase tracking-wide text-text-secondary">
+                  <tr>
+                    <th scope="col" className={TD}>
+                      <SelectAllRows label="Select every assessment on this page" />
                     </th>
-                    <td className={TD}>
-                      <Badge tone={statusTone(a.status)}>{a.status}</Badge>
-                      {/* Phase 13j: marking and releasing are two acts, and
-                          which one a paper has reached is a thing staff
-                          chase one row at a time otherwise. */}
-                      {a.resultsPublishedAt ? (
-                        <div className="mt-1 text-xs text-muted">results released</div>
-                      ) : null}
-                    </td>
-                    <td className={TD}>
-                      {MODE_SHORT[a.proctorMode] ?? a.proctorMode}
-                      {a.affectsPlacementEligibility ? (
-                        <div className="text-xs text-muted">counts for placement</div>
-                      ) : null}
-                    </td>
-                    <td className={TD}>{formatCampusDateTime(a.opensAt)}</td>
-                    <td className={TD}>{formatCampusDateTime(a.closesAt)}</td>
-                    <td className={`${TD} tabular-nums`}>{a.questions}</td>
-                    <td className={`${TD} tabular-nums`}>{a.halls}</td>
-                    <td className={`${TD} tabular-nums`}>
-                      {a.attempts > 0 ? (
-                        <Link
-                          href={`/admin/assessments/${a.id}/results`}
-                          className="text-primary underline-offset-2 hover:underline"
-                        >
-                          {a.attempts}
-                        </Link>
-                      ) : (
-                        a.attempts
-                      )}
-                      {/* The number an invigilator opens this page for. */}
-                      {a.sitting > 0 ? (
-                        <div className="text-xs font-medium text-success">{a.sitting} sitting now</div>
-                      ) : null}
-                    </td>
+                    <th scope="col" className={TD}>Assessment</th>
+                    <th scope="col" className={TD}>Status</th>
+                    <th scope="col" className={TD}>Watched</th>
+                    <th scope="col" className={TD}>Opens</th>
+                    <th scope="col" className={TD}>Closes</th>
+                    <th scope="col" className={TD}>Questions</th>
+                    <th scope="col" className={TD}>Halls</th>
+                    <th scope="col" className={TD}>Sittings</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {result.rows.map((a) => (
+                    <tr key={a.id} className="border-b border-border last:border-0">
+                      <td className={TD}>
+                        <SelectRow id={a.id} />
+                      </td>
+                      <th scope="row" className={`${TD} font-normal`}>
+                        <Link href={`/admin/assessments/${a.id}`} className="font-medium text-primary hover:underline">
+                          {a.title}
+                        </Link>
+                        <div className="text-xs text-muted">{a.slug}</div>
+                      </th>
+                      <td className={TD}>
+                        <Badge tone={statusTone(a.status)}>{a.status}</Badge>
+                        {/* Phase 13j: marking and releasing are two acts, and
+                            which one a paper has reached is a thing staff
+                            chase one row at a time otherwise. */}
+                        {a.resultsPublishedAt ? (
+                          <div className="mt-1 text-xs text-muted">results released</div>
+                        ) : null}
+                      </td>
+                      <td className={TD}>
+                        {MODE_SHORT[a.proctorMode] ?? a.proctorMode}
+                        {a.affectsPlacementEligibility ? (
+                          <div className="text-xs text-muted">counts for placement</div>
+                        ) : null}
+                      </td>
+                      <td className={TD}>{formatCampusDateTime(a.opensAt)}</td>
+                      <td className={TD}>{formatCampusDateTime(a.closesAt)}</td>
+                      <td className={`${TD} tabular-nums`}>{a.questions}</td>
+                      <td className={`${TD} tabular-nums`}>{a.halls}</td>
+                      <td className={`${TD} tabular-nums`}>
+                        {a.attempts > 0 ? (
+                          <Link
+                            href={`/admin/assessments/${a.id}/results`}
+                            className="text-primary underline-offset-2 hover:underline"
+                          >
+                            {a.attempts}
+                          </Link>
+                        ) : (
+                          a.attempts
+                        )}
+                        {/* The number an invigilator opens this page for. */}
+                        {a.sitting > 0 ? (
+                          <div className="text-xs font-medium text-success">{a.sitting} sitting now</div>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SelectionProvider>
 
           {result.pageCount > 1 ? (
             <nav className="mt-4 flex items-center justify-between gap-3" aria-label="Pages">

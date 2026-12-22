@@ -96,6 +96,12 @@ export default async function AdminProblemPage({ params, searchParams }: Props) 
             </p>
           )}
         </div>
+        <Link
+          href={`/admin/submissions?problem=${encodeURIComponent(problem.displayCode)}` as never}
+          className="text-sm font-medium text-primary hover:underline"
+        >
+          Students&apos; submissions
+        </Link>
         {openDraft && sel && openDraft.id !== sel.id && (
           <Link href={`/admin/problems/${problem.id}`} className="text-sm font-medium text-primary hover:underline">
             Go to the open draft (revision {openDraft.revision})

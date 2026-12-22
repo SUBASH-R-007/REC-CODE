@@ -508,7 +508,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `roles.manage` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
 | `settings.write` | super-admin | - | - | - | - | yes | 18 actions, 7 pages |
 | `accounts.status` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
-| `problems.lifecycle` | super-admin | - | - | - | - | yes | 7 actions |
+| `problems.lifecycle` | super-admin | - | - | - | - | yes | 8 actions |
 | `ratings.manage` | super-admin | - | - | - | - | yes | 1 action |
 | `integrity.overturn` | super-admin | - | - | - | - | yes | 1 action, 1 page |
 | `audit.readFull` | super-admin | - | - | - | - | yes | 1 action, 1 page |
@@ -523,22 +523,23 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `exam.device.enrol` | staff | - | - | yes | - | yes | 1 action, 1 route, 1 page |
 | `judge.operate` | staff | - | - | yes | - | yes | 4 actions, 1 page |
 | `students.view` | staff | - | - | yes | - | yes | 5 pages |
+| `submissions.read` | staff | - | - | yes | - | yes | 2 pages |
 | `inactivity.review` | staff | - | - | yes | - | yes | 2 actions, 1 page |
-| `cohorts.manage` | staff | - | - | yes | - | yes | 7 actions, 3 pages |
-| `students.signOut` | staff | - | - | yes | - | yes | 1 action, 1 page |
+| `cohorts.manage` | staff | - | - | yes | - | yes | 9 actions, 3 pages |
+| `students.signOut` | staff | - | - | yes | - | yes | 2 actions, 1 page |
 | `students.temporaryPassword` | staff | - | - | yes | - | yes | 1 action, 1 page |
 | `roster.import` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
-| `plans.manage` | staff | - | - | yes | - | yes | 15 actions, 6 pages |
-| `courses.manage` | staff | - | - | yes | - | yes | 23 actions, 2 routes, 5 pages |
-| `contests.manage` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
-| `assessments.manage` | staff | - | - | yes | - | yes | 21 actions, 1 route, 6 pages |
-| `announcements.manage` | staff | - | - | yes | - | yes | 3 actions, 3 pages |
+| `plans.manage` | staff | - | - | yes | - | yes | 18 actions, 6 pages |
+| `courses.manage` | staff | - | - | yes | - | yes | 36 actions, 2 routes, 5 pages |
+| `contests.manage` | staff | - | - | yes | - | yes | 8 actions, 3 pages |
+| `assessments.manage` | staff | - | - | yes | - | yes | 23 actions, 1 route, 6 pages |
+| `announcements.manage` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
 | `accommodations.request` | staff | - | - | yes | - | yes | 2 actions, 3 pages |
-| `aptitude.authoring` | staff | - | - | yes | - | yes | 7 actions, 2 routes, 6 pages |
-| `problems.author` | staff | - | - | yes | - | yes | 21 actions, 4 pages |
-| `problems.validate` | staff | - | - | yes | - | yes | 2 actions, 1 page |
-| `problems.review` | staff | - | - | yes | - | yes | 3 actions |
-| `problems.publish` | staff | - | - | yes | - | yes | 1 action |
+| `aptitude.authoring` | staff | - | - | yes | - | yes | 9 actions, 2 routes, 6 pages |
+| `problems.author` | staff | - | - | yes | - | yes | 27 actions, 4 pages |
+| `problems.validate` | staff | - | - | yes | - | yes | 3 actions, 1 page |
+| `problems.review` | staff | - | - | yes | - | yes | 5 actions |
+| `problems.publish` | staff | - | - | yes | - | yes | 2 actions |
 | `problems.import` | staff | - | - | yes | - | yes | 1 action, 2 routes, 2 pages |
 | `problems.defects` | staff | - | - | yes | - | yes | 2 actions |
 | `placement.analytics` | placement | - | - | - | yes | yes | 4 pages |
@@ -709,14 +710,20 @@ suite.
   submission is checked to be the author's OWN accepted practice
   submission; an id trusted here would be a way to render another
   student's code.
-* **An examiner may read an exam answer script, and nothing else a student
-  wrote.** `tests/repo/admin-scope.test.ts` R5 keeps admin code out of
-  `Note`, `CodeDraft`, `SubmissionSource` and `AuditLog` entirely, which is
-  right for practice code: it is the student's. An exam answer handed in for
-  marks is a different object — it is the script, and the examiner who
-  awards the marks may read what they are awarding them for. So exactly one
-  module (`server/queries/admin-attempt-script.ts`, Phase 13h.1) is exempt,
-  by name and with an exact count, and it is narrow by construction: only
+* **Staff may read what a student SUBMITTED, and nothing else they wrote.**
+  `tests/repo/admin-scope.test.ts` R5 keeps admin code out of `Note`,
+  `CodeDraft`, `SubmissionSource` and `AuditLog`, and exactly two modules
+  are exempt from it, by name and with an exact count. Notes and drafts are
+  the student's own and stay private to them. (Until December 2026 practice
+  code was private too; the college asked for its staff to be able to read
+  it.) The first, `server/queries/admin-submissions.ts`, serves
+  `/admin/submissions`: one submission at a time, only for a student inside
+  the reader's AdminScope, only after an `AuditLog` row
+  (`submission.source.read`, SENSITIVE) naming the student; the list itself
+  never carries code. The second is the exam answer script
+  (`server/queries/admin-attempt-script.ts`, Phase 13h.1): the examiner who
+  awards the marks may read what they are awarding them for. It is narrow by
+  construction: only
   the submissions that count towards the marks, only for a sitting that is
   OVER (a paper still being sat has no script at all — reading a candidate's
   editor while the clock runs is invigilation, and it belongs on

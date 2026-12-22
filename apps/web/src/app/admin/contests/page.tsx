@@ -4,6 +4,8 @@ import { Badge, ButtonLink, EmptyState } from "@recx/design";
 import { requirePageRole } from "@/lib/auth/guards";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import { KIND_LABEL, formatDuration } from "@/components/contests/model";
+import { BulkContestsBar } from "@/components/admin/bulk/list-bars";
+import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import { listAdminContests } from "@/server/queries/admin-contests";
 
 export const metadata: Metadata = { title: "Contests" };
@@ -47,56 +49,68 @@ export default async function AdminContestsPage() {
           />
         </div>
       ) : (
-        <div tabIndex={0} aria-label="Contests" className="mt-6 overflow-x-auto rounded-xl border border-border">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-elevated text-text-secondary">
-              <tr>
-                <th scope="col" className={TD}>
-                  Contest
-                </th>
-                <th scope="col" className={TD}>
-                  Status
-                </th>
-                <th scope="col" className={TD}>
-                  Starts
-                </th>
-                <th scope="col" className={TD}>
-                  Length
-                </th>
-                <th scope="col" className={TD}>
-                  Problems
-                </th>
-                <th scope="col" className={TD}>
-                  Registered
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {contests.map((c) => (
-                <tr key={c.id} className="border-t border-border">
-                  <td className={TD}>
-                    <Link className="text-primary underline-offset-2 hover:underline" href={`/admin/contests/${c.id}`}>
-                      {c.title}
-                    </Link>
-                    <span className="block text-xs text-text-secondary">
-                      {KIND_LABEL[c.kind]} · {c.isRated ? "rated" : "unrated"} ·{" "}
-                      {c.visibility === "PUBLIC" ? "whole college" : "cohort"}
-                    </span>
-                  </td>
-                  <td className={TD}>
-                    <Badge tone={statusTone(c.status)}>{c.status}</Badge>
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>{formatCampusDateTime(c.startsAt)}</td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    {formatDuration(Math.round((c.endsAt.getTime() - c.startsAt.getTime()) / 60_000))}
-                  </td>
-                  <td className={`${TD} font-mono tabular-nums`}>{c.problems}</td>
-                  <td className={`${TD} font-mono tabular-nums`}>{c.registrations}</td>
+        <SelectionProvider rows={contests.filter((c) => c.status === "DRAFT").map((c) => ({ id: c.id, label: c.title }))}>
+          <div className="mt-6">
+            <BulkContestsBar />
+          </div>
+          <div role="region" tabIndex={0} aria-label="Contests" className="mt-4 overflow-x-auto rounded-xl border border-border">
+            <table className="min-w-full text-left text-sm">
+              <caption className="sr-only">Every contest, latest start first</caption>
+              <thead className="bg-elevated text-text-secondary">
+                <tr>
+                  <th scope="col" className={TD}>
+                    <SelectAllRows label="Select every draft contest" />
+                  </th>
+                  <th scope="col" className={TD}>
+                    Contest
+                  </th>
+                  <th scope="col" className={TD}>
+                    Status
+                  </th>
+                  <th scope="col" className={TD}>
+                    Starts
+                  </th>
+                  <th scope="col" className={TD}>
+                    Length
+                  </th>
+                  <th scope="col" className={TD}>
+                    Problems
+                  </th>
+                  <th scope="col" className={TD}>
+                    Registered
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {contests.map((c) => (
+                  <tr key={c.id} className="border-t border-border">
+                    <td className={TD}>
+                      <SelectRow id={c.id} />
+                    </td>
+                    <td className={TD}>
+                      <Link className="text-primary underline-offset-2 hover:underline" href={`/admin/contests/${c.id}`}>
+                        {c.title}
+                      </Link>
+                      <span className="block text-xs text-text-secondary">
+                        {KIND_LABEL[c.kind]} · {c.isRated ? "rated" : "unrated"} ·{" "}
+                        {c.visibility === "PUBLIC" ? "whole college" : "cohort"}
+                      </span>
+                    </td>
+                    <td className={TD}>
+                      <Badge tone={statusTone(c.status)}>{c.status}</Badge>
+                    </td>
+                    <td className={`${TD} whitespace-nowrap`}>{formatCampusDateTime(c.startsAt)}</td>
+                    <td className={`${TD} whitespace-nowrap`}>
+                      {formatDuration(Math.round((c.endsAt.getTime() - c.startsAt.getTime()) / 60_000))}
+                    </td>
+                    <td className={`${TD} font-mono tabular-nums`}>{c.problems}</td>
+                    <td className={`${TD} font-mono tabular-nums`}>{c.registrations}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </SelectionProvider>
       )}
     </div>
   );

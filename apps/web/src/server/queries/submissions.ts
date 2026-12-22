@@ -127,8 +127,9 @@ export interface SubmissionDetail {
   source: string | null;
   /**
    * True when the viewer is an ADMIN looking at someone else's submission:
-   * they see its metadata and verdicts, never its code (the same rule as the
-   * admin student page). The owner and a SUPER_ADMIN see the code.
+   * they see its metadata and verdicts here, and read its code in the admin
+   * console instead (queries/admin-submissions.ts), where every read is
+   * audited. The owner and a SUPER_ADMIN see the code.
    */
   sourceWithheld: boolean;
   /** Catalog language id for the cheap highlighter ("cpp", "python", …). */

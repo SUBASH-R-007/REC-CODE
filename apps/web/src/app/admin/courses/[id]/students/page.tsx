@@ -8,6 +8,8 @@ import { requireAdminScopePage } from "@/lib/auth/scope";
 import { courseGradebook, itemCompletionCounts } from "@/server/queries/admin-courses";
 import { listNamedCohortOptions } from "@/server/queries/admin-cohorts";
 import { AccountStatusBadge, AdminPageHeader, TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDateTime } from "@/components/admin/admin-ui";
+import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
+import { BulkGradebookBar } from "@/components/admin/courses/bulk-courses";
 import { CourseStatusBadge } from "@/components/admin/courses/course-badges";
 import {
   CourseEnrollByListForm,
@@ -34,7 +36,8 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
   if (!book) notFound();
   const { course, students } = book;
   const counts = itemCompletionCounts(book);
-  const released = course.topics.filter((t) => topicReleased(t, now));
+  // What students can see now: open topics, without the items hidden one by one.
+  const released = course.topics.filter((t) => topicReleased(t, now)).map((t) => ({ ...t, items: t.items.filter((i) => !i.hidden) }));
   const scored = students.filter((s) => s.score !== null);
   const average = scored.length === 0 ? null : Math.round((scored.reduce((sum, s) => sum + (s.score ?? 0), 0) / scored.length) * 10) / 10;
   const finished = students.filter((s) => s.requiredTotal > 0 && s.requiredDone === s.requiredTotal).length;
@@ -68,80 +71,92 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
         <StatCard label="Average score" value={average === null ? "—" : `${average}%`} hint={`${scored.length} with a score`} />
       </div>
 
-      <Card>
-        <CardHeader title="Gradebook" subtitle="Score: graded quizzes (best attempt) and solved coding problems. Click a name for the full record." />
-        {students.length === 0 ? (
-          <CardBody>
-            <p className="text-sm text-text-secondary">Nobody in your scope is enrolled yet. Enroll students below.</p>
-          </CardBody>
-        ) : (
-          <TableFrame label="Gradebook">
-            <table className="w-full min-w-[52rem] text-sm">
-              <caption className="sr-only">Every enrolled student in your scope and where they stand</caption>
-              <thead>
-                <tr className={THEAD_ROW}>
-                  <th scope="col" className={TH}>
-                    Student
-                  </th>
-                  <th scope="col" className={TH}>
-                    Class
-                  </th>
-                  <th scope="col" className={TH}>
-                    Progress
-                  </th>
-                  <th scope="col" className={`${TH} text-right`}>
-                    Score
-                  </th>
-                  <th scope="col" className={TH}>
-                    Grade
-                  </th>
-                  <th scope="col" className={TH}>
-                    Last active
-                  </th>
-                  <th scope="col" className={TH}>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {students.map((s) => (
-                  <tr key={s.userId} className={TBODY_ROW}>
-                    <th scope="row" className={`${TD} text-left font-normal`}>
-                      <Link href={`/admin/courses/${course.id}/students/${s.userId}` as never} className="font-medium hover:text-primary hover:underline">
-                        {s.name}
-                      </Link>
-                      <span className="block font-mono text-xs text-text-secondary">{s.collegeId}</span>
-                      {s.status !== "ACTIVE" ? <AccountStatusBadge status={s.status} /> : null}
+      <SelectionProvider rows={students.map((s) => ({ id: s.userId, label: `${s.name} (${s.collegeId})` }))}>
+        <BulkGradebookBar
+          courseId={course.id}
+          items={course.topics.flatMap((t) => t.items.map((i) => ({ id: i.id, title: i.title, topic: t.title })))}
+        />
+        <Card>
+          <CardHeader title="Gradebook" subtitle="Score: graded quizzes (best attempt) and solved coding problems. Click a name for the full record." />
+          {students.length === 0 ? (
+            <CardBody>
+              <p className="text-sm text-text-secondary">Nobody in your scope is enrolled yet. Enroll students below.</p>
+            </CardBody>
+          ) : (
+            <TableFrame label="Gradebook">
+              <table className="w-full min-w-[52rem] text-sm">
+                <caption className="sr-only">Every enrolled student in your scope and where they stand</caption>
+                <thead>
+                  <tr className={THEAD_ROW}>
+                    <th scope="col" className={TH}>
+                      <SelectAllRows label="Select every student shown" />
                     </th>
-                    <td className={`${TD} whitespace-nowrap text-text-secondary`}>
-                      {[s.departmentCode, s.batchYear, s.section].filter(Boolean).join(" · ") || "—"}
-                    </td>
-                    <td className={`${TD} min-w-[10rem]`}>
-                      <span className="block text-xs tabular-nums text-text-secondary">
-                        {s.requiredDone} / {s.requiredTotal}
-                        {s.completion !== null ? ` (${s.completion}%)` : ""}
-                      </span>
-                      <ProgressBar
-                        size="sm"
-                        value={s.requiredDone}
-                        max={Math.max(1, s.requiredTotal)}
-                        tone={s.requiredTotal > 0 && s.requiredDone === s.requiredTotal ? "success" : "primary"}
-                        label={`Progress of ${s.name}`}
-                      />
-                    </td>
-                    <td className={`${TD} text-right tabular-nums`}>{s.score === null ? "—" : `${s.score}%`}</td>
-                    <td className={TD}>{s.grade ? <Badge tone={s.grade === "U" ? "warning" : "primary"}>{s.grade}</Badge> : "—"}</td>
-                    <td className={`${TD} whitespace-nowrap`}>{s.lastActive ? formatDateTime(s.lastActive) : "Not started"}</td>
-                    <td className={`${TD} text-right`}>
-                      <CourseUnenrollButton courseId={course.id} userId={s.userId} label={s.name} />
-                    </td>
+                    <th scope="col" className={TH}>
+                      Student
+                    </th>
+                    <th scope="col" className={TH}>
+                      Class
+                    </th>
+                    <th scope="col" className={TH}>
+                      Progress
+                    </th>
+                    <th scope="col" className={`${TH} text-right`}>
+                      Score
+                    </th>
+                    <th scope="col" className={TH}>
+                      Grade
+                    </th>
+                    <th scope="col" className={TH}>
+                      Last active
+                    </th>
+                    <th scope="col" className={TH}>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableFrame>
-        )}
-      </Card>
+                </thead>
+                <tbody>
+                  {students.map((s) => (
+                    <tr key={s.userId} className={TBODY_ROW}>
+                      <td className={TD}>
+                        <SelectRow id={s.userId} />
+                      </td>
+                      <th scope="row" className={`${TD} text-left font-normal`}>
+                        <Link href={`/admin/courses/${course.id}/students/${s.userId}` as never} className="font-medium hover:text-primary hover:underline">
+                          {s.name}
+                        </Link>
+                        <span className="block font-mono text-xs text-text-secondary">{s.collegeId}</span>
+                        {s.status !== "ACTIVE" ? <AccountStatusBadge status={s.status} /> : null}
+                      </th>
+                      <td className={`${TD} whitespace-nowrap text-text-secondary`}>
+                        {[s.departmentCode, s.batchYear, s.section].filter(Boolean).join(" · ") || "—"}
+                      </td>
+                      <td className={`${TD} min-w-[10rem]`}>
+                        <span className="block text-xs tabular-nums text-text-secondary">
+                          {s.requiredDone} / {s.requiredTotal}
+                          {s.completion !== null ? ` (${s.completion}%)` : ""}
+                        </span>
+                        <ProgressBar
+                          size="sm"
+                          value={s.requiredDone}
+                          max={Math.max(1, s.requiredTotal)}
+                          tone={s.requiredTotal > 0 && s.requiredDone === s.requiredTotal ? "success" : "primary"}
+                          label={`Progress of ${s.name}`}
+                        />
+                      </td>
+                      <td className={`${TD} text-right tabular-nums`}>{s.score === null ? "—" : `${s.score}%`}</td>
+                      <td className={TD}>{s.grade ? <Badge tone={s.grade === "U" ? "warning" : "primary"}>{s.grade}</Badge> : "—"}</td>
+                      <td className={`${TD} whitespace-nowrap`}>{s.lastActive ? formatDateTime(s.lastActive) : "Not started"}</td>
+                      <td className={`${TD} text-right`}>
+                        <CourseUnenrollButton courseId={course.id} userId={s.userId} label={s.name} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableFrame>
+          )}
+        </Card>
+      </SelectionProvider>
 
       {students.length > 0 && released.length > 0 ? (
         <Card>

@@ -28,6 +28,7 @@ export type AdminNavIcon =
   | "cohorts"
   | "accommodations"
   | "inactivity"
+  | "submissions"
   | "problems"
   | "aptitude"
   | "sheets"
@@ -70,6 +71,8 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = Object.freeze([
     items: Object.freeze([
       item("/admin/students", "Students", "students"),
       item("/admin/cohorts", "Cohorts", "cohorts"),
+      // December 2026: what students handed in, with the code (audited).
+      item("/admin/submissions", "Submissions", "submissions"),
       item("/admin/accommodations", "Accommodations", "accommodations"),
       // Phase 8d. In PEOPLE rather than OPERATIONS on purpose: the queue is
       // a list of students who may need somebody to ask them a question, not

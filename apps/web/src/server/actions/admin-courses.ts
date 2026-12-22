@@ -1,6 +1,5 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma, type DbTx } from "@recx/db";
@@ -14,6 +13,22 @@ import {
   scopedStudentSql,
   scopedStudentWhere,
 } from "@/lib/auth/scope";
+import {
+  lockCourse,
+  lockItem,
+  lockQuestion,
+  lockTopic,
+  nextItemPosition,
+  record,
+  renumberItems,
+  renumberQuestions,
+  renumberTopics,
+  revalidateCourse,
+  shownItemsWhere,
+  slugFor,
+  swapped,
+  touch,
+} from "@/lib/admin/course-edit";
 import { removeMaterialFiles } from "@/lib/courses/storage";
 import { db } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
@@ -80,133 +95,6 @@ const itemTitleSchema = z
   .min(1, "Give the item a title.")
   .max(COURSE_LIMITS.itemTitleMax, `Keep the title under ${COURSE_LIMITS.itemTitleMax} characters.`);
 const directionSchema = z.enum(["up", "down"]);
-
-interface LockedCourse {
-  id: string;
-  slug: string;
-  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
-}
-
-/** Lock the course row for this transaction. */
-async function lockCourse(tx: DbTx, courseId: string): Promise<LockedCourse> {
-  const rows = await tx.$queryRaw<LockedCourse[]>`
-    SELECT id, slug, status::text AS status FROM "Course" WHERE id = ${courseId} FOR UPDATE`;
-  const course = rows[0];
-  if (!course) throw new NotFoundError("That course was not found.");
-  return course;
-}
-
-async function lockTopic(tx: DbTx, topicId: string) {
-  const topic = await tx.courseTopic.findUnique({ where: { id: topicId }, select: { courseId: true } });
-  if (!topic) throw new NotFoundError("That topic was not found.");
-  const course = await lockCourse(tx, topic.courseId);
-  return { course, topicId };
-}
-
-async function lockItem(tx: DbTx, itemId: string) {
-  const item = await tx.courseItem.findUnique({ where: { id: itemId }, select: { courseId: true } });
-  if (!item) throw new NotFoundError("That item was not found.");
-  const course = await lockCourse(tx, item.courseId);
-  const fresh = await tx.courseItem.findUnique({
-    where: { id: itemId },
-    select: { id: true, topicId: true, kind: true, title: true, material: { select: { id: true, state: true } }, quiz: { select: { id: true } } },
-  });
-  if (!fresh) throw new NotFoundError("That item was not found.");
-  return { course, item: fresh };
-}
-
-async function lockQuestion(tx: DbTx, questionId: string) {
-  const q = await tx.courseQuizQuestion.findUnique({
-    where: { id: questionId },
-    select: { quiz: { select: { item: { select: { id: true } } } } },
-  });
-  if (!q) throw new NotFoundError("That question was not found.");
-  const { course, item } = await lockItem(tx, q.quiz.item.id);
-  return { course, item, questionId };
-}
-
-function revalidateCourse(course: Pick<LockedCourse, "id" | "slug">) {
-  revalidatePath("/admin/courses");
-  revalidatePath(`/admin/courses/${course.id}`);
-  revalidatePath("/courses");
-  revalidatePath(`/courses/${course.slug}`);
-}
-
-async function touch(tx: DbTx, courseId: string, actorId: string) {
-  await tx.course.update({ where: { id: courseId }, data: { updatedById: actorId } });
-}
-
-async function record(actorId: string, action: string, courseId: string, metadata: Prisma.InputJsonObject) {
-  await audit({
-    actorId,
-    action,
-    entityType: "Course",
-    entityId: courseId,
-    sensitivity: "NORMAL",
-    metadata,
-    ipHash: await requestIpHash(),
-  });
-}
-
-/** A URL-safe slug from a title, with a short random tail so two courses never collide. */
-function slugFor(title: string): string {
-  const base = title
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-    .replace(/-+$/g, "");
-  const tail = randomBytes(3).toString("hex");
-  return `${base || "course"}-${tail}`;
-}
-
-/** Renumber a course's topics 0..n-1 in their current order. */
-async function renumberTopics(tx: DbTx, courseId: string) {
-  const topics = await tx.courseTopic.findMany({
-    where: { courseId },
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    select: { id: true, position: true },
-  });
-  for (const [i, t] of topics.entries()) {
-    if (t.position !== i) await tx.courseTopic.update({ where: { id: t.id }, data: { position: i } });
-  }
-  return topics.map((t) => t.id);
-}
-
-async function renumberItems(tx: DbTx, topicId: string) {
-  const items = await tx.courseItem.findMany({
-    where: { topicId },
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    select: { id: true, position: true },
-  });
-  for (const [i, t] of items.entries()) {
-    if (t.position !== i) await tx.courseItem.update({ where: { id: t.id }, data: { position: i } });
-  }
-  return items.map((t) => t.id);
-}
-
-async function renumberQuestions(tx: DbTx, quizId: string) {
-  const questions = await tx.courseQuizQuestion.findMany({
-    where: { quizId },
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    select: { id: true, position: true },
-  });
-  for (const [i, q] of questions.entries()) {
-    if (q.position !== i) await tx.courseQuizQuestion.update({ where: { id: q.id }, data: { position: i } });
-  }
-  return questions.map((q) => q.id);
-}
-
-/** Swap one row with its neighbour in an ordered list of ids. Returns the new order, or null at an end. */
-function swapped(ids: readonly string[], id: string, direction: "up" | "down"): string[] | null {
-  const at = ids.indexOf(id);
-  const to = direction === "up" ? at - 1 : at + 1;
-  if (at < 0 || to < 0 || to >= ids.length) return null;
-  const out = [...ids];
-  [out[at], out[to]] = [out[to] as string, out[at] as string];
-  return out;
-}
 
 // ── Course ──────────────────────────────────────────────────────────────
 
@@ -283,8 +171,8 @@ export async function setCourseStatus(input: z.input<typeof statusSchema>): Prom
       const c = await lockCourse(tx, data.courseId);
       if (c.status === data.status) return { course: c, changed: false };
       if (data.status === "PUBLISHED") {
-        const ready = await tx.courseItem.count({ where: { courseId: c.id, topic: { hidden: false } } });
-        if (ready === 0) throw new ValidationError("Add an item to a shown topic before publishing.");
+        const ready = await tx.courseItem.count({ where: shownItemsWhere(c.id) });
+        if (ready === 0) throw new ValidationError("Add an item that is shown, in a shown topic, before publishing.");
       }
       await tx.course.update({
         where: { id: c.id },
@@ -405,7 +293,7 @@ export async function setCourseTopicHidden(input: z.input<typeof topicHiddenSche
       if (before.hidden === data.hidden) return { course, title: before.title, changed: false };
       if (data.hidden && course.status === "PUBLISHED") {
         const othersReady = await tx.courseItem.count({
-          where: { courseId: course.id, topic: { hidden: false, id: { not: data.topicId } } },
+          where: { ...shownItemsWhere(course.id), topicId: { not: data.topicId } },
         });
         if (othersReady === 0) {
           throw new ConflictError("This is the only shown topic with items in a published course. Show another first, or take the course back to draft.");
@@ -461,7 +349,7 @@ export async function deleteCourseTopic(input: z.input<typeof deleteTopicSchema>
         select: { title: true, items: { select: { id: true, material: { select: { id: true } } } } },
       });
       if (course.status === "PUBLISHED" && topic.items.length > 0) {
-        const othersReady = await tx.courseItem.count({ where: { courseId: course.id, topic: { hidden: false, id: { not: data.topicId } } } });
+        const othersReady = await tx.courseItem.count({ where: { ...shownItemsWhere(course.id), topicId: { not: data.topicId } } });
         if (othersReady === 0) throw new ConflictError("A published course needs a shown topic with items. Add another first, or take the course back to draft.");
       }
       await tx.courseTopic.delete({ where: { id: data.topicId } });
@@ -477,12 +365,6 @@ export async function deleteCourseTopic(input: z.input<typeof deleteTopicSchema>
 }
 
 // ── Items ───────────────────────────────────────────────────────────────
-
-async function nextItemPosition(tx: DbTx, topicId: string): Promise<number> {
-  const count = await tx.courseItem.count({ where: { topicId } });
-  if (count >= COURSE_LIMITS.itemsPerTopic) throw new ValidationError(`A topic holds at most ${COURSE_LIMITS.itemsPerTopic} items.`);
-  return count;
-}
 
 const addProblemSchema = z
   .object({
@@ -715,7 +597,7 @@ export async function deleteCourseItem(input: z.input<typeof deleteItemSchema>):
     const out = await db.$transaction(async (tx) => {
       const { course, item } = await lockItem(tx, data.itemId);
       if (course.status === "PUBLISHED") {
-        const othersReady = await tx.courseItem.count({ where: { courseId: course.id, id: { not: item.id }, topic: { hidden: false } } });
+        const othersReady = await tx.courseItem.count({ where: { ...shownItemsWhere(course.id), id: { not: item.id } } });
         if (othersReady === 0) throw new ConflictError("A published course needs at least one item in a shown topic. Add another first, or take the course back to draft.");
       }
       await tx.courseItem.delete({ where: { id: item.id } });

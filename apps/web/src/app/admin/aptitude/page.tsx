@@ -9,12 +9,8 @@ import {
   listAptitudeQuestions,
   publishedPoolByTopic,
 } from "@/server/queries/admin-aptitude";
-import {
-  BulkPublishBar,
-  BulkPublishProvider,
-  SelectAllQuestions,
-  SelectQuestion,
-} from "@/components/admin/aptitude/bulk-publish";
+import { BulkAptitudeBar } from "@/components/admin/bulk/list-bars";
+import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import { AdminPageHeader, TBODY_ROW, TD, TH, THEAD_ROW, TableFrame, formatDateTime } from "@/components/admin/admin-ui";
 
 export const metadata: Metadata = { title: "Aptitude bank" };
@@ -66,12 +62,11 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
     page: Number(one(params.page) ?? "1") || 1,
   });
   const pool = await publishedPoolByTopic();
-  // Ticking questions to publish them together is a super admin's, because
-  // publishing is (problems.lifecycle). Only an unpublished row can be ticked.
-  const canPublish = actor.role === "SUPER_ADMIN";
-  const selectable = canPublish
-    ? list.rows.filter((row) => row.status === "DRAFT" || row.status === "IN_REVIEW").map((row) => row.id)
-    : [];
+  // A retired question has nothing left to change. Publishing is offered to a
+  // super admin only (problems.lifecycle); the action checks again.
+  const selectable = list.rows
+    .filter((row) => row.status !== "RETIRED")
+    .map((row) => ({ id: row.id, label: `${row.displayCode} (${row.status.toLowerCase().replace("_", " ")})` }));
 
   const link = (next: Record<string, string | undefined>) => {
     const query = new URLSearchParams();
@@ -168,18 +163,16 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
           description="Nothing matches those filters. Import a CSV or write a question."
         />
       ) : (
-        <BulkPublishProvider selectable={selectable}>
-          {canPublish ? <BulkPublishBar /> : null}
+        <SelectionProvider rows={selectable}>
+          <BulkAptitudeBar canPublish={actor.role === "SUPER_ADMIN"} />
           <TableFrame label="Aptitude questions">
             <table className="w-full text-sm">
               <caption className="sr-only">Every aptitude question in the bank that matches the filters</caption>
               <thead>
                 <tr className={THEAD_ROW}>
-                  {canPublish ? (
-                    <th className={TH}>
-                      <SelectAllQuestions />
-                    </th>
-                  ) : null}
+                  <th className={TH}>
+                    <SelectAllRows label="Select every question on this page that is not retired" />
+                  </th>
                   <th className={TH}>Code</th>
                   <th className={TH}>Topic</th>
                   <th className={TH}>Kind</th>
@@ -193,11 +186,9 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
               <tbody>
                 {list.rows.map((row) => (
                   <tr key={row.id} className={TBODY_ROW}>
-                    {canPublish ? (
-                      <td className={TD}>
-                        {selectable.includes(row.id) ? <SelectQuestion id={row.id} label={row.displayCode} /> : null}
-                      </td>
-                    ) : null}
+                    <td className={TD}>
+                      <SelectRow id={row.id} />
+                    </td>
                     <td className={TD}>
                       <Link href={`/admin/aptitude/${row.id}`} className="font-medium text-primary underline">
                         {row.displayCode}
@@ -236,7 +227,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
               </tbody>
             </table>
           </TableFrame>
-        </BulkPublishProvider>
+        </SelectionProvider>
       )}
 
       {list.pageCount > 1 ? (

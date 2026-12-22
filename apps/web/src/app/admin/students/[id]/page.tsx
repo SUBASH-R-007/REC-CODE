@@ -31,7 +31,7 @@ type Params = Promise<{ id: string }>;
 /**
  * One in-scope student, for staff: identity (managed in REC Learning),
  * account status (changed only by a super-admin), progress, the last 20
- * submissions as metadata (never source), enrolments and whether an
+ * submissions as metadata (each links to its code, which is audited), enrolments and whether an
  * accommodation is on file (never its kinds). A student outside the
  * viewer's scope is a 404, exactly like a missing id.
  */
@@ -162,7 +162,7 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
       </Card>
 
       <Card className="mt-6 overflow-hidden">
-        <CardHeader title="Recent submissions" subtitle="The last 20, as metadata only. Source code is not shown here." />
+        <CardHeader title="Recent submissions" subtitle="The last 20. Opening the code of one is recorded in the audit log." />
         <div className="pb-4 pt-3">
           {detail.submissions.length === 0 ? (
             <EmptyState compact title="No submissions yet" />
@@ -187,6 +187,9 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
                     <th scope="col" className={TH}>
                       Kind
                     </th>
+                    <th scope="col" className={TH}>
+                      <span className="sr-only">Code</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -202,12 +205,24 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
                       </td>
                       <td className={`${TD} font-mono text-xs`}>{s.language}</td>
                       <td className={`${TD} text-xs`}>{s.origin.toLowerCase().replace("_", " ")}</td>
+                      <td className={`${TD} whitespace-nowrap text-right`}>
+                        <Link href={`/admin/submissions/${s.id}` as never} prefetch={false} className="font-medium text-primary hover:underline">
+                          View code<span className="sr-only">{` for ${s.problemCode}, ${formatDateTime(s.createdAt)}`}</span>
+                        </Link>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </TableFrame>
           )}
+          {detail.submissions.length > 0 ? (
+            <p className="px-5 pt-3 text-sm">
+              <Link href={`/admin/submissions?q=${encodeURIComponent(student.collegeId)}` as never} className="font-medium text-primary hover:underline">
+                All of this student&apos;s submissions
+              </Link>
+            </p>
+          ) : null}
         </div>
       </Card>
 
