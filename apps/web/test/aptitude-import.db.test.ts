@@ -27,7 +27,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  *     which is SPEC §5's whole requirement;
  *   * the author cannot publish their own question, which is why Phase 16k
  *     closes only half of §1.2 — the review is a person's;
- *   * re-importing the same content creates nothing.
+ *   * re-importing the same content creates nothing;
+ *   * "Publish without review" (December 2026): a super admin may publish
+ *     their own question, and a whole import, with every content rule still
+ *     applied. Those run inside a transaction that is rolled back, because a
+ *     published question can never be deleted.
  *
  * Opt-in: RECX_DB_TESTS=1.
  */
@@ -63,6 +67,21 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
   let runAptitudeImport: (typeof import("@/lib/aptitude/import"))["runAptitudeImport"];
   let publishAptitudeQuestion: (typeof import("@/server/actions/super-aptitude"))["publishAptitudeQuestion"];
   let shared: typeof import("@recx/shared");
+  let publish: typeof import("@/lib/aptitude/super-publish");
+  let publishAptitudeImportWithoutReview: (typeof import("@/server/actions/super-aptitude"))["publishAptitudeImportWithoutReview"];
+
+  /** Thrown to roll a transaction back once its assertions have run. */
+  class Rollback extends Error {}
+  const rolledBack = (fn: (tx: Parameters<Parameters<typeof db.$transaction>[0]>[0]) => Promise<void>) =>
+    expect(
+      db.$transaction(
+        async (tx) => {
+          await fn(tx);
+          throw new Rollback();
+        },
+        { timeout: 60_000 },
+      ),
+    ).rejects.toBeInstanceOf(Rollback);
   const userIds: string[] = [];
   let authorId = "";
   const importedIds: string[] = [];
@@ -135,7 +154,8 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
   beforeAll(async () => {
     ({ db } = await import("@/lib/db"));
     ({ runAptitudeImport } = await import("@/lib/aptitude/import"));
-    ({ publishAptitudeQuestion } = await import("@/server/actions/super-aptitude"));
+    ({ publishAptitudeQuestion, publishAptitudeImportWithoutReview } = await import("@/server/actions/super-aptitude"));
+    publish = await import("@/lib/aptitude/super-publish");
     shared = await import("@recx/shared");
     authorId = await staff("author");
     actorId = await staff("reviewer");
@@ -242,5 +262,97 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
     // Which is also why the authored bank is imported ONCE per database:
     // the hash is content-based, so a second run of the real files reports
     // UNCHANGED rather than creating a second copy.
+  }, 120_000);
+
+  it("lets a super admin publish their own question without review, recording that nobody else read it", async () => {
+    const mine = await db.aptitudeQuestion.findFirstOrThrow({
+      where: { id: { in: importedIds }, status: "DRAFT" },
+      select: { id: true },
+    });
+    await db.aptitudeQuestion.update({ where: { id: mine.id }, data: { authorId } });
+
+    await rolledBack(async (tx) => {
+      // The ordinary publish still refuses the author...
+      await expect(
+        publish.publishQuestion(tx, { actorId: authorId, questionId: mine.id, skipReview: false, now: new Date() }),
+      ).rejects.toThrow(/second pair of eyes/i);
+      // ...and the explicit waiver does not.
+      const done = await publish.publishQuestion(tx, {
+        actorId: authorId,
+        questionId: mine.id,
+        skipReview: true,
+        now: new Date(),
+      });
+      expect(done.reviewSkipped).toBe(true);
+      const row = await tx.aptitudeQuestion.findUniqueOrThrow({
+        where: { id: mine.id },
+        select: { status: true, reviewedById: true, publishedAt: true },
+      });
+      expect(row.status).toBe("PUBLISHED");
+      expect(row.reviewedById).toBeNull();
+      expect(row.publishedAt).not.toBeNull();
+    });
+
+    const after = await db.aptitudeQuestion.findUniqueOrThrow({ where: { id: mine.id }, select: { status: true } });
+    expect(after.status).toBe("DRAFT");
+    await db.aptitudeQuestion.update({ where: { id: mine.id }, data: { authorId: null } });
+  }, 120_000);
+
+  it("publishes a whole import without review, and a question that fails the gate stays a draft with its reason", async () => {
+    const outcome = await importCsv(csv({ rows: 4, withBadKey: false, batch: "bulk" }), `${tag}-bulk`);
+    expect(outcome.created).toBe(4);
+    const rows = await db.aptitudeQuestion.findMany({
+      where: { sourceBatch: `${tag}-bulk` },
+      select: { id: true, displayCode: true },
+      orderBy: { displayCode: "asc" },
+    });
+    importedIds.push(...rows.map((row) => row.id));
+    // A draft may hold a short explanation; publishing may not.
+    await db.aptitudeQuestion.update({ where: { id: rows[0]!.id }, data: { explanation: "Too short." } });
+
+    const pending = await publish.unpublishedFromImport(db, outcome.importId);
+    expect(pending.map((row) => row.questionId).sort()).toEqual(rows.map((row) => row.id).sort());
+
+    await rolledBack(async (tx) => {
+      const result = await publish.publishImportWithoutReview(tx, {
+        actorId: authorId,
+        importId: outcome.importId,
+        now: new Date(),
+      });
+      expect(result.published).toHaveLength(3);
+      expect(result.failed).toHaveLength(1);
+      expect(result.failed[0]!.displayCode).toBe(rows[0]!.displayCode);
+      expect(result.failed[0]!.message).toMatch(/explanation/i);
+      const statuses = await tx.aptitudeQuestion.findMany({
+        where: { id: { in: rows.map((row) => row.id) } },
+        select: { id: true, status: true },
+      });
+      expect(statuses.filter((row) => row.status === "PUBLISHED")).toHaveLength(3);
+      expect(statuses.find((row) => row.id === rows[0]!.id)!.status).toBe("DRAFT");
+      // Nothing left to publish but the one that failed.
+      expect((await publish.unpublishedFromImport(tx, outcome.importId)).map((row) => row.questionId)).toEqual([
+        rows[0]!.id,
+      ]);
+    });
+
+    const after = await db.aptitudeQuestion.findMany({
+      where: { id: { in: rows.map((row) => row.id) } },
+      select: { status: true },
+    });
+    expect(new Set(after.map((row) => row.status))).toEqual(new Set(["DRAFT"]));
+  }, 120_000);
+
+  it("will not publish an import without the explicit confirmation", async () => {
+    const latest = await db.aptitudeImport.findFirstOrThrow({
+      where: { uploadedById: authorId },
+      orderBy: { startedAt: "desc" },
+      select: { id: true },
+    });
+    const refused = await publishAptitudeImportWithoutReview({ importId: latest.id });
+    expect(refused.ok).toBe(false);
+    const stillDraft = await db.aptitudeQuestion.count({
+      where: { id: { in: importedIds }, status: "PUBLISHED" },
+    });
+    expect(stillDraft).toBe(0);
   }, 120_000);
 });

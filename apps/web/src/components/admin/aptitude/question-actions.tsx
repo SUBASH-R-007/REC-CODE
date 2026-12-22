@@ -19,6 +19,9 @@ import { publishAptitudeQuestion } from "@/server/actions/super-aptitude";
  *   * PUBLISH — SUPER_ADMIN, and the copy says what it does, because from
  *     that moment a cohort can be scored on the question and its wording is
  *     frozen. Not the primary button: publishing is the irreversible one;
+ *   * PUBLISH WITHOUT REVIEW (December 2026) — SUPER_ADMIN, offered where the
+ *     ordinary publish is not (a draft, or the super admin's own question),
+ *     behind its own checkbox so it is never pressed by accident;
  *   * retire — ADMIN with a WRITTEN REASON, because "this question is wrong"
  *     must not wait for a super-admin, and a student may ask to see why;
  *   * revise the explanation — allowed at every status, including published.
@@ -30,17 +33,23 @@ export function QuestionActions({
   questionId,
   status,
   canPublish,
+  isAuthor = false,
   explanation,
 }: {
   questionId: string;
   status: string;
   canPublish: boolean;
+  /** The viewer wrote this question, so the ordinary publish would refuse them. */
+  isAuthor?: boolean;
   explanation: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [working, setWorking] = useState(explanation);
+  const [checked, setChecked] = useState(false);
+  const reviewedPublish = canPublish && status === "IN_REVIEW" && !isAuthor;
+  const unreviewedPublish = canPublish && (status === "DRAFT" || status === "IN_REVIEW") && !reviewedPublish;
   const [pending, start] = useTransition();
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, success: string) => {
@@ -71,7 +80,7 @@ export function QuestionActions({
           </Button>
         ) : null}
 
-        {canPublish && status === "IN_REVIEW" ? (
+        {reviewedPublish ? (
           <Button
             size="sm"
             variant="secondary"
@@ -87,6 +96,39 @@ export function QuestionActions({
           </Button>
         ) : null}
       </div>
+
+      {unreviewedPublish ? (
+        <div className="space-y-2 rounded-md border border-warning/30 p-4">
+          <p className="text-sm font-medium">Publish without review</p>
+          <p className="text-xs text-muted">
+            Skips the second reader. Every other check still applies. Once published, students can be scored on it
+            and its wording, options and answer can never change.
+          </p>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(event) => setChecked(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>I have checked the question, its answer key and the worked explanation myself.</span>
+          </label>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={pending}
+            disabled={!checked}
+            onClick={() =>
+              run(
+                () => publishAptitudeQuestion({ questionId, skipReview: true }),
+                "Published without review. A cohort can be scored on it now, and its wording, options and answer are frozen.",
+              )
+            }
+          >
+            Publish without review
+          </Button>
+        </div>
+      ) : null}
 
       {status === "PUBLISHED" || status === "IN_REVIEW" || status === "DRAFT" ? (
         <form

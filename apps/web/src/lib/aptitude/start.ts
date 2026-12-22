@@ -13,6 +13,7 @@ import {
 import { db } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { extraTimeFor } from "@/lib/aptitude/accommodation";
+import { patternsVisibleTo } from "@/lib/aptitude/pattern-visibility";
 import { APTITUDE_POOL_SELECT } from "@/server/queries/aptitude-select";
 
 /**
@@ -67,7 +68,9 @@ export async function startOrResumeMock(args: {
   readonly now: Date;
 }): Promise<StartedSitting> {
   const pattern = await db.mockPattern.findFirst({
-    where: { slug: args.slug, status: "PUBLISHED" },
+    // A hidden mock is "not available", except to resume the sitting
+    // already under way (see patternsVisibleTo).
+    where: { slug: args.slug, ...patternsVisibleTo(args.userId) },
     select: {
       id: true,
       slug: true,
@@ -212,4 +215,47 @@ async function publishedPool(blueprints: readonly SectionBlueprint[]): Promise<P
     optionCount: row.options.length,
     passageId: row.passageId,
   }));
+}
+
+/**
+ * Why this pattern cannot be served from today's published bank, or null if
+ * it can (December 2026).
+ *
+ * Asked before an admin shows a mock to students: a mock whose bank is short
+ * is a mock every student who presses Start is told "cannot be prepared", so
+ * it is refused at the admin's desk instead, with the shortfall in words. It
+ * runs the same draw a sitting does, so "can be filled" means the same thing
+ * here as it does at Start.
+ */
+export async function patternFillProblem(patternId: string): Promise<string | null> {
+  const sections = await db.aptitudeSection.findMany({
+    where: { patternId },
+    orderBy: { position: "asc" },
+    select: {
+      id: true,
+      key: true,
+      position: true,
+      topicMix: true,
+      questionCount: true,
+      shuffleQuestions: true,
+      shuffleOptions: true,
+    },
+  });
+  if (sections.length === 0) return "This mock has no sections yet.";
+  const blueprints: SectionBlueprint[] = sections.map((section) => ({
+    sectionId: section.id,
+    key: section.key,
+    position: section.position,
+    topicMix: section.topicMix as unknown as SectionBlueprint["topicMix"],
+    questionCount: section.questionCount,
+    shuffleQuestions: section.shuffleQuestions,
+    shuffleOptions: section.shuffleOptions,
+  }));
+  try {
+    buildMockLayout({ seed: 1, sections: blueprints, pool: await publishedPool(blueprints) });
+    return null;
+  } catch (error) {
+    if (error instanceof BlueprintUnfillable) return error.message;
+    throw error;
+  }
 }

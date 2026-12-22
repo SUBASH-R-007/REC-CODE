@@ -385,7 +385,19 @@ export function rowToQuestion(cells: Readonly<Record<string, string>>, defaults:
     );
   }
 
+  /**
+   * `code` names a question ALREADY in this bank, so a re-upload revises it
+   * rather than adding a copy. It is never a label of the author's own: the
+   * bank assigns APT-00042-style codes, and the database refuses any other
+   * shape. Checked here so the row is refused with the reason, instead of
+   * reaching the database and failing on its constraint.
+   */
   const code = (cells.code ?? "").trim() || null;
+  if (code !== null && !APTITUDE_LIMITS.displayCode.test(code)) {
+    errors.push(
+      `"${code}" is not a question code from this bank. Codes look like APT-00042 and are assigned by the bank; leave the code column empty to add a new question.`,
+    );
+  }
 
   /**
    * The shared passage text. Required for a PASSAGE_GROUPED row and refused

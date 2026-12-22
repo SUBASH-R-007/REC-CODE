@@ -120,7 +120,7 @@ export const NAV_GROUPS: readonly ShellNavGroup[] = Object.freeze([
         "/aptitude",
         "Aptitude",
         "aptitude",
-        "Quantitative, logical and verbal practice, and full mocks",
+        "Quantitative, logical and verbal practice",
       ),
       // Phase 9c. In ASSESS rather than ME, because readiness is a measure
       // of preparation and belongs beside the things that measure it — and

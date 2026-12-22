@@ -2,11 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { aptitudePublishSchema } from "@recx/shared";
 import { requireSuperAdmin } from "@/lib/auth/guards";
-import { audit } from "@/lib/audit";
+import { audit, auditMany } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
+import { publishImportWithoutReview, publishQuestion, type PublishedQuestion } from "@/lib/aptitude/super-publish";
+import { NotFoundError, runAction, type ActionResult } from "@/lib/errors";
 
 /**
  * Publishing an aptitude question (Phase 7d) — the one act in the slice that
@@ -22,112 +22,97 @@ import { NotFoundError, ValidationError, runAction, type ActionResult } from "@/
  * question — exactly the class of act Phase 4 put behind SUPER_ADMIN.
  */
 
-const schema = z.object({ questionId: z.string().min(1).max(64) }).strict();
+const schema = z
+  .object({
+    questionId: z.string().min(1).max(64),
+    /** "Publish without review": waives the second reader, never a content rule. */
+    skipReview: z.boolean().optional(),
+  })
+  .strict();
 
 /**
  * Publishing — the act that makes a cohort scorable on this question.
  *
  * SUPER_ADMIN only, through the `problems.lifecycle` capability, which is
- * where Phase 4 put this class of act. And the second reviewer is a real
- * requirement rather than a courtesy: the author cannot publish their own
+ * where Phase 4 put this class of act. By default the second reviewer is a
+ * real requirement rather than a courtesy: the author cannot publish their own
  * question, because a worked explanation nobody else has read is a worked
- * explanation nobody has checked.
+ * explanation nobody has checked. `skipReview` ("Publish without review",
+ * December 2026) is the explicit waiver, recorded as such in the audit log and
+ * by a null reviewer on the question. The checks live in
+ * `lib/aptitude/super-publish.ts`, shared with the bulk publish below.
  */
 export async function publishAptitudeQuestion(input: unknown): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const actor = await requireSuperAdmin();
     const parsed = schema.parse(input);
-    const current = await db.aptitudeQuestion.findUnique({
-      where: { id: parsed.questionId },
-      select: {
-        id: true,
-        status: true,
-        displayCode: true,
-        authorId: true,
-        kind: true,
-        area: true,
-        topic: true,
-        difficulty: true,
-        stem: true,
-        options: true,
-        correctOptionIndexes: true,
-        numericAnswer: true,
-        numericTolerance: true,
-        numericUnit: true,
-        explanation: true,
-        expectedSeconds: true,
-        origin: true,
-        sourceBatch: true,
-        passageId: true,
-      },
-    });
-    if (!current) throw new NotFoundError("That question was not found.");
-    if (current.status === "PUBLISHED") throw new ValidationError("That question is already published.");
-    if (current.status === "RETIRED") {
-      throw new ValidationError("A retired question is never re-published. Add a new question instead.");
-    }
-    if (current.authorId !== null && current.authorId === actor.id) {
-      throw new ValidationError(
-        "A question needs a second pair of eyes before it can be published. A worked explanation nobody else has read is a worked explanation nobody has checked.",
-      );
-    }
-
-    // The publish schema, which is where the worked explanation becomes
-    // mandatory. The CHECK says the same thing; this says it in a sentence.
-    const ready = aptitudePublishSchema.safeParse({
-      kind: current.kind,
-      area: current.area,
-      topic: current.topic,
-      difficulty: current.difficulty,
-      stem: current.stem,
-      options: current.options,
-      correctOptionIndexes: current.correctOptionIndexes,
-      numericAnswer: current.numericAnswer === null ? null : Number(current.numericAnswer),
-      numericTolerance: current.numericTolerance === null ? null : Number(current.numericTolerance),
-      numericUnit: current.numericUnit,
-      explanation: current.explanation,
-      expectedSeconds: current.expectedSeconds,
-      origin: current.origin,
-      sourceBatch: current.sourceBatch,
-      passageId: current.passageId,
-    });
-    if (!ready.success) {
-      throw new ValidationError(ready.error.issues.map((issue) => issue.message).join(" "));
-    }
-
-    /**
-     * A passage needs at least two questions, held here because the rule is
-     * about a GROUP and no single row's CHECK can see one (SPEC §5: "one
-     * shared passage, N questions").
-     */
-    if (current.passageId !== null) {
-      const siblings = await db.aptitudeQuestion.count({ where: { passageId: current.passageId } });
-      if (siblings < 2) {
-        throw new ValidationError(
-          "This passage has only one question. A passage with one question is a stem with extra steps — add another question to the passage, or make this a single-choice question.",
-        );
-      }
-    }
-
-    await db.aptitudeQuestion.update({
-      where: { id: current.id },
-      data: { status: "PUBLISHED", publishedAt: new Date(), reviewedById: actor.id },
-    });
-    await audit({
+    const published = await publishQuestion(db, {
       actorId: actor.id,
-      action: "aptitude.question.published",
-      entityType: "AptitudeQuestion",
-      entityId: current.id,
-      sensitivity: "SENSITIVE",
-      metadata: {
-        displayCode: current.displayCode,
-        topic: current.topic,
-        authorId: current.authorId,
-        note: "From this moment a cohort can be scored on this question, and its wording, options and answer are frozen.",
-      },
+      questionId: parsed.questionId,
+      skipReview: parsed.skipReview === true,
+      now: new Date(),
     });
+    await audit(publishedAudit(actor.id, published));
     revalidatePath("/admin/aptitude");
-    revalidatePath(`/admin/aptitude/${current.id}`);
-    return { id: current.id };
+    revalidatePath(`/admin/aptitude/${published.id}`);
+    return { id: published.id };
   }, "publishAptitudeQuestion");
+}
+
+const importSchema = z
+  .object({
+    importId: z.string().min(1).max(64),
+    /** The checkbox: "I have checked these questions myself". */
+    confirm: z.literal(true),
+  })
+  .strict();
+
+/**
+ * Publish every unpublished question one import created or revised, without
+ * a second reviewer (December 2026).
+ *
+ * For a file a super admin has checked as a whole: a 300-question upload is
+ * otherwise 300 trips to a question page. Each question still passes the same
+ * gate as one published by hand, and one that fails it stays a draft with its
+ * reason — it never stops the rest, which is the import's own rule.
+ */
+export async function publishAptitudeImportWithoutReview(
+  input: unknown,
+): Promise<ActionResult<{ published: number; failed: Array<{ line: number; displayCode: string; message: string }> }>> {
+  return runAction(async () => {
+    const actor = await requireSuperAdmin();
+    const parsed = importSchema.parse(input);
+    const exists = await db.aptitudeImport.findUnique({ where: { id: parsed.importId }, select: { id: true } });
+    if (!exists) throw new NotFoundError("That import was not found.");
+
+    const { published, failed } = await publishImportWithoutReview(db, {
+      actorId: actor.id,
+      importId: parsed.importId,
+      now: new Date(),
+    });
+    await auditMany(published.map((question) => publishedAudit(actor.id, question, parsed.importId)));
+    revalidatePath("/admin/aptitude");
+    revalidatePath(`/admin/aptitude/import/${parsed.importId}`);
+    return { published: published.length, failed };
+  }, "publishAptitudeImportWithoutReview");
+}
+
+function publishedAudit(actorId: string, question: PublishedQuestion, importId?: string) {
+  return {
+    actorId,
+    action: "aptitude.question.published",
+    entityType: "AptitudeQuestion",
+    entityId: question.id,
+    sensitivity: "SENSITIVE" as const,
+    metadata: {
+      displayCode: question.displayCode,
+      topic: question.topic,
+      authorId: question.authorId,
+      reviewSkipped: question.reviewSkipped,
+      ...(importId ? { importId } : {}),
+      note: question.reviewSkipped
+        ? "Published without review: nobody but the publisher read it. From this moment a cohort can be scored on it, and its wording, options and answer are frozen."
+        : "From this moment a cohort can be scored on this question, and its wording, options and answer are frozen.",
+    },
+  };
 }

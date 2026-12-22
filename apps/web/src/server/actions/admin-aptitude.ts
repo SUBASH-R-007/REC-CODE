@@ -16,6 +16,7 @@ import {
 import { requireActionRole } from "@/lib/auth/guards";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { patternFillProblem } from "@/lib/aptitude/start";
 import { ConflictError, NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
 
 /**
@@ -304,4 +305,56 @@ export async function saveAptitudePassage(input: unknown): Promise<ActionResult<
     });
     return created;
   }, "saveAptitudePassage");
+}
+
+const mockVisibilitySchema = z.object({ patternId: id, visible: z.boolean() }).strict();
+
+/**
+ * Add a full mock for students, or take it away (December 2026).
+ *
+ * No mock is shown to students until an admin adds it here. Adding is refused
+ * while the published bank cannot fill the paper, because every student who
+ * pressed Start would be told it "cannot be prepared". Taking one away stops
+ * new sittings only: a sitting already under way still finishes, and past
+ * results stay where they are.
+ */
+export async function setMockPatternVisibility(input: unknown): Promise<ActionResult<{ id: string; visible: boolean }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = mockVisibilitySchema.parse(input);
+    const pattern = await db.mockPattern.findUnique({
+      where: { id: parsed.patternId },
+      select: { id: true, slug: true, name: true, status: true, visibleToStudents: true },
+    });
+    if (!pattern) throw new NotFoundError("That mock was not found.");
+    if (pattern.visibleToStudents === parsed.visible) return { id: pattern.id, visible: parsed.visible };
+
+    if (parsed.visible) {
+      if (pattern.status !== "PUBLISHED") {
+        throw new ValidationError("Only a finished mock can be shown to students; this one is not published.");
+      }
+      const problem = await patternFillProblem(pattern.id);
+      if (problem) {
+        throw new ValidationError(`Students cannot sit this mock yet. ${problem} Publish more questions in those topics first.`);
+      }
+    }
+
+    await db.mockPattern.update({ where: { id: pattern.id }, data: { visibleToStudents: parsed.visible } });
+    await audit({
+      actorId: actor.id,
+      action: parsed.visible ? "aptitude.mock.shown" : "aptitude.mock.hidden",
+      entityType: "MockPattern",
+      entityId: pattern.id,
+      metadata: {
+        slug: pattern.slug,
+        note: parsed.visible
+          ? "Students can now see and start this mock."
+          : "Students can no longer start this mock. A sitting already under way still finishes.",
+      },
+    });
+    revalidatePath("/admin/aptitude/mocks");
+    revalidatePath("/aptitude");
+    revalidatePath(`/aptitude/mock/${pattern.slug}`);
+    return { id: pattern.id, visible: parsed.visible };
+  }, "setMockPatternVisibility");
 }

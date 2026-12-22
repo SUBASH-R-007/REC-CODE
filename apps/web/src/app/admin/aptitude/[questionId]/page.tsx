@@ -124,7 +124,12 @@ export default async function AptitudeQuestionPage({
             <li>Origin: {question.origin.toLowerCase().replace("_", " ")}</li>
             {question.sourceBatch ? <li>Batch: {question.sourceBatch}</li> : null}
             <li>Created {formatDateTime(question.createdAt)}</li>
-            {question.publishedAt ? <li>Published {formatDateTime(question.publishedAt)}</li> : null}
+            {question.publishedAt ? (
+              <li>
+                Published {formatDateTime(question.publishedAt)}
+                {question.reviewedById === null ? " without review" : ""}
+              </li>
+            ) : null}
             {question.retiredAt ? <li>Retired {formatDateTime(question.retiredAt)}</li> : null}
           </ul>
         </div>
@@ -148,6 +153,7 @@ export default async function AptitudeQuestionPage({
         questionId={question.id}
         status={question.status}
         canPublish={actor.role === "SUPER_ADMIN"}
+        isAuthor={question.authorId !== null && question.authorId === actor.id}
         explanation={question.explanation}
       />
     </div>
