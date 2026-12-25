@@ -4,9 +4,8 @@ import { hiddenSectionsFor, requireStudentSectionPage } from "@/lib/student-tabs
 import { listCatalog, listCatalogCompanies } from "@/server/queries/problems";
 import { companyTagLabel } from "@/server/queries/interviews";
 import {
-  CATALOG_PAGE_SIZE,
-  CATALOG_PATH,
   CATALOG_RESULTS_ID,
+  clearedHref,
   describeFilters,
   emptyStateCopy,
   hasActiveFilters,
@@ -15,6 +14,7 @@ import {
   type RawSearchParams,
 } from "@/components/problems/catalog-filters";
 import { CatalogFilterForm } from "@/components/problems/catalog-filter-form";
+import { CatalogPageSizes } from "@/components/problems/catalog-page-sizes";
 import { CatalogPagination } from "@/components/problems/catalog-pagination";
 import { CatalogTable } from "@/components/problems/catalog-table";
 
@@ -46,7 +46,7 @@ export default async function ProblemsPage({ searchParams }: Props) {
   const shown: CatalogFilters = { ...filters, page: result.page };
   const labels = { companyName: company?.name ?? null };
 
-  const first = (result.page - 1) * CATALOG_PAGE_SIZE + 1;
+  const first = (result.page - 1) * filters.pageSize + 1;
   const last = first + result.rows.length - 1;
   const summary =
     result.total === 0
@@ -80,10 +80,13 @@ export default async function ProblemsPage({ searchParams }: Props) {
         >
           Results
         </h2>
-        {/* Announced after a filter change (same element, new text); silent on first load. */}
-        <p role="status" className="text-sm text-text-secondary">
-          {summary}
-        </p>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          {/* Announced after a filter change (same element, new text); silent on first load. */}
+          <p role="status" className="text-sm text-text-secondary">
+            {summary}
+          </p>
+          <CatalogPageSizes filters={shown} total={result.total} />
+        </div>
       </div>
 
       <Card className="mt-3 overflow-hidden">
@@ -93,7 +96,7 @@ export default async function ProblemsPage({ searchParams }: Props) {
             description={empty.description}
             action={
               hasActiveFilters(filters) ? (
-                <ButtonLink href={CATALOG_PATH} variant="outline">
+                <ButtonLink href={clearedHref(filters)} variant="outline">
                   Show all problems
                 </ButtonLink>
               ) : undefined

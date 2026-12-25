@@ -6,13 +6,15 @@ import { requirePageRole } from "@/lib/auth/guards";
 import { formatCampusDateTime } from "@/lib/help/copy";
 import {
   AddProblemForm,
+  ArchiveContestButton,
+  CloseContestButton,
   ContestForm,
   DeleteDraftContestButton,
   DuplicateContestButton,
   PublishContestButton,
   RemoveProblemButton,
 } from "@/components/admin/contests/contest-forms";
-import { KIND_LABEL, formatDuration } from "@/components/contests/model";
+import { KIND_LABEL, adminContestState, adminStateTone, formatDuration } from "@/components/contests/model";
 import { getAdminContest } from "@/server/queries/admin-contests";
 
 export const metadata: Metadata = { title: "Contest" };
@@ -33,6 +35,10 @@ export default async function AdminContestPage({ params }: { params: Promise<{ i
   if (!contest) notFound();
 
   const draft = contest.status === "DRAFT";
+  const state = adminContestState(contest);
+  const open = state === "Upcoming" || state === "Running";
+  // A college-wide contest is a super-admin's to close or put away; the action refuses anybody else.
+  const mine = user.role === "SUPER_ADMIN" || contest.visibility === "COHORT";
 
   return (
     <div>
@@ -48,7 +54,7 @@ export default async function AdminContestPage({ params }: { params: Promise<{ i
             <Link className="text-primary underline-offset-2 hover:underline" href="/admin/contests">
               Back to contests
             </Link>
-            {!draft ? (
+            {!draft && state !== "Cancelled" ? (
               <>
                 {" · "}
                 <Link className="text-primary underline-offset-2 hover:underline" href={`/contests/${contest.slug}`}>
@@ -59,12 +65,13 @@ export default async function AdminContestPage({ params }: { params: Promise<{ i
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Badge tone={draft ? "warning" : contest.status === "RUNNING" ? "success" : "default"}>
-            {contest.status}
-          </Badge>
+          <Badge tone={adminStateTone(state)}>{state}</Badge>
+          {contest.archivedAt ? <Badge>Archived</Badge> : null}
           <DuplicateContestButton contestId={contest.id} />
           {draft ? <DeleteDraftContestButton contestId={contest.id} /> : null}
           {draft ? <PublishContestButton contestId={contest.id} /> : null}
+          {open && mine ? <CloseContestButton contestId={contest.id} running={state === "Running"} /> : null}
+          {!draft && !open && mine ? <ArchiveContestButton contestId={contest.id} archived={contest.archivedAt !== null} /> : null}
         </div>
       </header>
 
@@ -182,6 +189,12 @@ export default async function AdminContestPage({ params }: { params: Promise<{ i
                   <dt className="text-text-secondary">Registered</dt>
                   <dd className="font-mono tabular-nums text-text">{contest.registrations}</dd>
                 </div>
+                {contest.closedAt ? (
+                  <div>
+                    <dt className="text-text-secondary">Closed by staff</dt>
+                    <dd className="text-text">{formatCampusDateTime(contest.closedAt)}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt className="text-text-secondary">Rating</dt>
                   <dd className="text-text">

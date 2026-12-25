@@ -268,6 +268,22 @@ describe.skipIf(!ENABLED)("catalogue query against recx_test", () => {
     expect((await list({ q: `${tag} zebra` })).total).toBe(0);
   });
 
+  it("shows 100 or 200 on a page when asked", async () => {
+    const all = await list({ pageSize: 100 });
+    expect(all).toMatchObject({ total: COUNT, page: 1, pageCount: 1 });
+    expect(all.rows).toHaveLength(COUNT);
+    // A page that no longer exists at this size is clamped to the last one.
+    expect(await list({ pageSize: 200, page: 2 })).toMatchObject({ total: COUNT, page: 1 });
+  });
+
+  it("finds a problem by its code, and by its code together with its title", async () => {
+    expect(codes((await list({ q: code(7) })).rows)).toEqual([code(7)]);
+    expect(codes((await list({ q: code(7).toUpperCase() })).rows)).toEqual([code(7)]);
+    expect(codes((await list({ q: `${code(10)} beta` })).rows)).toEqual([code(10)]);
+    expect((await list({ q: `${code(10)} alpha` })).total).toBe(0);
+    expect((await list({ q: `${tag}-999` })).total).toBe(0);
+  });
+
   it("strips LIKE wildcards from the search before they reach the pattern", async () => {
     // "%" and "_" would otherwise match anything / any single character.
     const sanitised = m.filters.parseCatalogFilters({ q: `${tag} %_%` });

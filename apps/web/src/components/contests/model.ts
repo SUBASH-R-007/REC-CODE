@@ -28,6 +28,30 @@ export function phaseTone(phase: ContestPhase): "success" | "info" | "default" {
   return "default";
 }
 
+export type AdminContestState = "Draft" | "Upcoming" | "Running" | "Finished" | "Closed early" | "Cancelled";
+
+/**
+ * What staff call a contest's state. By the clock, like everything a student
+ * sees: the status column stays PUBLISHED for a contest's whole life.
+ */
+export function adminContestState(
+  contest: { status: string; startsAt: Date; endsAt: Date; closedAt: Date | null },
+  now = new Date(),
+): AdminContestState {
+  if (contest.status === "DRAFT") return "Draft";
+  if (contest.status === "CANCELLED") return "Cancelled";
+  if (now < contest.startsAt) return "Upcoming";
+  if (now < contest.endsAt) return "Running";
+  return contest.closedAt ? "Closed early" : "Finished";
+}
+
+export function adminStateTone(state: AdminContestState): "default" | "info" | "success" | "warning" {
+  if (state === "Running") return "success";
+  if (state === "Upcoming") return "info";
+  if (state === "Draft") return "warning";
+  return "default";
+}
+
 /** "2 h", "1 h 30 m", "45 m" — a duration a student reads at a glance. */
 export function formatDuration(minutes: number): string {
   if (minutes < 60) return `${minutes} m`;

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge, ButtonLink, EmptyState } from "@recx/design";
 import { requirePageRole } from "@/lib/auth/guards";
 import { formatCampusDateTime } from "@/lib/help/copy";
-import { KIND_LABEL, formatDuration } from "@/components/contests/model";
+import { KIND_LABEL, adminContestState, adminStateTone, formatDuration } from "@/components/contests/model";
 import { BulkContestsBar } from "@/components/admin/bulk/list-bars";
 import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import { listAdminContests } from "@/server/queries/admin-contests";
@@ -12,21 +12,20 @@ export const metadata: Metadata = { title: "Contests" };
 
 const TD = "px-3 py-2";
 
-function statusTone(status: string): "default" | "info" | "success" | "warning" {
-  if (status === "RUNNING") return "success";
-  if (status === "PUBLISHED") return "info";
-  if (status === "DRAFT") return "warning";
-  return "default";
-}
-
 /**
- * Every contest, drafts included (staff see what students cannot). Creating
+ * Every contest, drafts included (staff see what students cannot), with the
+ * archived ones on their own tab. Creating
  * a college-wide contest is SUPER_ADMIN only, which the action enforces;
  * this page offers the button to both and lets the action explain.
  */
-export default async function AdminContestsPage() {
+export default async function AdminContestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await requirePageRole("ADMIN", "SUPER_ADMIN");
-  const contests = await listAdminContests();
+  const archived = (await searchParams).show === "archived";
+  const contests = await listAdminContests(archived);
 
   return (
     <div>
@@ -41,25 +40,51 @@ export default async function AdminContestsPage() {
         <ButtonLink href="/admin/contests/new">New contest</ButtonLink>
       </header>
 
+      <nav aria-label="Which contests" className="mt-6 flex gap-2 text-sm">
+        {(
+          [
+            ["Current", "/admin/contests", !archived],
+            ["Archived", "/admin/contests?show=archived", archived],
+          ] as const
+        ).map(([label, href, current]) => (
+          <Link
+            key={label}
+            href={href}
+            aria-current={current ? "page" : undefined}
+            className={
+              current
+                ? "rounded-xl bg-primary px-3 py-2 font-medium text-primary-fg"
+                : "rounded-xl border border-border px-3 py-2 text-text hover:bg-elevated"
+            }
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+
       {contests.length === 0 ? (
         <div className="mt-8">
           <EmptyState
-            title="No contests yet"
-            description="Create one, add its problems, then publish it so students can register."
+            title={archived ? "No archived contests" : "No contests here"}
+            description={
+              archived
+                ? "A contest that is over can be archived from its page or from the list."
+                : "Create one, add its problems, then publish it so students can register."
+            }
           />
         </div>
       ) : (
-        <SelectionProvider rows={contests.filter((c) => c.status === "DRAFT").map((c) => ({ id: c.id, label: c.title }))}>
+        <SelectionProvider key={String(archived)} rows={contests.map((c) => ({ id: c.id, label: c.title }))}>
           <div className="mt-6">
-            <BulkContestsBar />
+            <BulkContestsBar archived={archived} />
           </div>
           <div role="region" tabIndex={0} aria-label="Contests" className="mt-4 overflow-x-auto rounded-xl border border-border">
             <table className="min-w-full text-left text-sm">
-              <caption className="sr-only">Every contest, latest start first</caption>
+              <caption className="sr-only">{archived ? "Archived contests" : "Current contests"}, latest start first</caption>
               <thead className="bg-elevated text-text-secondary">
                 <tr>
                   <th scope="col" className={TD}>
-                    <SelectAllRows label="Select every draft contest" />
+                    <SelectAllRows label="Select every contest on this page" />
                   </th>
                   <th scope="col" className={TD}>
                     Contest
@@ -97,7 +122,7 @@ export default async function AdminContestsPage() {
                       </span>
                     </td>
                     <td className={TD}>
-                      <Badge tone={statusTone(c.status)}>{c.status}</Badge>
+                      <Badge tone={adminStateTone(adminContestState(c))}>{adminContestState(c)}</Badge>
                     </td>
                     <td className={`${TD} whitespace-nowrap`}>{formatCampusDateTime(c.startsAt)}</td>
                     <td className={`${TD} whitespace-nowrap`}>

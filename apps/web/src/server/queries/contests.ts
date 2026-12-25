@@ -64,6 +64,15 @@ function visibleToCohort(user: { batchYear: number | null; departmentCode: strin
   };
 }
 
+/**
+ * An archived contest is on no list, but whoever entered it can still open it
+ * from their rating history, and staff from its admin page.
+ */
+function openable(user: { id: string; role?: string }) {
+  if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") return {};
+  return { OR: [{ archivedAt: null }, { registrations: { some: { userId: user.id } } }] };
+}
+
 /** A draft is invisible to students; everything else in its lifecycle is not. */
 const STUDENT_VISIBLE_STATUSES: ContestStatus[] = ["PUBLISHED", "RUNNING", "FINISHED", "RATED"];
 
@@ -72,7 +81,7 @@ export async function listContests(
   now = new Date(),
 ): Promise<ContestListRow[]> {
   const rows = await db.contest.findMany({
-    where: { status: { in: STUDENT_VISIBLE_STATUSES }, ...visibleToCohort(user) },
+    where: { status: { in: STUDENT_VISIBLE_STATUSES }, archivedAt: null, ...visibleToCohort(user) },
     orderBy: [{ startsAt: "desc" }],
     select: {
       id: true,
@@ -139,11 +148,11 @@ export interface ContestDetail {
 
 export async function getContest(
   slug: string,
-  user: { id: string; batchYear: number | null; departmentCode: string | null },
+  user: { id: string; role?: string; batchYear: number | null; departmentCode: string | null },
   now = new Date(),
 ): Promise<ContestDetail | null> {
   const contest = await db.contest.findFirst({
-    where: { slug, status: { in: STUDENT_VISIBLE_STATUSES }, ...visibleToCohort(user) },
+    where: { slug, status: { in: STUDENT_VISIBLE_STATUSES }, AND: [visibleToCohort(user), openable(user)] },
     select: {
       id: true,
       slug: true,
@@ -271,7 +280,7 @@ export async function getStandings(
   now = new Date(),
 ): Promise<StandingsView | null> {
   const contest = await db.contest.findFirst({
-    where: { slug, status: { in: STUDENT_VISIBLE_STATUSES }, ...visibleToCohort(viewer) },
+    where: { slug, status: { in: STUDENT_VISIBLE_STATUSES }, AND: [visibleToCohort(viewer), openable(viewer)] },
     select: {
       id: true,
       slug: true,

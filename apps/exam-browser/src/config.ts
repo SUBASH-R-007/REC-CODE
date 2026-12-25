@@ -38,6 +38,8 @@ export const RELEASE_ORIGINS: readonly string[] = Object.freeze([
   "https://code.rec.edu.in",
   // The campus deployment, which students reach by address (RUNBOOK 2.34).
   "https://172.16.0.41",
+  // The same server from outside the campus (December 2026).
+  "https://182.95.237.231",
 ]);
 
 /**
@@ -128,7 +130,7 @@ export const DEVELOPMENT_BUILD_WARNING = Object.freeze({
  * every request and compared against the deployment's floor, so a build
  * that lied about its version would be a build that could not be cut off.
  */
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";
 
 /** Where the candidate lands after exchanging the launch token. */
 export function readinessPath(assessmentSlug: string): string {

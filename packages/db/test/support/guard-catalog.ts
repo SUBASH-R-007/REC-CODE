@@ -1011,6 +1011,8 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["UserRating_values_check", "UserRating"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261019120000_phase5_contests" })),
+  // Closing and archiving: never a draft.
+  { name: "Contest_closed_check", table: "Contest", migration: "20261226100000_contest_close_archive" },
   ...(
     [
       // THE HARD RULE (SPEC §5): a placement-bearing assessment must be

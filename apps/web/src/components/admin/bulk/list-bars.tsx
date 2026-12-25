@@ -3,6 +3,7 @@
 import {
   bulkAddToCohort,
   bulkArchiveAnnouncements,
+  bulkCloseContests,
   bulkEnrollInCourse,
   bulkEnrollInPlan,
   bulkPublishContests,
@@ -10,6 +11,7 @@ import {
   bulkRetireAptitudeQuestions,
   bulkSetAssessmentResults,
   bulkSetAssessmentStatus,
+  bulkSetContestsArchived,
   bulkSetPlansPublished,
   bulkSignOutStudents,
   bulkSubmitAptitudeQuestions,
@@ -184,10 +186,44 @@ const CONTEST_OPERATIONS: readonly Operation[] = [
     confirm: "Publish these contests. This cannot be undone.",
     run: (contestIds) => bulkPublishContests({ contestIds }),
   },
+  {
+    value: "close",
+    label: "Close now",
+    group: "State",
+    explain:
+      "A running contest ends at once: answers already sent count, and the standings stand. One that has not started is cancelled, and students no longer see it.",
+    done: "closed",
+    danger: true,
+    confirm: "Close these contests now. This cannot be undone.",
+    run: (contestIds) => bulkCloseContests({ contestIds }),
+  },
+  {
+    value: "archive",
+    label: "Archive",
+    group: "State",
+    explain: "Contests that are over leave this list and the students' list. Results are kept, and you can bring them back.",
+    done: "archived",
+    run: (contestIds) => bulkSetContestsArchived({ contestIds, archived: true }),
+  },
 ];
 
-export function BulkContestsBar() {
-  return <OperationPicker noun="contest" hint="Tick draft contests to publish them together." operations={CONTEST_OPERATIONS} />;
+const ARCHIVED_CONTEST_OPERATIONS: readonly Operation[] = [
+  {
+    value: "restore",
+    label: "Bring back",
+    group: "State",
+    explain: "These return to the contest list, for you and for students.",
+    done: "brought back",
+    run: (contestIds) => bulkSetContestsArchived({ contestIds, archived: false }),
+  },
+];
+
+export function BulkContestsBar({ archived }: { archived: boolean }) {
+  return archived ? (
+    <OperationPicker noun="contest" hint="Tick contests to bring them back together." operations={ARCHIVED_CONTEST_OPERATIONS} />
+  ) : (
+    <OperationPicker noun="contest" hint="Tick contests to publish, close or archive them together." operations={CONTEST_OPERATIONS} />
+  );
 }
 
 /** Publishing is a super admin's; sending for review and retiring are any staff's. */

@@ -20,12 +20,16 @@ export interface AdminContestRow {
   startsAt: Date;
   endsAt: Date;
   isRated: boolean;
+  closedAt: Date | null;
+  archivedAt: Date | null;
   problems: number;
   registrations: number;
 }
 
-export async function listAdminContests(): Promise<AdminContestRow[]> {
+/** The working list, or the archive. */
+export async function listAdminContests(archived = false): Promise<AdminContestRow[]> {
   const rows = await db.contest.findMany({
+    where: { archivedAt: archived ? { not: null } : null },
     orderBy: [{ startsAt: "desc" }],
     take: 100,
     select: {
@@ -38,6 +42,8 @@ export async function listAdminContests(): Promise<AdminContestRow[]> {
       startsAt: true,
       endsAt: true,
       isRated: true,
+      closedAt: true,
+      archivedAt: true,
       _count: { select: { problems: true, registrations: true } },
     },
   });
@@ -51,6 +57,8 @@ export async function listAdminContests(): Promise<AdminContestRow[]> {
     startsAt: c.startsAt,
     endsAt: c.endsAt,
     isRated: c.isRated,
+    closedAt: c.closedAt,
+    archivedAt: c.archivedAt,
     problems: c._count.problems,
     registrations: c._count.registrations,
   }));
@@ -93,6 +101,8 @@ export async function getAdminContest(id: string): Promise<AdminContestDetail | 
       endsAt: true,
       freezeMinutes: true,
       isRated: true,
+      closedAt: true,
+      archivedAt: true,
       audienceBatchYear: true,
       audienceDepartmentCode: true,
       ratingComputedAt: true,
@@ -136,6 +146,8 @@ export async function getAdminContest(id: string): Promise<AdminContestDetail | 
       freezeMinutes: contest.freezeMinutes,
     }),
     isRated: contest.isRated,
+    closedAt: contest.closedAt,
+    archivedAt: contest.archivedAt,
     audienceBatchYear: contest.audienceBatchYear,
     audienceDepartmentCode: contest.audienceDepartmentCode,
     ratingComputedAt: contest.ratingComputedAt,

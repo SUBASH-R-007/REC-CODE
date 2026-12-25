@@ -294,6 +294,123 @@ export async function deleteDraftContest(input: z.input<typeof contestIdSchema>)
   }, "deleteDraftContest");
 }
 
+/**
+ * End a contest before its time (December 2026).
+ *
+ * A running contest ends at this moment: answers already sent still count,
+ * later ones are ordinary practice, and the standings stand. One that has
+ * not started is cancelled, so students no longer see it. Neither can be
+ * undone -- duplicating the contest is how it is run again.
+ */
+export async function closeContest(
+  input: z.input<typeof contestIdSchema>,
+): Promise<ActionResult<{ slug: string; cancelled: boolean }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const { contestId } = contestIdSchema.parse(input);
+
+    const closed = await db.$transaction(async (tx) => {
+      // Locked, so two staff closing it at once cannot both end it.
+      await tx.$queryRaw`SELECT "id" FROM "Contest" WHERE "id" = ${contestId} FOR UPDATE`;
+      const contest = await tx.contest.findUnique({
+        where: { id: contestId },
+        select: {
+          slug: true,
+          status: true,
+          startsAt: true,
+          endsAt: true,
+          freezeMinutes: true,
+          visibility: true,
+          audienceBatchYear: true,
+          audienceDepartmentCode: true,
+        },
+      });
+      if (!contest) throw new NotFoundError("That contest was not found.");
+      assertAudience(actor.role, contest);
+      if (contest.status === "DRAFT") throw new ConflictError("This contest is still a draft. Delete it instead.");
+      if (contest.status === "CANCELLED") throw new ConflictError("That contest is already closed.");
+      const now = new Date();
+      if (contest.endsAt <= now) throw new ConflictError("That contest is already over.");
+
+      const cancelled = now <= contest.startsAt;
+      // A freeze has to fit the contest; a shortened one may no longer hold it.
+      const window = { startsAt: contest.startsAt, endsAt: now, freezeMinutes: contest.freezeMinutes };
+      await tx.contest.update({
+        where: { id: contestId },
+        data: cancelled
+          ? { status: "CANCELLED", closedAt: now }
+          : { endsAt: now, closedAt: now, ...(canFreeze(window) ? {} : { freezeMinutes: 0 }) },
+      });
+      return { slug: contest.slug, cancelled, announcedEnd: contest.endsAt };
+    });
+
+    await audit({
+      actorId: actor.id,
+      action: "contest.closed",
+      entityType: "Contest",
+      entityId: contestId,
+      sensitivity: "SENSITIVE",
+      metadata: { slug: closed.slug, cancelled: String(closed.cancelled), announcedEnd: closed.announcedEnd.toISOString() },
+      ipHash: await requestIpHash(),
+    });
+    revalidateContest(contestId, closed.slug);
+    return { slug: closed.slug, cancelled: closed.cancelled };
+  }, "closeContest");
+}
+
+const archiveSchema = z.object({ contestId: z.string().trim().min(1).max(64), archived: z.boolean() }).strict();
+
+/** Put a contest that is over away, or bring it back. Its results and records are not touched. */
+export async function setContestArchived(input: z.input<typeof archiveSchema>): Promise<ActionResult<{ archived: boolean }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const { contestId, archived } = archiveSchema.parse(input);
+    const contest = await db.contest.findUnique({
+      where: { id: contestId },
+      select: {
+        slug: true,
+        status: true,
+        endsAt: true,
+        visibility: true,
+        audienceBatchYear: true,
+        audienceDepartmentCode: true,
+      },
+    });
+    if (!contest) throw new NotFoundError("That contest was not found.");
+    assertAudience(actor.role, contest);
+    const now = new Date();
+    if (archived && contest.status === "DRAFT") throw new ConflictError("This contest is still a draft. Delete it instead.");
+    if (archived && contest.status !== "CANCELLED" && contest.endsAt > now) {
+      throw new ConflictError("Close this contest first, or wait for it to end.");
+    }
+    const updated = await db.contest.updateMany({
+      where: { id: contestId, archivedAt: archived ? null : { not: null } },
+      data: { archivedAt: archived ? now : null },
+    });
+    if (updated.count === 0) {
+      throw new ConflictError(archived ? "That contest is already archived." : "That contest is not archived.");
+    }
+    await audit({
+      actorId: actor.id,
+      action: archived ? "contest.archived" : "contest.unarchived",
+      entityType: "Contest",
+      entityId: contestId,
+      sensitivity: "SENSITIVE",
+      metadata: { slug: contest.slug },
+      ipHash: await requestIpHash(),
+    });
+    revalidateContest(contestId, contest.slug);
+    return { archived };
+  }, "setContestArchived");
+}
+
+function revalidateContest(contestId: string, slug: string) {
+  revalidatePath("/admin/contests");
+  revalidatePath(`/admin/contests/${contestId}`);
+  revalidatePath("/contests");
+  revalidatePath(`/contests/${slug}`);
+}
+
 const addProblemSchema = z.object({
   contestId: z.string().trim().min(1),
   /** The problem's slug; its LIVE frozen version is pinned at this moment. */

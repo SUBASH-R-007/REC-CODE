@@ -2802,6 +2802,32 @@ once its claim is 20 minutes old. Restarting the converter is always safe.
 `course.students.enrolled`, `course.student.unenrolled`; and
 `course.gradebook.exported` (SENSITIVE).
 
+### 2.39 Closing and archiving a contest (December 2026)
+
+On `/admin/contests/<id>`, or for several at once from the contest list.
+An ADMIN can do both for a cohort's contest; a college-wide one is a
+super-admin's, like everything else about it.
+
+**Close contest** cannot be undone. Duplicate the contest to run it again.
+
+- *Running:* it ends at that moment. `endsAt` moves to now and `closedAt`
+  is set; the database allows no other change to a published window, and
+  none to an earlier moment. Answers sent before it count even if they are
+  judged after it, later ones are ordinary practice, and the standings stand.
+- *Not started:* it becomes `CANCELLED` and students no longer see it,
+  registered or not. Tell them yourself; nothing is sent.
+
+**Archive** is for a contest that is over, and "Bring back" undoes it. It
+leaves the staff list (it is on the Archived tab) and the students' list.
+Students who entered it can still open its page, standings and analysis,
+for instance from their rating history. Nothing about it changes.
+
+Audited on the Contest, all SENSITIVE: `contest.closed` (with the end that
+was announced), `contest.archived`, `contest.unarchived`.
+
+An ended board is ranked for 15 more minutes, so the answers judged after
+the end move it.
+
 ## 3. Gate log
 
 Each phase closes only when the gate (§1.6) is green on Windows and Linux.

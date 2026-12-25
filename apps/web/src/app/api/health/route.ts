@@ -106,7 +106,8 @@ export async function GET(): Promise<Response> {
       ? await within(
           2000,
           Promise.all([
-            db.contest.count({ where: { startsAt: { lte: now }, endsAt: { gt: now } } }),
+            // A cancelled contest keeps its announced window, and nobody is in it.
+            db.contest.count({ where: { status: { not: "CANCELLED" }, startsAt: { lte: now }, endsAt: { gt: now } } }),
             db.assessment.count({
               where: { status: { in: ["PUBLISHED", "OPEN"] }, opensAt: { lte: now }, closesAt: { gt: now } },
             }),

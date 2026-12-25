@@ -64,6 +64,8 @@ describe.skipIf(!ENABLED)("bulk admin operations and submitted code (recx_test)"
     retire: await import("@/server/actions/super-problems"),
     bulk: await import("@/server/actions/admin-bulk"),
     contests: await import("@/server/actions/admin-contests"),
+    adminContests: await import("@/server/queries/admin-contests"),
+    studentContests: await import("@/server/queries/contests"),
     plans: await import("@/server/actions/admin-plans"),
     submissions: await import("@/server/queries/admin-submissions"),
     scope: await import("@/lib/auth/scope"),
@@ -173,6 +175,7 @@ describe.skipIf(!ENABLED)("bulk admin operations and submitted code (recx_test)"
   afterAll(async () => {
     if (!m) return;
     try {
+      await m.db.contestRegistration.deleteMany({ where: { contest: { slug: { startsWith: tag } } } });
       await m.db.contest.deleteMany({ where: { slug: { startsWith: tag } } });
       await m.db.studyPlan.deleteMany({ where: { slug: { startsWith: tag } } });
       await m.db.course.deleteMany({ where: { slug: { startsWith: tag } } });
@@ -386,6 +389,112 @@ describe.skipIf(!ENABLED)("bulk admin operations and submitted code (recx_test)"
       await as("admin");
       ok(await m.contests.deleteDraftContest({ contestId: copy }));
       expect(await m.db.contest.count({ where: { id: copy } })).toBe(0);
+    });
+
+    describe("closing and archiving", () => {
+      let n = 0;
+      const contest = (from: number, to: number, over: Record<string, unknown> = {}) =>
+        m.db.contest.create({
+          data: {
+            slug: `${tag}-close-${++n}`,
+            title: `Closing ${n}`,
+            rules: "x",
+            kind: "ICPC",
+            status: "PUBLISHED",
+            visibility: "COHORT",
+            audienceBatchYear: 2027,
+            startsAt: new Date(Date.now() + from * HOUR),
+            endsAt: new Date(Date.now() + to * HOUR),
+            freezeMinutes: 0,
+            createdById: u.admin.id,
+            ...over,
+          },
+        });
+      const row = (id: string) => m.db.contest.findUniqueOrThrow({ where: { id } });
+      const student = (who: "stuA" | "stuB") => ({ id: u[who].id, role: "STUDENT", batchYear: 2027, departmentCode: "CSE" });
+
+      it("ends a running contest now, once, and says what was announced", async () => {
+        await as("admin");
+        // Three hours with a 90-minute freeze: one hour in, the freeze no longer fits.
+        const c = await contest(-1, 2, { freezeMinutes: 90 });
+        const before = Date.now();
+        expect(ok(await m.contests.closeContest({ contestId: c.id }))).toEqual({ slug: c.slug, cancelled: false });
+        const after = await row(c.id);
+        expect(after.status).toBe("PUBLISHED");
+        expect(after.endsAt).toEqual(after.closedAt);
+        expect(after.endsAt.getTime()).toBeGreaterThanOrEqual(before);
+        expect(after.freezeMinutes).toBe(0);
+        expect(state.audits.at(-1)).toMatchObject({
+          action: "contest.closed",
+          entityId: c.id,
+          metadata: { cancelled: "false", announcedEnd: c.endsAt.toISOString() },
+        });
+        expect((await m.contests.closeContest({ contestId: c.id })).ok).toBe(false);
+      });
+
+      it("calls off one that has not started, which students then never see", async () => {
+        const c = await contest(1, 3);
+        expect((await m.studentContests.listContests(student("stuA"))).map((r) => r.id)).toContain(c.id);
+        await as("admin");
+        expect(ok(await m.contests.closeContest({ contestId: c.id })).cancelled).toBe(true);
+        expect(await row(c.id)).toMatchObject({ status: "CANCELLED", endsAt: c.endsAt });
+        expect((await m.studentContests.listContests(student("stuA"))).map((r) => r.id)).not.toContain(c.id);
+        expect(await m.studentContests.getContest(c.slug, student("stuA"))).toBeNull();
+      });
+
+      it("refuses a draft, a finished one, a student, and an admin on a college-wide one", async () => {
+        await as("admin");
+        const draft = await contest(-1, 1, { status: "DRAFT" });
+        const over = await contest(-3, -1);
+        const wide = await contest(-1, 1, { visibility: "PUBLIC", audienceBatchYear: null });
+        for (const c of [draft, over, wide]) expect((await m.contests.closeContest({ contestId: c.id })).ok).toBe(false);
+        expect((await m.contests.setContestArchived({ contestId: draft.id, archived: true })).ok).toBe(false);
+        expect((await m.contests.setContestArchived({ contestId: wide.id, archived: true })).ok).toBe(false);
+        await as("super");
+        ok(await m.contests.closeContest({ contestId: wide.id }));
+        await as("stuA");
+        const running = await contest(-1, 1);
+        expect((await m.contests.closeContest({ contestId: running.id })).ok).toBe(false);
+        expect((await m.contests.setContestArchived({ contestId: over.id, archived: true })).ok).toBe(false);
+        expect(await row(running.id)).toMatchObject({ closedAt: null, endsAt: running.endsAt });
+      });
+
+      it("archives what is over: off both lists, still open to whoever entered it", async () => {
+        const c = await contest(-3, -1);
+        await m.db.contestRegistration.create({ data: { contestId: c.id, userId: u.stuA.id, kind: "UNRATED" } });
+        await as("admin");
+        ok(await m.contests.setContestArchived({ contestId: c.id, archived: true }));
+        expect((await m.contests.setContestArchived({ contestId: c.id, archived: true })).ok).toBe(false);
+
+        const adminIds = async (archived: boolean) => (await m.adminContests.listAdminContests(archived)).map((r) => r.id);
+        expect(await adminIds(false)).not.toContain(c.id);
+        expect(await adminIds(true)).toContain(c.id);
+        for (const who of ["stuA", "stuB"] as const) {
+          expect((await m.studentContests.listContests(student(who))).map((r) => r.id)).not.toContain(c.id);
+        }
+        expect((await m.studentContests.getContest(c.slug, student("stuA")))?.id).toBe(c.id);
+        expect((await m.studentContests.getStandings(c.slug, student("stuA")))?.contestId).toBe(c.id);
+        expect(await m.studentContests.getContest(c.slug, student("stuB"))).toBeNull();
+        expect(await m.studentContests.getStandings(c.slug, student("stuB"))).toBeNull();
+
+        ok(await m.contests.setContestArchived({ contestId: c.id, archived: false }));
+        expect(await adminIds(false)).toContain(c.id);
+        expect((await m.studentContests.listContests(student("stuB"))).map((r) => r.id)).toContain(c.id);
+      });
+
+      it("does several at once and reports the ones it could not", async () => {
+        const running = await contest(-1, 1);
+        const over = await contest(-3, -1);
+        await as("admin");
+        expect(ok(await m.bulk.bulkSetContestsArchived({ contestIds: [running.id, over.id], archived: true }))).toMatchObject({
+          done: 1,
+          failed: [{ id: running.id }],
+        });
+        expect(ok(await m.bulk.bulkCloseContests({ contestIds: [running.id, over.id] }))).toMatchObject({
+          done: 1,
+          failed: [{ id: over.id }],
+        });
+      });
     });
 
     it("a copy of a past contest starts tomorrow, as long as the original", async () => {

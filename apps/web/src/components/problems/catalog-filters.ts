@@ -13,7 +13,10 @@ import { TOPIC_LABEL, isTopic, type DifficultyKey, type Topic } from "@recx/shar
  */
 
 export const CATALOG_PATH = "/problems";
-export const CATALOG_PAGE_SIZE = 50;
+/** How many problems a page may show; the first is the default. */
+export const CATALOG_PAGE_SIZES = [50, 100, 200] as const;
+export type CatalogPageSize = (typeof CATALOG_PAGE_SIZES)[number];
+export const CATALOG_PAGE_SIZE: CatalogPageSize = 50;
 /** Id of the results heading; pagination links target it so focus lands on the new page. */
 export const CATALOG_RESULTS_ID = "problem-results";
 
@@ -63,6 +66,8 @@ export interface CatalogFilters {
   /** Curated company slug (shape-checked here, resolved against the Company table by the page). */
   company: string | null;
   sort: CatalogSort;
+  /** Problems per page. */
+  pageSize: CatalogPageSize;
   /** 1-based. */
   page: number;
 }
@@ -74,6 +79,7 @@ export const DEFAULT_CATALOG_FILTERS: Readonly<CatalogFilters> = Object.freeze({
   status: "all",
   company: null,
   sort: "code",
+  pageSize: CATALOG_PAGE_SIZE,
   page: 1,
 });
 
@@ -108,18 +114,33 @@ export function sanitizeSearch(raw: unknown): string {
     .trim();
 }
 
+/** A search that is only a problem code: "REC-0014", "rec 14", "Rec0014", or one digit on its own. */
+const CODE_SEARCH = /^(?:rec[\s-]*(\d{1,6})|(\d))$/i;
+
 /**
- * The words actually matched against titles (each must appear, any order,
- * case-insensitive). Words shorter than SEARCH_MIN_LENGTH are dropped: the
- * trigram index cannot narrow them. An empty array means "no title filter".
+ * The words actually matched against titles and problem codes (each must
+ * appear, any order, case-insensitive). Words shorter than SEARCH_MIN_LENGTH
+ * are dropped: the trigram index cannot narrow them. A search that is only a
+ * problem code becomes that code in full, however it was typed. An empty
+ * array means "no search".
  */
 export function searchTerms(q: string): string[] {
+  const code = CODE_SEARCH.exec(q);
+  if (code) return [`rec-${(code[1] ?? code[2] ?? "").replace(/^0+(?=\d)/, "").padStart(4, "0")}`];
   if (q.length < SEARCH_MIN_LENGTH) return [];
   const words = q
     .toLowerCase()
     .split(" ")
     .filter((w) => w.length >= SEARCH_MIN_LENGTH);
   return [...new Set(words)].slice(0, SEARCH_MAX_TERMS);
+}
+
+/**
+ * Whether a word is looked for in problem codes as well as titles. Only one
+ * with a digit is: every code starts with "REC", so "rec" would match them all.
+ */
+export function termMatchesCodes(term: string): boolean {
+  return /\d/.test(term);
 }
 
 /** True when the visitor typed something that is too short to search for. */
@@ -161,6 +182,10 @@ function parsePage(value: string | undefined): number {
   return page >= 1 && page <= CATALOG_MAX_PAGE ? page : 1;
 }
 
+function parsePageSize(value: string | undefined): CatalogPageSize {
+  return CATALOG_PAGE_SIZES.find((size) => String(size) === value?.trim()) ?? CATALOG_PAGE_SIZE;
+}
+
 /** Untrusted search params → a closed, fully-defaulted CatalogFilters. Never throws. */
 export function parseCatalogFilters(params: RawSearchParams): CatalogFilters {
   return {
@@ -170,11 +195,12 @@ export function parseCatalogFilters(params: RawSearchParams): CatalogFilters {
     status: oneOf(CATALOG_STATUSES, first(params.status), "all"),
     company: parseCompany(first(params.company)),
     sort: oneOf(CATALOG_SORTS, first(params.sort), "code"),
+    pageSize: parsePageSize(first(params.per)),
     page: parsePage(first(params.page)),
   };
 }
 
-/** Whether anything narrows the list (sort and page do not). */
+/** Whether anything narrows the list (sort, page and page size do not). */
 export function hasActiveFilters(f: CatalogFilters): boolean {
   return (
     searchTerms(f.q).length > 0 ||
@@ -197,6 +223,7 @@ export function catalogQuery(f: CatalogFilters): string {
   if (f.status !== "all") params.set("status", f.status);
   if (f.company) params.set("company", f.company);
   if (f.sort !== "code") params.set("sort", f.sort);
+  if (f.pageSize !== CATALOG_PAGE_SIZE) params.set("per", String(f.pageSize));
   if (f.page > 1) params.set("page", String(f.page));
   return params.toString();
 }
@@ -206,7 +233,18 @@ export function catalogHref(f: CatalogFilters, overrides: Partial<CatalogFilters
   return `${CATALOG_PATH}${query ? `?${query}` : ""}${hash ? `#${hash}` : ""}`;
 }
 
-export function pageCount(total: number, pageSize = CATALOG_PAGE_SIZE): number {
+/** Every problem, keeping only how many are shown at a time. */
+export function clearedHref(f: CatalogFilters): string {
+  return catalogHref({ ...DEFAULT_CATALOG_FILTERS, pageSize: f.pageSize });
+}
+
+/** The same list with another page size, on the page that holds the first problem now shown. */
+export function pageSizeHref(f: CatalogFilters, pageSize: CatalogPageSize): string {
+  const page = Math.floor(((f.page - 1) * f.pageSize) / pageSize) + 1;
+  return catalogHref(f, { pageSize, page }, CATALOG_RESULTS_ID);
+}
+
+export function pageCount(total: number, pageSize: number = CATALOG_PAGE_SIZE): number {
   return Math.max(1, Math.ceil(total / pageSize));
 }
 
@@ -311,8 +349,8 @@ export function emptyStateCopy(f: CatalogFilters, labels: EmptyLabels = {}): Emp
     f.status === "all";
   if (onlySearch) {
     return {
-      title: `No problem titles match “${f.q}”`,
-      description: "Check the spelling, or search for one distinctive word from the title.",
+      title: `No problems match “${f.q}”`,
+      description: "Check the spelling, or search for one distinctive word from the title or a code such as REC-0014.",
     };
   }
 

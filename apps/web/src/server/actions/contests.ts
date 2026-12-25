@@ -99,7 +99,7 @@ export async function startVirtualContest(input: ContestSlugInput): Promise<Acti
     const parsed = slugSchema.parse(input);
 
     const contest = await db.contest.findFirst({
-      where: { slug: parsed.slug, status: { in: ["FINISHED", "RATED"] }, ...audienceWhere(user) },
+      where: { slug: parsed.slug, status: { in: ["FINISHED", "RATED"] }, archivedAt: null, ...audienceWhere(user) },
       select: { id: true, endsAt: true },
     });
     if (!contest) throw new NotFoundError("That contest cannot be run virtually yet.");

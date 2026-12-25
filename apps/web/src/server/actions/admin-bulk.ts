@@ -10,7 +10,7 @@ import { archiveAnnouncement } from "@/server/actions/admin-announcements";
 import { retireAptitudeQuestion, submitAptitudeQuestionForReview } from "@/server/actions/admin-aptitude";
 import { setAssessmentResultsPublished, setAssessmentStatus } from "@/server/actions/admin-assessments";
 import { addStudentToCohort, removeCohortMember } from "@/server/actions/admin-cohorts";
-import { publishContest } from "@/server/actions/admin-contests";
+import { closeContest, publishContest, setContestArchived } from "@/server/actions/admin-contests";
 import { enrollStudentsInCourse } from "@/server/actions/admin-courses";
 import { enrollStudentsInPlan, setStudyPlanPublished } from "@/server/actions/admin-plans";
 import { forceSignOutStudent } from "@/server/actions/admin-students";
@@ -164,6 +164,26 @@ export async function bulkPublishContests(input: z.input<typeof contestsSchema>)
     const data = contestsSchema.parse(input);
     return forEachRow(data.contestIds, (contestId) => publishContest({ contestId }));
   }, "bulkPublishContests");
+}
+
+export async function bulkCloseContests(input: z.input<typeof contestsSchema>): Promise<ActionResult<BulkOutcome>> {
+  return runAction(async () => {
+    await requireActionRole(...STAFF);
+    const data = contestsSchema.parse(input);
+    return forEachRow(data.contestIds, (contestId) => closeContest({ contestId }));
+  }, "bulkCloseContests");
+}
+
+const contestsArchiveSchema = contestsSchema.extend({ archived: z.boolean() }).strict();
+
+export async function bulkSetContestsArchived(
+  input: z.input<typeof contestsArchiveSchema>,
+): Promise<ActionResult<BulkOutcome>> {
+  return runAction(async () => {
+    await requireActionRole(...STAFF);
+    const data = contestsArchiveSchema.parse(input);
+    return forEachRow(data.contestIds, (contestId) => setContestArchived({ contestId, archived: data.archived }));
+  }, "bulkSetContestsArchived");
 }
 
 // ── Aptitude bank ───────────────────────────────────────────────────────

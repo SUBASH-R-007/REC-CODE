@@ -30,9 +30,9 @@ import { renderMarkdown } from "@/lib/markdown";
 import { PROBLEMS_TAG, PROBLEM_POINTER_TTL_SECONDS, problemCacheKey } from "@/lib/problems/cache";
 import { getPublicLanguageRows } from "@/server/queries/judge-languages";
 import {
-  CATALOG_PAGE_SIZE,
   pageCount,
   searchTerms,
+  termMatchesCodes,
   type CatalogFilters,
   type CatalogSort,
 } from "@/components/problems/catalog-filters";
@@ -95,9 +95,10 @@ function likeLiteral(term: string): string {
 }
 
 /**
- * WHERE clause for the catalogue. Every value is a bound parameter. The title
- * search is one `title ILIKE '%word%'` per word, which the pg_trgm GIN index
- * (Problem_title_trgm_idx) serves — never an unindexed scan over titles. The
+ * WHERE clause for the catalogue. Every value is a bound parameter. The search
+ * is one `title ILIKE '%word%'` per word, or the same on the problem code for
+ * a word with a digit in it. The pg_trgm GIN indexes (Problem_title_trgm_idx,
+ * Problem_displayCode_trgm_idx) serve both, never an unindexed scan. The
  * words were already sanitised by parseCatalogFilters; LIKE metacharacters
  * are escaped here as well, so the query never depends on that.
  * The status conditions read the viewer's UserProblemStatus row, which the
@@ -113,7 +114,12 @@ function catalogWhere(q: CatalogQuery): Prisma.Sql {
   ];
 
   for (const term of searchTerms(q.q)) {
-    conditions.push(Prisma.sql`p.title ILIKE ${`%${likeLiteral(term)}%`}`);
+    const pattern = `%${likeLiteral(term)}%`;
+    conditions.push(
+      termMatchesCodes(term)
+        ? Prisma.sql`(p.title ILIKE ${pattern} OR p."displayCode" ILIKE ${pattern})`
+        : Prisma.sql`p.title ILIKE ${pattern}`,
+    );
   }
   if (q.difficulties.length > 0) {
     conditions.push(
@@ -164,7 +170,7 @@ interface CatalogSqlRow {
 }
 
 async function catalogRows(userId: string, q: CatalogQuery, page: number): Promise<CatalogSqlRow[]> {
-  const offset = (page - 1) * CATALOG_PAGE_SIZE;
+  const offset = (page - 1) * q.pageSize;
   return db.$queryRaw<CatalogSqlRow[]>`
     SELECT p.id, p.slug, p."displayCode", p.title, p.difficulty::text AS difficulty,
       ups.status::text AS progress,
@@ -182,7 +188,7 @@ async function catalogRows(userId: string, q: CatalogQuery, page: number): Promi
     LEFT JOIN "Bookmark" b ON b."problemId" = p.id AND b."userId" = ${userId}
     WHERE ${catalogWhere(q)}
     ORDER BY ${ORDER_BY[q.sort]}
-    LIMIT ${CATALOG_PAGE_SIZE} OFFSET ${offset}`;
+    LIMIT ${q.pageSize} OFFSET ${offset}`;
 }
 
 async function catalogCount(userId: string, q: CatalogQuery): Promise<number> {
@@ -211,7 +217,7 @@ function toCatalogRow(r: CatalogSqlRow): CatalogRow {
 }
 
 /**
- * One page (CATALOG_PAGE_SIZE rows) of published problems for the viewer,
+ * One page (`pageSize` rows) of published problems for the viewer,
  * filtered and sorted server-side. Solve state comes from UserProblemStatus,
  * acceptance from the maintained ProblemStat row, bookmarks from Bookmark —
  * one round trip for the page and its total (a window count). A page past
@@ -225,12 +231,12 @@ export async function listCatalog(userId: string, q: CatalogQuery): Promise<Cata
   if (raw.length === 0 && page > 1) {
     total = await catalogCount(userId, q);
     if (total === 0) return { rows: [], total: 0, page: 1, pageCount: 1 };
-    page = pageCount(total);
+    page = pageCount(total, q.pageSize);
     raw = await catalogRows(userId, q, page);
     total = Number(raw[0]?.total ?? total);
   }
 
-  return { rows: raw.map(toCatalogRow), total, page, pageCount: pageCount(total) };
+  return { rows: raw.map(toCatalogRow), total, page, pageCount: pageCount(total, q.pageSize) };
 }
 
 export interface CatalogCompany {

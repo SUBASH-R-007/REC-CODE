@@ -920,6 +920,7 @@ model Problem {
   @@index([status, difficulty, displayCode])
   /// Problem search (pg_trgm, created in migration 20261010001004).
   @@index([title(ops: raw("gin_trgm_ops"))], map: "Problem_title_trgm_idx", type: Gin)
+  @@index([displayCode(ops: raw("gin_trgm_ops"))], map: "Problem_displayCode_trgm_idx", type: Gin)
 }
 
 /// Topic tags (closed 14-topic enum). Problem-level, so retagging never needs a new version.
@@ -2866,6 +2867,12 @@ model Contest {
   ratingComputedAt       DateTime?
   /// Size of the rated field at that moment, stored for the dispute trail.
   ratedParticipants      Int?
+  /// Staff ended it before its time: a running contest ends at this moment
+  /// (endsAt equals it), one that had not started becomes CANCELLED.
+  closedAt               DateTime?
+  /// Put away: it leaves the staff and student lists. Students who entered
+  /// it can still open their results.
+  archivedAt             DateTime?
   /// Bumped by the rank job; lets a client tell a stale board from a fresh one.
   standingsVersion       Int               @default(0)
   createdById            String

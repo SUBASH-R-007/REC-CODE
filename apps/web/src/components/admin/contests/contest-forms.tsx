@@ -6,11 +6,13 @@ import { Button, Field, Input, Select, Textarea, useToast } from "@recx/design";
 import { istLocalInput } from "@/components/admin/admin-ui";
 import {
   addContestProblem,
+  closeContest,
   createContest,
   deleteDraftContest,
   duplicateContest,
   publishContest,
   removeContestProblem,
+  setContestArchived,
   updateContest,
 } from "@/server/actions/admin-contests";
 
@@ -312,6 +314,80 @@ export function DeleteDraftContestButton({ contestId }: { contestId: string }) {
         Cancel
       </Button>
     </span>
+  );
+}
+
+/** End a running contest now, or call off one that has not started. */
+export function CloseContestButton({ contestId, running }: { contestId: string; running: boolean }) {
+  const [pending, start] = useTransition();
+  const [confirming, setConfirming] = useState(false);
+  const { toast } = useToast();
+  const router = useRouter();
+  if (!confirming) {
+    return (
+      <Button variant="outline" onClick={() => setConfirming(true)}>
+        Close contest
+      </Button>
+    );
+  }
+  return (
+    <div role="group" aria-label="Close this contest" className="max-w-sm space-y-2 rounded-xl border border-border bg-surface p-3">
+      <p className="text-sm text-text-secondary">
+        {running
+          ? "It ends now for everyone. Answers already sent count, and the standings stand."
+          : "It has not started, so it is called off. Students no longer see it."}{" "}
+        This cannot be undone.
+      </p>
+      <div className="flex gap-1">
+        <Button
+          variant="danger"
+          loading={pending}
+          onClick={() =>
+            start(async () => {
+              const result = await closeContest({ contestId });
+              if (result.ok) {
+                toast(result.data.cancelled ? "Contest called off." : "Contest closed. The results stand.", "success");
+                setConfirming(false);
+                router.refresh();
+              } else {
+                toast(result.error, "error");
+              }
+            })
+          }
+        >
+          Close now
+        </Button>
+        <Button variant="ghost" onClick={() => setConfirming(false)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Undone by the same button, so it asks nothing first. */
+export function ArchiveContestButton({ contestId, archived }: { contestId: string; archived: boolean }) {
+  const [pending, start] = useTransition();
+  const { toast } = useToast();
+  const router = useRouter();
+  return (
+    <Button
+      variant="outline"
+      loading={pending}
+      onClick={() =>
+        start(async () => {
+          const result = await setContestArchived({ contestId, archived: !archived });
+          if (result.ok) {
+            toast(archived ? "Back on the contest list." : "Archived. It is off the lists, and its results are kept.", "success");
+            router.refresh();
+          } else {
+            toast(result.error, "error");
+          }
+        })
+      }
+    >
+      {archived ? "Bring back" : "Archive"}
+    </Button>
   );
 }
 
