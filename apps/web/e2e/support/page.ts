@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { throughRestart } from "./restart";
+import { ATTEMPT_MS, throughRestart } from "./restart";
 
 export type Theme = "light" | "dark";
 
@@ -70,5 +70,5 @@ export async function openPage(
   path: string,
   options: Parameters<Page["goto"]>[1] = {},
 ): Promise<Awaited<ReturnType<Page["goto"]>>> {
-  return throughRestart(path, () => page.goto(path, options));
+  return throughRestart(path, () => page.goto(path, { timeout: ATTEMPT_MS, ...options }));
 }

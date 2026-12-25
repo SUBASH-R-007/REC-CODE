@@ -120,7 +120,7 @@ describe("holding the WSL2 distribution open", () => {
  * `net::ERR_EMPTY_RESPONSE` — on that run, the global setup's very first
  * navigation, before a single assertion.
  *
- * `openPage()` retries that, and one timeout. The rule is only useful if it
+ * `openPage()` retries that, and two timeouts. The rule is only useful if it
  * holds everywhere, and a `page.goto` added later would pass locally and
  * fail a run weeks afterwards, so the rule is a test rather than a note.
  * A POST sent without a page has the same problem, and its own helper.

@@ -46,14 +46,14 @@ describe("postRefused", () => {
     expect(seen).toBe(3);
   });
 
-  it("asks once more after a timeout", async () => {
-    expect(await post([hang, answer(403)], 500)).toBe(403);
-    expect(seen).toBe(2);
+  it("asks again after a timeout, twice", async () => {
+    expect(await post([hang, hang, answer(403)], 500)).toBe(403);
+    expect(seen).toBe(3);
   });
 
   it("fails when the server really hangs", async () => {
     await expect(post([hang], 500)).rejects.toThrow(/Timeout 500ms exceeded/);
-    expect(seen).toBe(2);
+    expect(seen).toBe(3);
   });
 
   it("never repeats a request that was answered, whatever the answer", async () => {

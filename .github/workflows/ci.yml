@@ -282,7 +282,8 @@ jobs:
 
       - name: Web server log
         if: failure()
-        run: tail -n 300 "$RUNNER_TEMP/web.log"
+        # All of it: a restart in the middle of the run is what to look for.
+        run: cat "$RUNNER_TEMP/web.log"
 
       - name: Upload the Playwright report
         if: always()

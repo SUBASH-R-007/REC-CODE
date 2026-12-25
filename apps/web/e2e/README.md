@@ -90,15 +90,16 @@ lifecycle, not the application's behaviour, and it cost a whole CI run
 `page.goto` before any assertion had run.
 
 `openPage` retries connection-level failures — empty response, refused,
-reset — while its budget lasts (180 s on CI, 60 s locally). It retries a
-navigation **timeout** once and no more, because a navigation caught by a
-restart can hang instead of failing: a page that really hangs hangs twice and
-still fails. Everything else is rethrown as it is.
+reset — while its budget lasts (180 s on CI, 60 s locally). One attempt may
+take 60 s, and a **timeout** is retried twice and no more, because a
+navigation caught by a restart can hang instead of failing: a page that
+really hangs hangs every time and still fails. Everything else is rethrown as
+it is.
 
 A request sent without a page (`page.request.post`) has the same problem, and
 inherits the 20 s action timeout, which a stalled development server can
 outlast. `postRefused(request, path, options)` from `support/restart.ts` has
-the same retry rules and a 60 s timeout. It may send the request twice, so it
+the same rules. It may send the request twice, so it
 is only for a POST the server must refuse. An answer is never retried,
 whatever its status.
 
