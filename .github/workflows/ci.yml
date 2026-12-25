@@ -243,7 +243,7 @@ jobs:
       # whatever the runner's memory implies: this suite compiles most of
       # the app's module graph in one process, which is the one case in this
       # repository that genuinely needs the room. The suite tolerates a
-      # restart anyway (apps/web/e2e/support/page.ts), but a restart it
+      # restart anyway (apps/web/e2e/support/restart.ts), but a restart it
       # never has to tolerate is better.
       - name: Start the web app (next dev, background)
         env:
@@ -265,7 +265,7 @@ jobs:
       # run a fresh heap; docs/RUNBOOK.md §1.5 calls this out as the fix.
       #
       # Run 40657487686 is why it is here: three navigations survived a
-      # restart through the retry in e2e/support/page.ts, and two more —
+      # restart through the retry in e2e/support/restart.ts, and two more —
       # /account/reactivate and /admin/accommodations — did not, because a
       # navigation in flight when the server goes down hangs to the
       # navigation timeout instead of failing fast.
