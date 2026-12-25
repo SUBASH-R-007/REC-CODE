@@ -5,7 +5,7 @@ import { TableFrame, TBODY_ROW, TD, TH, THEAD_ROW } from "@/components/admin/adm
 /** At most this many lines per group are rendered (a 5,000-line file stays a light page). */
 const SHOW_PER_GROUP = 200;
 
-const FIELD_LABEL: Record<string, string> = {
+export const FIELD_LABEL: Record<string, string> = {
   email: "Email",
   firstName: "First name",
   lastName: "Last name",
@@ -14,7 +14,7 @@ const FIELD_LABEL: Record<string, string> = {
   section: "Section",
 };
 
-const show = (v: string | number | null) => (v === null || v === "" ? "—" : String(v));
+export const show = (v: string | number | null) => (v === null || v === "" ? "—" : String(v));
 
 function Group({
   title,

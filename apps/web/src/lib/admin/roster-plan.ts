@@ -144,7 +144,12 @@ function planLine(row: RosterRow, matches: readonly ExistingUser[], scope: Stude
 
   const user = (byLms[0] ?? byCollege[0] ?? byEmail[0])!;
   if (user.role !== "STUDENT") return reject("STAFF_ACCOUNT");
-  if (user.lmsUserId !== null && user.lmsUserId !== row.lmsUserId) return reject("KEY_CONFLICT");
+  if (user.lmsUserId !== null && user.lmsUserId !== row.lmsUserId) {
+    // One account, not two: say which id is wrong, if this importer may see the student.
+    return user.detail && lower(user.collegeId) === lower(row.collegeId)
+      ? reject("KEY_CONFLICT", "This roll number already belongs to a student with a different LMS user id. Use that student's own LMS user id to update them.")
+      : reject("KEY_CONFLICT");
+  }
   if (lower(user.collegeId) !== lower(row.collegeId)) {
     // Same LMS identity under another roll number, or an email shared with
     // a different roll number: never followed by an import.

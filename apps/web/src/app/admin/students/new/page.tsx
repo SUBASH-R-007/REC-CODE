@@ -16,9 +16,10 @@ export const metadata: Metadata = { title: "Add a student" };
  * It is deliberately NOT a second way to create a student: the action
  * behind it (`admin-roster#addStudent`) validates with the roster's own
  * schema, decides conflicts and scope with the roster's own planner, and
- * writes through the roster's own apply step. Anything that is not a clean
- * creation — a roll number already in use, a cohort outside this admin's
- * scope — comes back as the planner's refusal.
+ * writes through the roster's own apply step. A roll number that is
+ * already here updates that student, as a roster file would, after showing
+ * what changes; a cohort outside this admin's scope comes back as the
+ * planner's refusal.
  *
  * An account created here has NO password, exactly like an imported one.
  * The student sets their own through the one-time link; nobody chooses a
@@ -60,9 +61,10 @@ export default async function AddStudentPage() {
                 <code className="font-mono text-xs">{ROSTER_COLUMNS.join(", ")}</code>).
               </li>
               <li>
-                A roll number, email or LMS id already in use is refused.
+                If the roll number is already here, you see what would change and confirm it. Their name, email and class are
+                updated; their password, submissions and marks stay.
               </li>
-              <li>The account has no password. The student sets one with the link on the sign-in page.</li>
+              <li>A new account has no password unless you give one. The student sets one with the link on the sign-in page.</li>
               <li>It is recorded in the audit log with your name, the roll number and your scope.</li>
               <li>For a whole class, import the roster file — it is one upload and one review.</li>
             </ul>

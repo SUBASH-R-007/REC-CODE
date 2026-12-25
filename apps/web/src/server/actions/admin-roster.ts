@@ -15,7 +15,7 @@ import { requestIpHash } from "@/lib/ip";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { parseRosterCsv, validateRosterLines } from "@/lib/admin/roster-csv";
 import { applyRosterPlan, loadRosterMatches, parseStoredLines } from "@/lib/admin/roster";
-import { planRosterImport, rosterPlanSha256 } from "@/lib/admin/roster-plan";
+import { planRosterImport, rosterPlanSha256, type FieldChange } from "@/lib/admin/roster-plan";
 
 /**
  * The roster: an LMS export previewed and committed separately, and one
@@ -24,7 +24,7 @@ import { planRosterImport, rosterPlanSha256 } from "@/lib/admin/roster-plan";
  *   previewRosterImport  ADMIN  dry run: writes only a RosterImport (60-minute preview)
  *   commitRosterImport   ADMIN  re-plans; refuses unless the plan's hash equals what was shown
  *   discardRosterImport  ADMIN  closes a preview and drops its rows
- *   addStudent           ADMIN  one row, same validation and same write path
+ *   addStudent           ADMIN  one row, same validation and same write path; updates an existing student once confirmed
  *
  * The import never changes a role, an account status or a password, and
  * accounts it creates have no password (docs/OPEN-QUESTIONS.md). The
@@ -280,15 +280,28 @@ export async function discardRosterImport(input: DiscardRosterImportInput): Prom
  * What makes it safe is that it is not a second way to create a student.
  * The field validation is `rosterRowSchema`, the conflict and scope
  * decisions are `planRosterImport`, and the write is `applyRosterPlan` —
- * the same three as a file. The only thing it does differently is refuse
- * anything that is not a clean CREATE: a row that would update, link,
- * skip, or that collides with an account the importer cannot see, comes
- * back as the plan's own message instead of quietly changing somebody.
+ * the same three as a file. Like a file, a row for a student who already
+ * exists updates their details, and like a file it is shown first: the
+ * first submission returns what would change and writes nothing, and the
+ * second carries that plan's hash. One mistyped digit in a roll number is
+ * another student, whose name must not change unseen.
  *
  * No RosterImport row is written. A manual add has no file name and no file
  * hash, and inventing them would put a lie in a provenance field; the audit
  * entry (`student.added`, with the actor and the scope) is the provenance.
  */
+export interface StudentUpdatePreview {
+  readonly userId: string;
+  /** The student as they are now. */
+  readonly name: string;
+  readonly collegeId: string;
+  readonly changes: readonly FieldChange[];
+  /** What was typed, to be sent again with the confirmation. */
+  readonly fields: Readonly<Record<string, string>>;
+  readonly planSha256: string;
+  readonly passwordIgnored: boolean;
+}
+
 const ADD_STUDENT_FIELDS = ["lmsUserId", "collegeId", "email", "firstName", "lastName", "batchYear", "departmentCode", "section"] as const;
 
 /**
@@ -298,26 +311,24 @@ const ADD_STUDENT_FIELDS = ["lmsUserId", "collegeId", "email", "firstName", "las
  * when this page is used.
  */
 export async function addStudent(
-  _previous: ActionResult<{ userId: string }> | null,
+  _previous: ActionResult<StudentUpdatePreview> | null,
   formData: FormData,
-): Promise<ActionResult<{ userId: string }>> {
+): Promise<ActionResult<StudentUpdatePreview>> {
   return runAction(async () => {
     const { user, scope } = await requireAdminScopeAction();
-    const entries = Object.fromEntries(
-      ADD_STUDENT_FIELDS.map((field) => {
-        const value = formData.get(field);
-        return [field, typeof value === "string" ? value : ""];
-      }),
-    );
-    const row = rosterRowSchema.parse(entries);
-    const initialPassword = initialPasswordField.parse(
-      typeof formData.get("initialPassword") === "string" ? String(formData.get("initialPassword")) : undefined,
-    );
+    const text = (field: string) => {
+      const value = formData.get(field);
+      return typeof value === "string" ? value : "";
+    };
+    const fields = Object.fromEntries(ADD_STUDENT_FIELDS.map((field) => [field, text(field)]));
+    const row = rosterRowSchema.parse(fields);
+    const confirmed = text("confirmPlan");
+    const initialPassword = initialPasswordField.parse(text("initialPassword"));
     await bulkRateLimit(user.id);
     const now = new Date();
     const initialPasswordHash = initialPassword === null ? null : await hashInitialPassword(initialPassword);
 
-    const userId = await db.$transaction(async (tx) => {
+    const done = await db.$transaction(async (tx) => {
       // The same advisory lock an import takes, so a manual add and a file
       // cannot interleave and both decide a roll number is free.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('roster-import'))`;
@@ -325,45 +336,77 @@ export async function addStudent(
       const plan = planRosterImport([{ line: 1, row, error: null }], matches, scope);
       const outcome = plan.lines[0]!.outcome;
 
+      // A collision OUTSIDE this admin's scope is one of these, with no detail.
       if (outcome.kind === "REJECTED") throw new ValidationError(outcome.message);
-      if (outcome.kind !== "CREATE") {
-        /**
-         * UPDATE, UNCHANGED and SKIPPED all mean the same thing here: this
-         * roll number, email or LMS id already belongs to an account. An
-         * ADMIN may see their own students, so naming the collision is not
-         * a disclosure — and a collision OUTSIDE their scope never reaches
-         * this branch, because the plan rejects it with no detail.
-         */
-        throw new ConflictError(
-          "An account already exists for that roll number, email or LMS id. Open it from the student list instead.",
-        );
+      if (outcome.kind === "SKIPPED") {
+        throw new ConflictError("This student's account is not active, so their details were not changed. A super-admin can restore the account first.");
+      }
+      if (outcome.kind === "UNCHANGED") {
+        throw new ConflictError("This student is already in REC Code with exactly these details. Nothing needed changing.");
+      }
+      if (outcome.kind === "UPDATE") {
+        const planSha256 = rosterPlanSha256(plan);
+        if (confirmed !== planSha256) {
+          const detail = matches.find((m) => m.id === outcome.userId)?.detail;
+          const preview: StudentUpdatePreview = {
+            userId: outcome.userId,
+            name: `${detail?.firstName ?? ""} ${detail?.lastName ?? ""}`.trim(),
+            collegeId: row.collegeId,
+            changes: outcome.changes,
+            fields,
+            planSha256,
+            passwordIgnored: initialPassword !== null,
+          };
+          return { kind: "PREVIEW" as const, preview };
+        }
+      } else if (confirmed !== "") {
+        // Confirmed as an update, but the student is no longer there to update.
+        throw new ConflictError("This student changed since you looked. Check the details and add them again.");
       }
 
       const applied = await applyRosterPlan(tx, plan, scope, now, { initialPasswordHash });
-      const created = applied.results.find((r) => r.outcome === "CREATE")?.userId;
-      if (!created) throw new ConflictError("The student was not created — try again.");
-      return created;
+      const result = applied.results[0];
+      if (!result?.userId) throw new ConflictError("The student was not saved — try again.");
+      return { kind: outcome.kind, userId: result.userId, changedFields: result.changedFields ?? [], moves: applied.moves };
     });
 
+    if (done.kind === "PREVIEW") return done.preview;
+
+    const ipHash = await requestIpHash();
     await audit({
       actorId: user.id,
-      action: "student.added",
+      action: done.kind === "CREATE" ? "student.added" : "student.details.updated",
       entityType: "User",
-      entityId: userId,
-      targetUserId: userId,
+      entityId: done.userId,
+      targetUserId: done.userId,
       sensitivity: "SENSITIVE",
-      // Whether an initial password was set, never what it was.
       metadata: {
         collegeId: row.collegeId,
         scope: describeScope(scope),
         source: "manual",
-        initialPassword: initialPasswordHash === null ? "none" : "set",
+        // Whether an initial password was set, never what it was. An update never sets one.
+        ...(done.kind === "CREATE"
+          ? { initialPassword: initialPasswordHash === null ? "none" : "set" }
+          : { changedFields: done.changedFields }),
       },
-      ipHash: await requestIpHash(),
+      ipHash,
     });
+    for (const move of done.moves) {
+      await audit({
+        actorId: user.id,
+        action: "student.cohort.changed",
+        entityType: "User",
+        entityId: move.userId,
+        targetUserId: move.userId,
+        sensitivity: "NORMAL",
+        metadata: { from: move.from, to: move.to, source: "manual" },
+        ipHash,
+      });
+    }
     revalidatePath("/admin/students");
-    // Straight to the student that now exists, which is where the admin was
-    // going: the list would make them search for the person they just typed.
-    redirect(`/admin/students/${userId}`);
+    revalidatePath(`/admin/students/${done.userId}`);
+    // Straight to the student, which is where the admin was going: the list
+    // would make them search for the person they just typed.
+    redirect(`/admin/students/${done.userId}`);
   }, "addStudent");
 }

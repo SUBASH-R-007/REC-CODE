@@ -14,6 +14,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  *
  * Opt-in: RECX_DB_TESTS=1.
  */
+import type { StudentUpdatePreview } from "@/server/actions/admin-roster";
+
 const ENABLED = process.env.RECX_DB_TESTS === "1";
 
 vi.hoisted(() => {
@@ -38,6 +40,12 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: (
  * thing carries the destination in its `digest`, so the test reads it from
  * there.
  */
+
+/** Ten submissions a minute is the action's own limit; this file makes more. */
+vi.mock("@/lib/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
+  hitRateLimit: async () => ({ allowed: true }),
+}));
 
 const tag = `add-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 const DEPT = "CSE";
@@ -85,10 +93,12 @@ describe.skipIf(!ENABLED)("adding one student against recx_test", () => {
   });
 
   /** The action's success path throws Next's redirect; unwrap it to the id it redirected to. */
-  async function add(fields: Record<string, string>): Promise<{ ok: true; userId: string } | { ok: false; error: string }> {
+  async function add(
+    fields: Record<string, string>,
+  ): Promise<{ ok: true; userId: string } | { ok: false; error: string; preview?: StudentUpdatePreview }> {
     try {
       const result = await addStudent(null, form(fields));
-      return result.ok ? { ok: true, userId: result.data.userId } : { ok: false, error: result.error };
+      return result.ok ? { ok: false, error: "needs confirming", preview: result.data } : { ok: false, error: result.error };
     } catch (error) {
       // NEXT_REDIRECT;<kind>;<url>;<status>;
       const digest = typeof (error as { digest?: unknown }).digest === "string" ? (error as { digest: string }).digest : "";
@@ -200,6 +210,67 @@ describe.skipIf(!ENABLED)("adding one student against recx_test", () => {
     expect(entry.actorId).toBe(actorId);
     expect(entry.sensitivity).toBe("SENSITIVE");
     expect(JSON.stringify(entry.metadata)).toContain(fields.collegeId);
+  }, 60_000);
+
+  it("shows what would change for a student who is already here, and updates them once confirmed", async () => {
+    const fields = row("again");
+    const first = await add({ ...fields, initialPassword: "a-given-password-1" });
+    if (!first.ok) throw new Error(first.error);
+    const read = () =>
+      db.user.findUniqueOrThrow({
+        where: { collegeId: fields.collegeId },
+        select: { id: true, firstName: true, lastName: true, section: true, email: true, passwordHash: true, handle: true },
+      });
+    const before = await read();
+
+    const changed = { ...fields, firstName: "Renamed", lastName: "Student", section: "B" };
+    const asked = await add({ ...changed, initialPassword: "another-password-2" });
+    if (asked.ok || !asked.preview) throw new Error("the change was not shown first");
+    expect(asked.preview).toMatchObject({ userId: before.id, name: `Added ${fields.lastName}`, passwordIgnored: true });
+    expect(asked.preview.changes.map((c) => [c.field, c.to])).toEqual([["firstName", "Renamed"], ["lastName", "Student"], ["section", "B"]]);
+    expect(await read()).toEqual(before);
+
+    // The confirmation belongs to what was shown, not to anything typed since.
+    const other = await add({ ...changed, section: "C", confirmPlan: asked.preview.planSha256 });
+    expect(other).toMatchObject({ ok: false, preview: { userId: before.id } });
+    expect(await read()).toEqual(before);
+
+    const confirmed = await add({ ...asked.preview.fields, confirmPlan: asked.preview.planSha256 });
+    expect(confirmed).toEqual({ ok: true, userId: before.id });
+    expect(await read()).toEqual({ ...before, firstName: "Renamed", lastName: "Student", section: "B" });
+
+    const actions = await db.auditLog.findMany({ where: { targetUserId: before.id }, select: { action: true } });
+    expect(actions.map((a) => a.action).sort()).toEqual(["student.added", "student.cohort.changed", "student.details.updated"]);
+
+    const same = await add(changed);
+    expect(same).toMatchObject({ ok: false, error: expect.stringMatching(/exactly these details/) });
+  }, 60_000);
+
+  it("never updates a student outside the admin's scope, nor moves one out of it", async () => {
+    const fields = row("scoped");
+    expect((await add(fields)).ok).toBe(true);
+    const moved = await add({ ...fields, departmentCode: "ECE" });
+    expect(moved).toMatchObject({ ok: false, error: expect.stringMatching(/outside your scope/) });
+    expect(moved).not.toHaveProperty("preview");
+
+    const mine = scopeFor;
+    scopeFor = () => scopeWhere.buildStudentScope({ id: actorId, role: "ADMIN" }, [{ departmentCode: "ECE", batchYear: BATCH }]);
+    try {
+      const taken = await add({ ...fields, departmentCode: "ECE", firstName: "Taken" });
+      expect(taken).toMatchObject({ ok: false, error: expect.stringMatching(/outside your scope/) });
+      expect(taken).not.toHaveProperty("preview");
+    } finally {
+      scopeFor = mine;
+    }
+  }, 60_000);
+
+  it("says which id is wrong when the roll number has another LMS user id", async () => {
+    const fields = row("lms");
+    expect((await add(fields)).ok).toBe(true);
+    expect(await add({ ...fields, lmsUserId: `${tag}-other` })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/different LMS user id/),
+    });
   }, 60_000);
 
   it("refuses a roll number, email or LMS id that already belongs to somebody", async () => {
