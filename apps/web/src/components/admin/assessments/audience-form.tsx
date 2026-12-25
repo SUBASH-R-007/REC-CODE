@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Save, X } from "lucide-react";
 import { Button, Field, Input, useToast } from "@recx/design";
+import type { ActionResult } from "@/lib/errors";
 import { setAssessmentAudience } from "@/server/actions/admin-assessments";
 import { describeClass, type ClassTarget } from "@/lib/exam/audience";
 
@@ -33,6 +34,38 @@ export function AudienceForm({
   status: string;
   initial: AudienceFormValue;
   cohorts: ReadonlyArray<{ id: string; name: string }>;
+}) {
+  return (
+    <AudienceEditor
+      initial={initial}
+      cohorts={cohorts}
+      legend="Who may sit it"
+      saveLabel="Save who sits it"
+      note={
+        status === "OPEN"
+          ? "This paper is open: a change reaches candidates who start from now on. Somebody taken out of the audience cannot start or resume a sitting."
+          : null
+      }
+      onSave={(value) => setAssessmentAudience({ assessmentId, ...value })}
+    />
+  );
+}
+
+/** The same choice for anything set for an audience: a paper, or an aptitude quiz. */
+export function AudienceEditor({
+  initial,
+  cohorts,
+  legend,
+  saveLabel,
+  note,
+  onSave,
+}: {
+  initial: AudienceFormValue;
+  cohorts: ReadonlyArray<{ id: string; name: string }>;
+  legend: string;
+  saveLabel: string;
+  note: string | null;
+  onSave: (value: { everyone: boolean; cohortIds: string[]; classes: ClassTarget[] }) => Promise<ActionResult<{ targets: number }>>;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -81,7 +114,7 @@ export function AudienceForm({
   const save = () =>
     start(async () => {
       setError(null);
-      const result = await setAssessmentAudience({ assessmentId, everyone, cohortIds, classes: [...classes] });
+      const result = await onSave({ everyone, cohortIds, classes: [...classes] });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -93,7 +126,7 @@ export function AudienceForm({
   return (
     <div className="space-y-4">
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium text-text">Who may sit it</legend>
+        <legend className="text-sm font-medium text-text">{legend}</legend>
         <label className="flex items-start gap-2 text-sm text-text">
           <input
             type="radio"
@@ -220,12 +253,7 @@ export function AudienceForm({
         </>
       ) : null}
 
-      {status === "OPEN" ? (
-        <p className="text-xs text-text-secondary">
-          This paper is open: a change reaches candidates who start from now on. Somebody taken out of the audience
-          cannot start or resume a sitting.
-        </p>
-      ) : null}
+      {note ? <p className="text-xs text-text-secondary">{note}</p> : null}
 
       {error ? (
         <p role="alert" className="rounded-xl border border-danger/25 bg-danger-subtle px-3.5 py-2.5 text-sm text-danger">
@@ -234,7 +262,7 @@ export function AudienceForm({
       ) : null}
 
       <Button type="button" onClick={save} disabled={pending}>
-        <Save className="h-4 w-4" aria-hidden /> {pending ? "Saving…" : "Save who sits it"}
+        <Save className="h-4 w-4" aria-hidden /> {pending ? "Saving…" : saveLabel}
       </Button>
     </div>
   );

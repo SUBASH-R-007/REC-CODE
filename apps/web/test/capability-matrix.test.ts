@@ -263,6 +263,10 @@ const ROUTE_CALLS: Record<string, () => [Request, ...unknown[]]> = {
     new Request("http://localhost:3100/api/admin/courses/row_1/gradebook", { headers: { host: "localhost:3100" } }),
     { params: Promise.resolve({ courseId: "row_1" }) },
   ],
+  "app/api/admin/aptitude/quizzes/[quizId]/results/route.ts#GET": () => [
+    new Request("http://localhost:3100/api/admin/aptitude/quizzes/row1/results", { headers: { host: "localhost:3100" } }),
+    { params: Promise.resolve({ quizId: "row1" }) },
+  ],
   "app/api/exam/[attemptId]/events/route.ts#POST": () => [
     new Request("http://localhost:3100/api/exam/att_1/events", {
       method: "POST",

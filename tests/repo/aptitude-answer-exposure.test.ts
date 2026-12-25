@@ -44,6 +44,10 @@ const MAY_SEE_THE_KEY: ReadonlyArray<{ readonly path: string; readonly why: stri
     path: "apps/web/src/server/queries/aptitude-sitting.ts",
     why: "sittingReviewFor checks status and finalizedAt in the WHERE before it selects, so the gate is in the read rather than in a component",
   },
+  {
+    path: "apps/web/src/lib/aptitude/quiz-review.ts",
+    why: "quizReviewFor returns before the key is read unless the attempt is handed in, the quiz shows its answers by now and no attempt is left",
+  },
 ];
 
 /**
@@ -144,7 +148,7 @@ describe("the aptitude answer key is not student-reachable", () => {
       const reads = aptitudeQuestionReads(source);
       if (reads.length === 0) continue;
       const usesNamedSelect =
-        /APTITUDE_PUBLIC_SELECT|APTITUDE_ANSWER_SELECT|APTITUDE_POOL_SELECT|APTITUDE_IDENTITY_SELECT/.test(source) ||
+        /APTITUDE_PUBLIC_SELECT|APTITUDE_ANSWER_SELECT|APTITUDE_POOL_SELECT|APTITUDE_IDENTITY_SELECT|APTITUDE_CANDIDATE_SELECT/.test(source) ||
         // A read that asks for nothing but ids and scalars with no select at
         // all would return every column, key included.
         false;

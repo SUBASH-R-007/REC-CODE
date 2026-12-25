@@ -7,8 +7,9 @@ import { requirePageRole } from "@/lib/auth/guards";
 import {
   APTITUDE_FILTER_OPTIONS,
   listAptitudeQuestions,
-  publishedPoolByTopic,
 } from "@/server/queries/admin-aptitude";
+import { editableAptitudeQuizOptions } from "@/server/queries/admin-aptitude-quizzes";
+import { AptitudeTabs } from "@/components/admin/aptitude/aptitude-tabs";
 import { BulkAptitudeBar } from "@/components/admin/bulk/list-bars";
 import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import { AdminPageHeader, TBODY_ROW, TD, TH, THEAD_ROW, TableFrame, formatDateTime } from "@/components/admin/admin-ui";
@@ -19,6 +20,9 @@ type SearchParams = Promise<{
   area?: string | string[];
   topic?: string | string[];
   status?: string | string[];
+  difficulty?: string | string[];
+  kind?: string | string[];
+  use?: string | string[];
   q?: string | string[];
   page?: string | string[];
 }>;
@@ -38,10 +42,8 @@ const one = (value: string | string[] | undefined): string | undefined =>
  * R9). The list carries no worked explanations: 50 rows is 50 rows, not 50
  * essays, and the one page that shows a key shows one question.
  *
- * The pool table under the list is the thing an author actually needs before
- * publishing a pattern — how many PUBLISHED questions each topic has — so
- * `BlueprintUnfillable` is something they see coming rather than something a
- * candidate discovers mid-sitting.
+ * How many published questions each topic has is on the Topics tab, which is
+ * also where practice in a topic is hidden or restricted.
  */
 export default async function AdminAptitudePage({ searchParams }: { searchParams: SearchParams }) {
   const actor = await requirePageRole("ADMIN", "SUPER_ADMIN");
@@ -50,6 +52,9 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
   const area = one(params.area);
   const topic = one(params.topic);
   const status = one(params.status);
+  const difficulty = APTITUDE_FILTER_OPTIONS.difficulties.find((d) => d === one(params.difficulty));
+  const kind = APTITUDE_FILTER_OPTIONS.kinds.find((k) => k === one(params.kind));
+  const use = (["practice", "quiz"] as const).find((u) => u === one(params.use));
   const list = await listAptitudeQuestions({
     ...(area && APTITUDE_FILTER_OPTIONS.areas.includes(area as AptitudeArea) ? { area: area as AptitudeArea } : {}),
     ...(topic && APTITUDE_FILTER_OPTIONS.topics.some((t) => t.topic === topic)
@@ -58,10 +63,13 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
     ...(status && (APTITUDE_FILTER_OPTIONS.statuses as readonly string[]).includes(status)
       ? { status: status as "DRAFT" }
       : {}),
+    ...(difficulty ? { difficulty } : {}),
+    ...(kind ? { kind } : {}),
+    ...(use ? { use } : {}),
     ...(one(params.q) ? { q: one(params.q)! } : {}),
     page: Number(one(params.page) ?? "1") || 1,
   });
-  const pool = await publishedPoolByTopic();
+  const quizzes = await editableAptitudeQuizOptions();
   // A retired question has nothing left to change. Publishing is offered to a
   // super admin only (problems.lifecycle); the action checks again.
   const selectable = list.rows
@@ -70,7 +78,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
 
   const link = (next: Record<string, string | undefined>) => {
     const query = new URLSearchParams();
-    for (const [key, value] of Object.entries({ area, topic, status, q: one(params.q), ...next })) {
+    for (const [key, value] of Object.entries({ area, topic, status, difficulty, kind, use, q: one(params.q), ...next })) {
       if (value) query.set(key, value);
     }
     const qs = query.toString();
@@ -90,9 +98,6 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
             <ButtonLink href="/admin/aptitude/import" size="sm" variant="secondary">
               Import a CSV
             </ButtonLink>
-            <ButtonLink href="/admin/aptitude/mocks" size="sm" variant="secondary">
-              Full mocks
-            </ButtonLink>
             {/* A plain anchor, not a Link: this is a download, and the route
                 answers with Content-Disposition: attachment so a browser
                 never renders an answer key inline. */}
@@ -106,6 +111,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
           </div>
         }
       />
+      <AptitudeTabs active="questions" />
 
       <form className="flex flex-wrap items-end gap-3" method="get" action="/admin/aptitude">
         <label className="flex flex-col gap-1 text-sm">
@@ -151,6 +157,36 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
             ))}
           </select>
         </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-text-secondary">Level</span>
+          <select name="difficulty" defaultValue={difficulty ?? ""} className="h-9 rounded-md border border-border bg-surface px-2 text-sm">
+            <option value="">Every level</option>
+            {APTITUDE_FILTER_OPTIONS.difficulties.map((value) => (
+              <option key={value} value={value}>
+                {value.toLowerCase()}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-text-secondary">Kind</span>
+          <select name="kind" defaultValue={kind ?? ""} className="h-9 rounded-md border border-border bg-surface px-2 text-sm">
+            <option value="">Every kind</option>
+            {APTITUDE_FILTER_OPTIONS.kinds.map((value) => (
+              <option key={value} value={value}>
+                {value.toLowerCase().replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-text-secondary">Used for</span>
+          <select name="use" defaultValue={use ?? ""} className="h-9 rounded-md border border-border bg-surface px-2 text-sm">
+            <option value="">Anything</option>
+            <option value="practice">practice and quizzes</option>
+            <option value="quiz">quizzes only</option>
+          </select>
+        </label>
         <Button type="submit" size="sm" variant="secondary">
           Filter
         </Button>
@@ -164,7 +200,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
         />
       ) : (
         <SelectionProvider rows={selectable}>
-          <BulkAptitudeBar canPublish={actor.role === "SUPER_ADMIN"} />
+          <BulkAptitudeBar canPublish={actor.role === "SUPER_ADMIN"} quizzes={quizzes} />
           <TableFrame label="Aptitude questions">
             <table className="w-full text-sm">
               <caption className="sr-only">Every aptitude question in the bank that matches the filters</caption>
@@ -175,7 +211,7 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
                   </th>
                   <th className={TH}>Code</th>
                   <th className={TH}>Topic</th>
-                  <th className={TH}>Kind</th>
+                  <th className={TH}>Kind and level</th>
                   <th className={TH}>Status</th>
                   <th className={TH}>Working</th>
                   <th className={TH}>Served</th>
@@ -198,11 +234,15 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
                       <div>{row.topicLabel}</div>
                       <div className="text-xs text-muted">{APTITUDE_AREA_LABEL[row.area]}</div>
                     </td>
-                    <td className={TD}>{row.kind.toLowerCase().replaceAll("_", " ")}</td>
+                    <td className={TD}>
+                      <div>{row.kind.toLowerCase().replaceAll("_", " ")}</div>
+                      <div className="text-xs text-muted">{row.difficulty.toLowerCase()}</div>
+                    </td>
                     <td className={TD}>
                       <Badge tone={row.status === "PUBLISHED" ? "success" : row.status === "RETIRED" ? "default" : "info"}>
                         {row.status.toLowerCase().replace("_", " ")}
                       </Badge>
+                      {row.quizOnly ? <div className="mt-1 text-xs text-muted">quizzes only</div> : null}
                     </td>
                     <td className={TD}>
                       {/* The explanation is mandatory at publish, so a draft with
@@ -247,34 +287,6 @@ export default async function AdminAptitudePage({ searchParams }: { searchParams
           ) : null}
         </nav>
       ) : null}
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold">Published questions by topic</h2>
-        <p className="text-sm text-text-secondary">
-          Mock patterns draw from these. Check a topic has enough questions before publishing a pattern.
-        </p>
-        <TableFrame label="Published pool by topic">
-          <table className="w-full text-sm">
-            <caption className="sr-only">How many published questions each topic has</caption>
-            <thead>
-              <tr className={THEAD_ROW}>
-                <th className={TH}>Topic</th>
-                <th className={TH}>Published</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pool.map((entry) => (
-                <tr key={entry.topic} className={TBODY_ROW}>
-                  <td className={TD}>{entry.label}</td>
-                  <td className={TD}>
-                    {entry.count === 0 ? <span className="text-warning">None</span> : entry.count}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableFrame>
-      </section>
     </div>
   );
 }

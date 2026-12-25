@@ -1650,6 +1650,20 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["CourseItemProgress_seconds_check", "CourseItemProgress"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261215110000_courses" })),
+  // Aptitude quizzes and practice records.
+  ...(
+    [
+      ["AptitudeQuiz_title_check", "AptitudeQuiz"],
+      ["AptitudeQuiz_settings_check", "AptitudeQuiz"],
+      ["AptitudeQuiz_window_check", "AptitudeQuiz"],
+      ["AptitudeQuiz_closed_check", "AptitudeQuiz"],
+      ["AptitudeQuizDraw_shape_check", "AptitudeQuizDraw"],
+      ["AptitudeQuizAudience_target_check", "AptitudeQuizAudience"],
+      ["AptitudeQuizAttempt_numbers_check", "AptitudeQuizAttempt"],
+      ["AptitudeQuizAttempt_finished_check", "AptitudeQuizAttempt"],
+      ["AptitudePracticeRecord_answered_check", "AptitudePracticeRecord"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261225140000_aptitude_quizzes" })),
 ];
 
 /**
@@ -1833,5 +1847,14 @@ export const PARTIAL_UNIQUE_INDEXES = [
     columns: ["assessmentId", "batchYear", "departmentCode", "section"],
     nullsNotDistinct: true,
     where: String.raw`"?cohortId"?\s+IS\s+NULL`,
+  },
+  /** 20261225140000_aptitude_quizzes. One running attempt per student and quiz, whatever two tabs do. */
+  {
+    name: "AptitudeQuizAttempt_one_open",
+    table: "AptitudeQuizAttempt",
+    migration: "20261225140000_aptitude_quizzes",
+    columns: ["quizId", "userId"],
+    nullsNotDistinct: false,
+    where: String.raw`"?submittedAt"?\s+IS\s+NULL`,
   },
 ] as const;

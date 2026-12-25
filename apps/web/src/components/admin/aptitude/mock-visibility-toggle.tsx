@@ -3,7 +3,27 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@recx/design";
-import { setMockPatternVisibility } from "@/server/actions/admin-aptitude";
+import { useActionRunner } from "@/components/admin/problems/use-action";
+import { setMockPatternRestricted, setMockPatternVisibility } from "@/server/actions/admin-aptitude";
+
+/** Restricted mode for one full mock: full screen, with copy, paste and the right-click menu off. */
+export function MockRestrictedToggle({ patternId, restricted }: { patternId: string; restricted: boolean }) {
+  const { run, pending } = useActionRunner();
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={pending}
+      onClick={() =>
+        run(() => setMockPatternRestricted({ patternId, restricted: !restricted }), {
+          success: restricted ? "Restricted mode is off." : "Restricted mode is on.",
+        })
+      }
+    >
+      {restricted ? "Turn off restricted mode" : "Turn on restricted mode"}
+    </Button>
+  );
+}
 
 /** "Show to students" / "Hide from students" for one full mock. */
 export function MockVisibilityToggle({

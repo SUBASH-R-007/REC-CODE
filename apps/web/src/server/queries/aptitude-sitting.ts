@@ -47,6 +47,8 @@ export interface SittingView {
   readonly attemptId: string;
   readonly patternName: string;
   readonly patternSlug: string;
+  /** Staff ask for full screen, with copy and paste off. */
+  readonly restricted: boolean;
   readonly notice: string;
   readonly status: "IN_PROGRESS" | "SUBMITTED" | "AUTO_SUBMITTED" | "ABANDONED";
   readonly sectionPosition: number;
@@ -74,7 +76,7 @@ export async function sittingViewFor(attemptId: string, userId: string, now: Dat
 
   const pattern = await db.mockPattern.findUniqueOrThrow({
     where: { id: sitting.patternId },
-    select: { name: true, slug: true, modelledOnCompany: true },
+    select: { name: true, slug: true, modelledOnCompany: true, restricted: true },
   });
 
   const layout = layoutSection(sitting.layout, current.key);
@@ -120,6 +122,7 @@ export async function sittingViewFor(attemptId: string, userId: string, now: Dat
     attemptId: sitting.id,
     patternName: pattern.name,
     patternSlug: pattern.slug,
+    restricted: pattern.restricted,
     notice: patternNotice(pattern),
     status: sitting.status,
     sectionPosition: current.position,

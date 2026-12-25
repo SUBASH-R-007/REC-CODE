@@ -2,6 +2,7 @@ import "server-only";
 import {
   APTITUDE_AREAS,
   APTITUDE_TOPICS,
+  APTITUDE_TOPIC_AREA,
   APTITUDE_TOPIC_LABEL,
   aptitudeCsvHeader,
   questionToRow,
@@ -40,6 +41,8 @@ export interface QuestionListRow {
   readonly difficulty: string;
   readonly status: string;
   readonly hasExplanation: boolean;
+  /** Kept for quizzes: never in practice or a mock. */
+  readonly quizOnly: boolean;
   readonly timesServed: number;
   readonly timesAnswered: number;
   readonly accuracyPercent: number | null;
@@ -50,6 +53,10 @@ export interface QuestionListFilters {
   readonly area?: AptitudeArea;
   readonly topic?: AptitudeTopic;
   readonly status?: "DRAFT" | "IN_REVIEW" | "PUBLISHED" | "RETIRED";
+  readonly difficulty?: "EASY" | "MEDIUM" | "HARD";
+  readonly kind?: "SINGLE_CHOICE" | "MULTI_CHOICE" | "NUMERIC_ENTRY" | "PASSAGE_GROUPED";
+  /** "quiz": kept for quizzes; "practice": in practice and mocks as well. */
+  readonly use?: "quiz" | "practice";
   readonly q?: string;
   readonly page?: number;
 }
@@ -67,6 +74,9 @@ export async function listAptitudeQuestions(filters: QuestionListFilters = {}): 
     ...(filters.area ? { area: filters.area } : {}),
     ...(filters.topic ? { topic: filters.topic } : {}),
     ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.difficulty ? { difficulty: filters.difficulty } : {}),
+    ...(filters.kind ? { kind: filters.kind } : {}),
+    ...(filters.use ? { quizOnly: filters.use === "quiz" } : {}),
     ...(filters.q && filters.q.trim().length > 0
       ? {
           OR: [
@@ -94,6 +104,7 @@ export async function listAptitudeQuestions(filters: QuestionListFilters = {}): 
       kind: true,
       difficulty: true,
       status: true,
+      quizOnly: true,
       explanation: true,
       updatedAt: true,
       stat: { select: { timesServed: true, timesAnswered: true, timesCorrect: true } },
@@ -110,6 +121,7 @@ export async function listAptitudeQuestions(filters: QuestionListFilters = {}): 
       kind: row.kind,
       difficulty: row.difficulty,
       status: row.status,
+      quizOnly: row.quizOnly,
       // The list never carries the explanation itself — a staff LIST does not
       // need 50 worked solutions, and the page is 50 rows, not 50 essays.
       hasExplanation: row.explanation.trim().length > 0,
@@ -135,6 +147,7 @@ export async function getAptitudeQuestion(id: string) {
     select: {
       ...APTITUDE_ANSWER_SELECT,
       status: true,
+      quizOnly: true,
       origin: true,
       sourceBatch: true,
       authorId: true,
@@ -151,24 +164,28 @@ export async function getAptitudeQuestion(id: string) {
 }
 
 /**
- * The counts an author needs before publishing a pattern: how many PUBLISHED
- * questions each topic actually has.
- *
- * Grouped in one query rather than 29, and it is what makes
- * `BlueprintUnfillable` avoidable at authoring time instead of discovered by
- * a candidate mid-sitting.
+ * Every topic with what the bank holds for it, and what staff have decided
+ * about practising it. "In practice" is also what the full mocks draw from,
+ * so a shortage is visible here before a candidate meets it.
  */
-export async function publishedPoolByTopic(): Promise<Array<{ topic: AptitudeTopic; label: string; count: number }>> {
-  const grouped = await db.aptitudeQuestion.groupBy({
-    by: ["topic"],
-    where: { status: "PUBLISHED" },
-    _count: { _all: true },
-  });
-  const counts = new Map(grouped.map((row) => [row.topic, row._count._all]));
+export async function topicOverview(): Promise<
+  Array<{ topic: AptitudeTopic; label: string; area: AptitudeArea; practice: number; quizOnly: number; hidden: boolean; restricted: boolean }>
+> {
+  const [grouped, settings] = await Promise.all([
+    db.aptitudeQuestion.groupBy({ by: ["topic", "quizOnly"], where: { status: "PUBLISHED" }, _count: { _all: true } }),
+    db.aptitudeTopicSetting.findMany({ select: { topic: true, hidden: true, restricted: true } }),
+  ]);
+  const setting = new Map(settings.map((s) => [s.topic, s]));
+  const count = (topic: AptitudeTopic, quizOnly: boolean) =>
+    grouped.find((g) => g.topic === topic && g.quizOnly === quizOnly)?._count._all ?? 0;
   return APTITUDE_TOPICS.map((topic) => ({
     topic,
     label: APTITUDE_TOPIC_LABEL[topic],
-    count: counts.get(topic) ?? 0,
+    area: APTITUDE_TOPIC_AREA[topic],
+    practice: count(topic, false),
+    quizOnly: count(topic, true),
+    hidden: setting.get(topic)?.hidden ?? false,
+    restricted: setting.get(topic)?.restricted ?? false,
   }));
 }
 
@@ -328,6 +345,8 @@ export const APTITUDE_FILTER_OPTIONS = Object.freeze({
   areas: APTITUDE_AREAS,
   topics: APTITUDE_TOPICS.map((topic) => ({ topic, label: APTITUDE_TOPIC_LABEL[topic] })),
   statuses: ["DRAFT", "IN_REVIEW", "PUBLISHED", "RETIRED"] as const,
+  difficulties: ["EASY", "MEDIUM", "HARD"] as const,
+  kinds: ["SINGLE_CHOICE", "MULTI_CHOICE", "NUMERIC_ENTRY", "PASSAGE_GROUPED"] as const,
 });
 
 /**
@@ -346,6 +365,7 @@ export async function listMockPatternsForAdmin() {
       funnelLabel: true,
       status: true,
       visibleToStudents: true,
+      restricted: true,
       totalQuestions: true,
       totalTimeSec: true,
       _count: { select: { sections: true, attempts: true } },

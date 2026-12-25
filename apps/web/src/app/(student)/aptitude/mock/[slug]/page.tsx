@@ -75,6 +75,12 @@ export default async function MockCoverPage({ params }: { params: Promise<{ slug
             </li>
           ) : null}
           <li>A section you leave is closed for good. Its clock does not come back.</li>
+          {pattern.restricted ? (
+            <li>
+              It is sat in full screen, with copy, paste and the right-click menu turned off. Leaving the window covers
+              the paper until you come back; the clock keeps running.
+            </li>
+          ) : null}
         </ul>
       </section>
 

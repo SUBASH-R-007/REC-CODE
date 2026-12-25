@@ -260,6 +260,30 @@ cannot be reversed quietly.
 **Practice is not proctored either**, for the same reasons and more
 plainly: there is nothing at stake but the student's own record.
 
+**An aptitude quiz in restricted mode is not proctored (December 2026), but
+it does count.** Staff can turn restricted mode on for a quiz, a practice
+topic or a full mock: the page asks for full screen and turns copy, paste
+and the right-click menu off. In practice and in a mock nothing about it is
+recorded. In a quiz, each time the student leaves the window or full screen
+is counted, and staff see the count beside the marks. There is no
+`IntegrityFlag`, no review queue and no evidence kept.
+
+Staff may also set how many times a student may leave one quiz. The next
+time after that hands the quiz in with the answers given so far. This is the
+one place where a browser signal ends something by itself, so it is bounded:
+
+* it is off unless staff set a number on that quiz;
+* the student is told the number before starting, and after each leave;
+* a student whose approved accommodation exempts focus loss or full-screen
+  exit is never counted;
+* what they answered is marked in full, and staff can reset the attempt with
+  a reason;
+* a quiz result is not a credential (§3), and an assessment has no such
+  setting. §3 holds there unchanged.
+
+§2 applies to all of it: a second device is not seen, and the count comes
+from the student's own browser.
+
 ## 7. The vocabulary says who produces it
 
 Twenty-five signal kinds are declared. Which of them the product actually

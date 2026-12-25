@@ -265,6 +265,10 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     submitAttempt: "",
     cpp20Config: "",
     aptitudeQuestion: "",
+    aptitudeQuizQuestion: "",
+    aptitudeQuiz: "",
+    aptitudeQuizFinished: "",
+    aptitudeQuizAttempt: "",
     aptitudePattern: "",
     aptitudePatternSlug: `${tag}-mock`,
     aptitudeSection: "",
@@ -623,6 +627,71 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       select: { id: true },
     });
     ids.aptitudeQuestion = aptitudeQuestion.id;
+    // December 2026: an aptitude quiz S is taking, on a question of its own
+    // that is kept for quizzes. Its working is the same CANARY, and the quiz
+    // never shows its answers -- so neither the running attempt nor the
+    // finished one before it may carry it.
+    const quizQuestion = await db.aptitudeQuestion.create({
+      data: {
+        displayCode: `APT-${String(Math.floor(Math.random() * 90_000) + 10_000)}0002`,
+        area: "QUANTITATIVE",
+        topic: "PERCENTAGES",
+        kind: "SINGLE_CHOICE",
+        difficulty: "EASY",
+        status: "PUBLISHED",
+        publishedAt: new Date(now.getTime() - 60_000),
+        quizOnly: true,
+        stem: "What is 20% of 250?",
+        options: ["50", "20", "30", "35"],
+        correctOptionIndexes: [0],
+        explanation: `${C.aptExplain} — twenty percent is one fifth, so 250 divided by five is 50.`,
+        expectedSeconds: 45,
+        origin: "FACULTY",
+        contentHash: createHash("sha256").update(`${tag}-apt-quiz`).digest("hex"),
+      },
+      select: { id: true },
+    });
+    ids.aptitudeQuizQuestion = quizQuestion.id;
+    const quizLayout = [{ q: quizQuestion.id, o: [0, 1, 2, 3] }];
+    const aptitudeQuiz = await db.aptitudeQuiz.create({
+      data: {
+        title: `Quiz ${tag}`,
+        status: "PUBLISHED",
+        maxAttempts: null,
+        showMarks: "AFTER_SUBMIT",
+        showAnswers: "NEVER",
+        restricted: true,
+        createdById: user.id,
+        questions: { create: { questionId: quizQuestion.id, position: 0 } },
+      },
+      select: { id: true },
+    });
+    ids.aptitudeQuiz = aptitudeQuiz.id;
+    ids.aptitudeQuizFinished = (
+      await db.aptitudeQuizAttempt.create({
+        data: {
+          quizId: aptitudeQuiz.id,
+          userId: user.id,
+          attemptNumber: 1,
+          startedAt: new Date(now.getTime() - 120_000),
+          layout: quizLayout,
+          submittedAt: new Date(now.getTime() - 90_000),
+          ending: "STUDENT",
+          score: 0,
+          maxScore: 1,
+          percent: 0,
+          unansweredCount: 1,
+        },
+        select: { id: true },
+      })
+    ).id;
+    ids.aptitudeQuizAttempt = (
+      await db.aptitudeQuizAttempt.create({
+        data: { quizId: aptitudeQuiz.id, userId: user.id, attemptNumber: 2, startedAt: new Date(now.getTime() - 60_000), layout: quizLayout },
+        select: { id: true },
+      })
+    ).id;
+
     const aptitudePattern = await db.mockPattern.create({
       data: {
         slug: ids.aptitudePatternSlug,
@@ -886,6 +955,10 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
         raw(`DELETE FROM "public"."MockAttempt" WHERE "userId" = ANY($1::text[])`, userIds),
         raw(`DELETE FROM "public"."AptitudeUserTopicStat" WHERE "userId" = ANY($1::text[])`, userIds),
         raw(`DELETE FROM "public"."AptitudeQuestionStat" WHERE "questionId" = $1`, ids.aptitudeQuestion),
+        raw(`DELETE FROM "public"."AptitudePracticeRecord" WHERE "userId" = ANY($1::text[])`, userIds),
+        raw(`DELETE FROM "public"."AptitudeQuizAttempt" WHERE "quizId" = $1`, ids.aptitudeQuiz),
+        raw(`DELETE FROM "public"."AptitudeQuiz" WHERE "id" = $1`, ids.aptitudeQuiz),
+        raw(`DELETE FROM "public"."AptitudeQuestion" WHERE "id" = $1`, ids.aptitudeQuizQuestion),
         // The status comes DOWN before the section goes: deleting the only
         // section of a PUBLISHED pattern drives totalQuestions to zero and
         // `MockPattern_published_has_paper` refuses it — which is the CHECK
@@ -1043,6 +1116,13 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       call: call(
         () => studentRequest(`/api/admin/courses/${ids.course}/gradebook`),
         () => params({ courseId: ids.course }),
+      ),
+      status: [403],
+    },
+    "api/admin/aptitude/quizzes/[quizId]/results/route.ts#GET": {
+      call: call(
+        () => studentRequest(`/api/admin/aptitude/quizzes/${ids.aptitudeQuiz}/results`),
+        () => params({ quizId: ids.aptitudeQuiz }),
       ),
       status: [403],
     },
@@ -1639,7 +1719,6 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "aptitude#patternCoverFor": async () => (await load(path.join(QUERIES_DIR, "aptitude.ts"))).patternCoverFor!,
     "aptitude#nextPracticeQuestion": async () =>
       (await load(path.join(QUERIES_DIR, "aptitude.ts"))).nextPracticeQuestion!,
-    "aptitude#practiceCountFor": async () => (await load(path.join(QUERIES_DIR, "aptitude.ts"))).practiceCountFor!,
     "aptitude-sitting#sittingViewFor": async () =>
       (await load(path.join(QUERIES_DIR, "aptitude-sitting.ts"))).sittingViewFor!,
     "aptitude-sitting#sittingReviewFor": async () =>
@@ -1739,7 +1818,6 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "aptitude#patternCardsFor": () => [[ids.user]],
     "aptitude#patternCoverFor": () => [[ids.aptitudePatternSlug, ids.user]],
     "aptitude#nextPracticeQuestion": () => [[{ userId: ids.user, topic: "PERCENTAGES" }]],
-    "aptitude#practiceCountFor": () => [["PERCENTAGES"]],
     "aptitude-sitting#sittingViewFor": () => [[ids.mockAttempt, ids.user, new Date()]],
     // The sitting is IN_PROGRESS, so the review returns null — which is the
     // point: the key is unreachable until the paper is finalised.
@@ -1835,6 +1913,7 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     // select constant nobody looks at when adding a query here.
     "aptitude-select#APTITUDE_PUBLIC_SELECT": "column list: everything needed to ASK a question and nothing needed to answer it",
     "aptitude-select#APTITUDE_ANSWER_SELECT": "column list: the key and the working, for a student who has already answered",
+    "aptitude-select#APTITUDE_CANDIDATE_SELECT": "column list: what choosing the next practice question reads",
     "aptitude-select#APTITUDE_POOL_SELECT": "column list: the least a seeded draw needs",
     "aptitude-select#APTITUDE_PASSAGE_SELECT": "column list: a passage, which carries no key at all",
     "aptitude-select#APTITUDE_ANSWER_KEY_FIELDS": "constant: the four fields that must never reach a student before they answer",
@@ -1979,6 +2058,11 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "(student)/placement/page.tsx": () => ({}),
     "(student)/aptitude/page.tsx": () => ({}),
     "(student)/aptitude/[topic]/page.tsx": () => ({ params: { topic: "percentages" } }),
+    "(student)/aptitude/practice/page.tsx": () => ({ searchParams: {} }),
+    "(student)/aptitude/quiz/[quizId]/page.tsx": () => ({ params: { quizId: ids.aptitudeQuiz } }),
+    "(student)/aptitude/quiz/[quizId]/review/[attemptId]/page.tsx": () => ({
+      params: { quizId: ids.aptitudeQuiz, attemptId: ids.aptitudeQuizFinished },
+    }),
     "(student)/aptitude/mock/[slug]/page.tsx": () => ({ params: { slug: ids.aptitudePatternSlug } }),
     "(student)/aptitude/mock/attempt/[attemptId]/page.tsx": () => ({ params: { attemptId: ids.mockAttempt } }),
     "(student)/aptitude/mock/attempt/[attemptId]/review/page.tsx": () => ({
@@ -2402,6 +2486,16 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
         },
       ],
     ],
+    "aptitude#getPracticeQuestion": [() => [{ topic: "PERCENTAGES", area: null, difficulty: null, set: "all", skip: [] }]],
+    "aptitude#savePracticeQuestion": [() => [{ questionId: ids.aptitudeQuestion, saved: true }]],
+    // December 2026: the quiz S is taking. Handing in says only that it was
+    // handed in; no answer to any of the four carries the key.
+    "aptitude-quiz#startAptitudeQuiz": [() => [{ quizId: ids.aptitudeQuiz, code: null }]],
+    "aptitude-quiz#saveAptitudeQuizAnswers": [
+      () => [{ attemptId: ids.aptitudeQuizAttempt, responses: { [ids.aptitudeQuizQuestion]: { picks: [0], number: null, marked: false } } }],
+    ],
+    "aptitude-quiz#reportAptitudeQuizLeave": [() => [{ attemptId: ids.aptitudeQuizAttempt }]],
+    "aptitude-quiz#submitAptitudeQuiz": [() => [{ attemptId: ids.aptitudeQuizAttempt, responses: null }]],
     "aptitude#recordPracticeQuestionServed": [() => [{ questionId: ids.aptitudeQuestion }]],
     "profile#saveProfileSettings": [
       () => [null, form({ handle: ids.handle, visibility: "PUBLIC", bio: "", fontSize: "14", tabSize: "4", keymap: "default" })],

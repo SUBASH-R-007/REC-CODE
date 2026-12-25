@@ -20,7 +20,8 @@
     "./env-file": "./src/env-file.ts",
     "./totp": "./src/totp.ts",
     "./student-tabs": "./src/student-tabs.ts",
-    "./courses": "./src/courses.ts"
+    "./courses": "./src/courses.ts",
+    "./aptitude-quiz": "./src/aptitude-quiz.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

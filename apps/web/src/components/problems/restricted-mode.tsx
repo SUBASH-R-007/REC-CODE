@@ -5,8 +5,9 @@ import { Maximize, ShieldAlert } from "lucide-react";
 import { Button } from "@recx/design";
 
 /**
- * Restricted mode for one practice problem (December 2026), when an admin
- * has set its lockdown to RESTRICTED.
+ * Restricted mode (December 2026), wherever an admin has turned it on: a
+ * practice problem whose lockdown is RESTRICTED, an aptitude topic, a full
+ * mock or an aptitude quiz.
  *
  *   * Full screen is required. Until the page is full screen, and whenever
  *     it stops being, the workspace is covered and nothing can be typed,
@@ -26,7 +27,26 @@ type Cover = "enter" | "exited" | "left" | null;
 
 const BLOCKED_EVENTS = ["copy", "cut", "paste", "drop", "dragstart", "contextmenu"] as const;
 
-export function RestrictedMode() {
+export interface RestrictedModeProps {
+  /** What is restricted, as the start of a sentence. */
+  readonly subject?: string;
+  /** What is waiting behind the cover. */
+  readonly keptText?: string;
+  /** Said under both, such as how many leaves are left. */
+  readonly note?: string | null;
+  /** Called once each time a student who was working leaves full screen or the window. */
+  readonly onLeave?: () => void;
+  /** Whether the cover is up, each time that changes. */
+  readonly onCover?: (covered: boolean) => void;
+}
+
+export function RestrictedMode({
+  subject = "This problem",
+  keptText = "Your code is still here.",
+  note = null,
+  onLeave,
+  onCover,
+}: RestrictedModeProps = {}) {
   const [cover, setCover] = useState<Cover>("enter");
   const [supported, setSupported] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -37,6 +57,12 @@ export function RestrictedMode() {
   useEffect(() => {
     coverRef.current = cover;
   }, [cover]);
+  const onLeaveRef = useRef(onLeave);
+  useEffect(() => {
+    onLeaveRef.current = onLeave;
+  }, [onLeave]);
+  const covered = cover !== null;
+  useEffect(() => onCover?.(covered), [covered, onCover]);
 
   const say = useCallback((text: string) => {
     setNotice(text);
@@ -52,27 +78,30 @@ export function RestrictedMode() {
     const onFullscreen = () => {
       if (document.fullscreenElement) {
         setCover((current) => (current === "enter" || current === "exited" ? null : current));
-      } else {
-        setCover((current) => current ?? "exited");
+      } else if (coverRef.current === null) {
+        coverRef.current = "exited";
+        setCover("exited");
+        onLeaveRef.current?.();
       }
     };
-    const onLeave = () => {
+    const leftWindow = () => {
       // Only a student already working can leave; any cover already up stays as it is.
       if (coverRef.current !== null) return;
       coverRef.current = "left";
       setLeaves((n) => n + 1);
       setCover("left");
+      onLeaveRef.current?.();
     };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") onLeave();
+      if (document.visibilityState === "hidden") leftWindow();
     };
     document.addEventListener("fullscreenchange", onFullscreen);
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("blur", onLeave);
+    window.addEventListener("blur", leftWindow);
     return () => {
       document.removeEventListener("fullscreenchange", onFullscreen);
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("blur", onLeave);
+      window.removeEventListener("blur", leftWindow);
     };
   }, []);
 
@@ -84,8 +113,8 @@ export function RestrictedMode() {
       if (event.type === "dragstart") return;
       say(
         event.type === "contextmenu"
-          ? "The right-click menu is turned off for this problem."
-          : "Copy and paste are turned off for this problem.",
+          ? "The right-click menu is turned off here."
+          : "Copy and paste are turned off here.",
       );
     };
     for (const type of BLOCKED_EVENTS) window.addEventListener(type, refuse, { capture: true });
@@ -132,18 +161,19 @@ export function RestrictedMode() {
             </span>
             <h2 id="restricted-mode-title" className="mt-3 font-display text-lg font-semibold text-text">
               {cover === "enter"
-                ? "This problem is in restricted mode"
+                ? `${subject} is in restricted mode`
                 : cover === "exited"
                   ? "You left full screen"
                   : "You left this window"}
             </h2>
             <p className="mt-2 text-sm text-text-secondary">
               {!supported
-                ? "It has to be solved in full screen, and this browser cannot go full screen. Use Chrome, Edge or Firefox on a computer."
+                ? "It has to be done in full screen, and this browser cannot go full screen. Use Chrome, Edge or Firefox on a computer."
                 : cover === "enter"
-                  ? "It is solved in full screen, with copy, paste and the right-click menu turned off. Leaving full screen or switching to another window covers your work until you come back."
-                  : "Your code is still here. Go back to full screen to carry on."}
+                  ? "It is done in full screen, with copy, paste and the right-click menu turned off. Leaving full screen or switching to another window covers your work until you come back."
+                  : `${keptText} Go back to full screen to carry on.`}
             </p>
+            {note ? <p className="mt-2 text-sm font-medium text-warning">{note}</p> : null}
             {leaves > 0 && cover === "left" ? (
               <p className="mt-2 text-xs text-text-secondary">
                 You have left this window {leaves} {leaves === 1 ? "time" : "times"}.

@@ -11,6 +11,7 @@ import {
 } from "@recx/shared";
 import { db } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
+import { practisableWhere } from "@/lib/aptitude/practice-access";
 import { secondsOn } from "@recx/db/mock";
 
 /**
@@ -49,7 +50,7 @@ export async function answerPracticeQuestion(args: {
   readonly at: Date;
 }): Promise<PracticeOutcome> {
   const question = await db.aptitudeQuestion.findFirst({
-    where: { id: args.questionId, status: "PUBLISHED" },
+    where: { AND: [{ id: args.questionId }, await practisableWhere(args.userId)] },
     select: {
       id: true,
       kind: true,
@@ -61,7 +62,8 @@ export async function answerPracticeQuestion(args: {
     },
   });
   // A RETIRED question is not practisable: retiring is allowed, serving is
-  // not. The row stays for the answers that reference it.
+  // not. The row stays for the answers that reference it. Nor is one kept
+  // for quizzes, or on a quiz this student is taking: the reply is the key.
   if (!question) throw new NotFoundError("That question is not available.");
 
   const key: AnswerKey = {
@@ -146,6 +148,14 @@ export async function answerPracticeQuestion(args: {
       },
     });
 
+    // This student and this question: what lets practice offer the ones they
+    // have not met, and the ones they got wrong, first.
+    await tx.aptitudePracticeRecord.upsert({
+      where: { userId_questionId: { userId: args.userId, questionId: question.id } },
+      create: { userId: args.userId, questionId: question.id, timesAnswered: 1, lastCorrect: correct, lastAnsweredAt: args.at },
+      update: { timesAnswered: { increment: 1 }, lastCorrect: correct, lastAnsweredAt: args.at },
+    });
+
     // Practice serves and answers in ONE round trip — the candidate asks for
     // a question, answers it, and is shown the working — so both counters
     // move together here. That keeps
@@ -222,6 +232,17 @@ export async function recordPracticeServed(questionId: string, at: Date): Promis
     where: { questionId },
     create: { questionId, timesServed: 1, lastServedAt: at },
     update: { timesServed: { increment: 1 }, lastServedAt: at },
+  });
+}
+
+/** Keep a question to come back to, or let it go. */
+export async function setPracticeSaved(userId: string, questionId: string, saved: boolean): Promise<void> {
+  const allowed = await db.aptitudeQuestion.count({ where: { AND: [{ id: questionId }, await practisableWhere(userId)] } });
+  if (allowed === 0) throw new NotFoundError("That question is not available.");
+  await db.aptitudePracticeRecord.upsert({
+    where: { userId_questionId: { userId, questionId } },
+    create: { userId, questionId, saved },
+    update: { saved },
   });
 }
 

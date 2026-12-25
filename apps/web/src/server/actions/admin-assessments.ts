@@ -27,6 +27,7 @@ import { audit } from "@/lib/audit";
 import { requireActionRole } from "@/lib/auth/guards";
 import { db } from "@/lib/db";
 import { AppError, ConflictError, NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
+import { classTargetSchema } from "@/lib/exam/audience-input";
 import { requestIpHash } from "@/lib/ip";
 import { acceptedLanguagesFor } from "@/lib/exam/language";
 
@@ -2168,41 +2169,6 @@ export async function splitRandomSet(
 }
 
 // ── Named cohorts: who sits it (December 2026) ─────────────────────────────
-
-const classTargetSchema = z
-  .object({
-    batchYear: z
-      .union([z.string().trim(), z.number(), z.null()])
-      .transform((value, ctx) => {
-        if (value === null || value === "") return null;
-        const n = Number(value);
-        if (!Number.isInteger(n) || n < 2000 || n > 2100) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A batch must be a year between 2000 and 2100." });
-          return z.NEVER;
-        }
-        return n;
-      }),
-    departmentCode: z
-      .string()
-      .trim()
-      .max(16, "A department code is at most 16 characters.")
-      .nullable()
-      .transform((v) => v || null),
-    section: z
-      .string()
-      .trim()
-      .max(4, "A section is at most 4 characters.")
-      .nullable()
-      .transform((v) => v || null),
-  })
-  .superRefine((value, ctx) => {
-    if (value.batchYear === null && value.departmentCode === null) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Each class needs a batch, a department, or both." });
-    }
-    if (value.section !== null && (value.batchYear === null || value.departmentCode === null)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A section needs a batch and a department too." });
-    }
-  });
 
 const audienceSchema = z
   .object({

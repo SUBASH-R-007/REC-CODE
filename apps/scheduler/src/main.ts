@@ -10,6 +10,7 @@ import { DailyChallengeJob } from "./daily-challenge";
 import { AttemptSweepJob } from "./attempt-sweep";
 import { IntegritySlaJob } from "./integrity-sla";
 import { MockSweepJob } from "./mock-sweep";
+import { AptitudeQuizSweepJob } from "./aptitude-quiz-sweep";
 import { InactivitySweepJob } from "./inactivity-sweep";
 import { ReadinessJob } from "./readiness";
 import { ContestRankJob } from "./contest-rank";
@@ -107,6 +108,7 @@ const attemptSweep = new AttemptSweepJob({ db, log, dryRun });
 // Phase 6e: the review SLA and the appeal deadline, both student-favouring.
 const integritySla = new IntegritySlaJob({ db, log, dryRun });
 const mockSweep = new MockSweepJob({ db, log, dryRun });
+const aptitudeQuizSweep = new AptitudeQuizSweepJob({ db, log, dryRun });
 const inactivitySweep = new InactivitySweepJob({ db, log, dryRun, queues });
 const readiness = new ReadinessJob({ db, log, dryRun });
 log.info({ mailTransport: mailTransport.name }, "mail transport");
@@ -259,6 +261,14 @@ async function tick(): Promise<boolean> {
     await runJob("mockSweep", async () => {
       const report = await mockSweep.tick(now);
       if (report.autoSubmitted > 0 || report.patternsRestated > 0) log.info({ report }, "mock sweep tick");
+      return { ok: !report.failed, report };
+    }),
+  );
+  // Aptitude quizzes: hand in what ran out of time or was closed by staff.
+  results.push(
+    await runJob("aptitudeQuizSweep", async () => {
+      const report = await aptitudeQuizSweep.tick(now);
+      if (report.closed > 0) log.info({ report }, "aptitude quiz sweep tick");
       return { ok: !report.failed, report };
     }),
   );

@@ -535,7 +535,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `assessments.manage` | staff | - | - | yes | - | yes | 23 actions, 1 route, 6 pages |
 | `announcements.manage` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
 | `accommodations.request` | staff | - | - | yes | - | yes | 2 actions, 3 pages |
-| `aptitude.authoring` | staff | - | - | yes | - | yes | 9 actions, 2 routes, 6 pages |
+| `aptitude.authoring` | staff | - | - | yes | - | yes | 25 actions, 3 routes, 11 pages |
 | `problems.author` | staff | - | - | yes | - | yes | 27 actions, 4 pages |
 | `problems.validate` | staff | - | - | yes | - | yes | 3 actions, 1 page |
 | `problems.review` | staff | - | - | yes | - | yes | 5 actions |
@@ -561,7 +561,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `courses.learn` | self-service | yes | yes | yes | yes | yes | 3 actions, 1 route |
 | `exam.heartbeat` | self-service | yes | yes | yes | yes | yes | 9 routes |
 | `exam.device.assert` | self-service | yes | yes | yes | yes | yes | 1 route |
-| `aptitude.sit` | self-service | yes | yes | yes | yes | yes | 7 actions |
+| `aptitude.sit` | self-service | yes | yes | yes | yes | yes | 13 actions |
 | `integrity.appeal` | self-service | yes | yes | yes | yes | yes | 1 action |
 | `notes.manage` | self-service | yes | yes | yes | yes | yes | 4 actions |
 | `contests.enter` | self-service | yes | yes | yes | yes | yes | 2 actions |
