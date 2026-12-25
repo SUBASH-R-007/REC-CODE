@@ -26,6 +26,10 @@ import { APTITUDE_IDENTITY_SELECT } from "@/server/queries/aptitude-select";
 /**
  * Applying an aptitude CSV (Phase 7d).
  *
+ * Staff only: the `admin-` prefix marks it so (`docs/CONVENTIONS.md`,
+ * "Sensitive paths"), because it reads the worked explanations of the
+ * questions a file matches, to tell whether the file improves them.
+ *
  * SPEC §5: *so one bad row cannot discard a 300-question file.* That sentence
  * decides the shape of this module in three ways:
  *
@@ -265,9 +269,16 @@ async function existingFor(read: readonly ReadRow[]): Promise<ExistingQuestion[]
   // Bounded by the file: never a scan of the whole bank.
   return db.aptitudeQuestion.findMany({
     where: { OR: [{ displayCode: { in: codes } }, { contentHash: { in: hashes } }] },
-    select: APTITUDE_IDENTITY_SELECT,
+    // The explanation as well: it is outside the hash, so the planner compares it.
+    select: { ...APTITUDE_IDENTITY_SELECT, explanation: true },
   });
 }
+
+/**
+ * The `path` of the note on a row whose explanation alone was updated. It is
+ * good news, so the result page does not colour it as a warning.
+ */
+const EXPLANATION_UPDATED_PATH = "explanation";
 
 type AppliedStatus = "CREATED" | "NEW_REVISION" | "UNCHANGED" | "FAILED";
 
@@ -319,6 +330,28 @@ async function applyRow(
         },
       });
       return "UNCHANGED";
+    }
+
+    if (row.explanationOnly && row.questionId !== null) {
+      // Only this column: the rest of a published question is frozen, and
+      // the file agrees with it already.
+      const updated = await tx.aptitudeQuestion.update({
+        where: { id: row.questionId },
+        data: { explanation: row.question.explanation.trim() },
+        select: { id: true, displayCode: true },
+      });
+      await tx.aptitudeImportRow.create({
+        data: {
+          importId: args.importId,
+          line: row.line,
+          status: "NEW_REVISION",
+          questionId: updated.id,
+          displayCode: updated.displayCode,
+          contentHash: row.contentHash,
+          warnings: [{ path: EXPLANATION_UPDATED_PATH, message: "Worked explanation updated. Nothing else changed." }, ...warnings],
+        },
+      });
+      return "NEW_REVISION";
     }
 
     const passageId = row.passage === null ? null : (args.passageIdByBody.get(row.passage.body) ?? null);

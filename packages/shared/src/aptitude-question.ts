@@ -289,8 +289,8 @@ export function wordCountOf(body: string): number {
  *
  * The explanation is deliberately excluded. Decision 17 holds a published
  * question's key frozen while leaving the explanation writable, so a
- * re-import that only improves the working must report UNCHANGED rather than
- * trying to create a second question.
+ * re-import that only improves the working must update that question
+ * (`explanationOnly` in aptitude-import.ts) rather than create a second one.
  */
 export function normaliseQuestionForHash(question: {
   readonly kind: AptitudeQuestionKind;
