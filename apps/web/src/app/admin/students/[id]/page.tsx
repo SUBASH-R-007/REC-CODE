@@ -70,7 +70,7 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-1">
-          <CardHeader title="Identity" subtitle="Managed in REC Learning; changes arrive by roster import." />
+          <CardHeader title="Identity" subtitle="Managed in REC Learning; changes arrive by roster import, or by adding the same roll number again." />
           <dl className="grid gap-3 px-5 pb-5 pt-4 text-sm">
             <div>
               <dt className="text-text-secondary">Email</dt>
