@@ -1,4 +1,5 @@
 import type { AptitudeCsvQuestion, CsvPassage } from "./aptitude-csv";
+import { EXPLANATION_MIN_CHARS } from "./aptitude-question";
 
 /**
  * Deciding what an import DOES, row by row (Phase 7d).
@@ -12,7 +13,9 @@ import type { AptitudeCsvQuestion, CsvPassage } from "./aptitude-csv";
  * (`ProblemImportRowStatus`), because the shape of the answer is the same:
  *
  *   CREATED       — a question the bank does not have.
- *   NEW_REVISION  — a question it has, with something changed.
+ *   NEW_REVISION  — a question it has, with something changed. When only the
+ *                   worked explanation changed, `explanationOnly` is set and
+ *                   nothing else is written.
  *   UNCHANGED     — a question it has, identical. The round trip's own case.
  *   FAILED        — a row that cannot be applied, with every reason.
  *
@@ -34,6 +37,8 @@ export interface ExistingQuestion {
   readonly displayCode: string;
   readonly contentHash: string;
   readonly status: "DRAFT" | "IN_REVIEW" | "PUBLISHED" | "RETIRED";
+  /** Outside the content hash, so the planner has to compare it itself. */
+  readonly explanation: string;
 }
 
 /** One row, after `rowToQuestion` and before anything is written. */
@@ -48,6 +53,8 @@ export interface PlannedRow {
   readonly contentHash: string | null;
   /** The shared text of the passage this row belongs to, if any. */
   readonly passage: CsvPassage | null;
+  /** A NEW_REVISION that writes the worked explanation and nothing else. */
+  readonly explanationOnly?: true;
   readonly errors: readonly string[];
   readonly warnings: readonly string[];
 }
@@ -74,6 +81,32 @@ export type ReadRow =
     }
   | { readonly line: number; readonly ok: false; readonly errors: readonly string[]; readonly warnings: readonly string[] };
 
+/** The explanation as it is compared: line endings and outer space are not a change. */
+const workingOf = (explanation: string) => explanation.replace(/\r\n?/g, "\n").trim();
+
+/**
+ * What a row with the SAME content as a question in the bank does to its
+ * worked explanation (December 2026).
+ *
+ * The content hash leaves the explanation out, so a file uploaded again with
+ * better explanations matched every question and changed none of them: drafts
+ * refused at publish for a short explanation could not be fixed by the file
+ * that fixed them. An explanation is editable at every status (decision 17),
+ * so a published question takes a new one too.
+ *
+ * A re-upload must never make a question worse, so two things are refused:
+ * an empty explanation is a file that does not carry one, and a short one
+ * never replaces one long enough to publish (on a published question the
+ * CHECK would refuse it anyway).
+ */
+function explanationChange(matched: ExistingQuestion, incoming: string): "update" | "too-short" | "none" {
+  const next = workingOf(incoming);
+  const current = workingOf(matched.explanation);
+  if (matched.status === "RETIRED" || next.length === 0 || next === current) return "none";
+  if (next.length < EXPLANATION_MIN_CHARS && current.length >= EXPLANATION_MIN_CHARS) return "too-short";
+  return "update";
+}
+
 /**
  * Decide what each row does.
  *
@@ -85,7 +118,12 @@ export type ReadRow =
 export function planImport(rows: readonly ReadRow[], existing: readonly ExistingQuestion[]): ImportPlan {
   const byCode = new Map(existing.map((question) => [question.displayCode, question]));
   const byHash = new Map<string, ExistingQuestion>();
-  for (const question of existing) if (!byHash.has(question.contentHash)) byHash.set(question.contentHash, question);
+  for (const question of existing) {
+    // A retired question can share its content with the one that replaced it.
+    // The live one is the one a file is about.
+    const held = byHash.get(question.contentHash);
+    if (!held || (held.status === "RETIRED" && question.status !== "RETIRED")) byHash.set(question.contentHash, question);
+  }
 
   /** Hashes this file has already used, so a file cannot fight itself. */
   const seenInFile = new Map<string, number>();
@@ -147,6 +185,18 @@ export function planImport(rows: readonly ReadRow[], existing: readonly Existing
     }
 
     if (matched.contentHash === row.contentHash) {
+      const change = explanationChange(matched, row.question.explanation);
+      if (change === "update") {
+        planned.push({
+          ...base,
+          status: "NEW_REVISION",
+          explanationOnly: true,
+          questionId: matched.id,
+          displayCode: matched.displayCode,
+          errors: [],
+        });
+        continue;
+      }
       // The round trip's own case: an export re-imported with nothing
       // changed. Reported, not rewritten — a no-op write would bump
       // `updatedAt` on 2,000 rows and tell an operator nothing.
@@ -156,6 +206,13 @@ export function planImport(rows: readonly ReadRow[], existing: readonly Existing
         questionId: matched.id,
         displayCode: matched.displayCode,
         errors: [],
+        warnings:
+          change === "too-short"
+            ? [
+                ...row.warnings,
+                `The explanation in this file is under ${EXPLANATION_MIN_CHARS} characters, so the longer one already on the question was kept.`,
+              ]
+            : row.warnings,
       });
       continue;
     }

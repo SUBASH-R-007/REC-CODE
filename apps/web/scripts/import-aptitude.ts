@@ -80,7 +80,7 @@ async function main() {
 
   const [{ db }, { runAptitudeImport }] = await Promise.all([
     import("../src/lib/db"),
-    import("../src/lib/aptitude/import"),
+    import("../src/lib/aptitude/admin-import"),
   ]);
 
   let operator = "unknown";
@@ -100,6 +100,7 @@ async function main() {
   console.log(`${files.length} file${files.length === 1 ? "" : "s"}, as ${args.as}, via ${via}`);
 
   let created = 0;
+  let revised = 0;
   let unchanged = 0;
   let failed = 0;
   for (const file of files) {
@@ -117,6 +118,7 @@ async function main() {
       sourceBatch: `cli:${name.replace(/\.csv$/i, "")}`,
     });
     created += outcome.created;
+    revised += outcome.revised;
     unchanged += outcome.unchanged;
     failed += outcome.failed;
     console.log(
@@ -149,12 +151,12 @@ async function main() {
     }
   }
 
-  console.log(`total: ${created} created, ${unchanged} unchanged, ${failed} failed`);
+  console.log(`total: ${created} created, ${revised} revised, ${unchanged} unchanged, ${failed} failed`);
   if (failed > 0) {
     console.error("Some rows failed. Nothing else was discarded; fix those lines and re-run.");
     process.exit(1);
   }
-  console.log("All rows imported as DRAFT. Review and publish at /admin/aptitude - the author cannot publish their own.");
+  console.log("New rows are DRAFT; revised ones keep their status. Review and publish at /admin/aptitude - the author cannot publish their own.");
 }
 
 await main();

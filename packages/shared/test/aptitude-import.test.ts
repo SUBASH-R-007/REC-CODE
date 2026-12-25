@@ -65,6 +65,7 @@ const existing = (over: Partial<ExistingQuestion> = {}): ExistingQuestion => ({
   displayCode: "APT-00001",
   contentHash: "a".repeat(64),
   status: "DRAFT",
+  explanation: question().explanation,
   ...over,
 });
 
@@ -189,6 +190,67 @@ describe("a published question's wording is frozen", () => {
       const plan = planImport([ok(2, "z".repeat(64), { code: "APT-00001" })], [existing({ status })]);
       expect(plan.rows[0]!.status, status).toBe("NEW_REVISION");
     }
+  });
+});
+
+describe("a file uploaded again with better explanations", () => {
+  const hash = "a".repeat(64);
+  const better = "One tenth of 250 is 25, because 250 / 10 = 25. The other options are other percentages.";
+  const upload = (explanation: string) => ok(2, hash, { question: question({ explanation }) });
+
+  it("updates the explanation, and only that, at every status short of retired", () => {
+    // The content hash leaves the explanation out, so these rows used to
+    // match, report UNCHANGED, and throw the new text away.
+    for (const status of ["DRAFT", "IN_REVIEW", "PUBLISHED"] as const) {
+      const plan = planImport([upload(better)], [existing({ status })]);
+      expect(plan.rows[0], status).toMatchObject({ status: "NEW_REVISION", explanationOnly: true, questionId: "q1" });
+      expect(plan.revised, status).toBe(1);
+      expect(plan.unchanged, status).toBe(0);
+    }
+  });
+
+  it("fixes a draft whose explanation was too short to publish", () => {
+    const plan = planImport([upload(better)], [existing({ explanation: "The answer is 25." })]);
+    expect(plan.rows[0]!.explanationOnly).toBe(true);
+  });
+
+  it("matches by code as well as by content", () => {
+    const row = ok(2, hash, { code: "APT-00001", question: question({ explanation: better }) });
+    expect(planImport([row], [existing()]).rows[0]!.explanationOnly).toBe(true);
+  });
+
+  it("does not count outer space or line endings as a change", () => {
+    const text = "Ten percent is one tenth.\nSo 250 divided by ten gives 25.";
+    const plan = planImport([upload(`  ${text.replace("\n", "\r\n")}\n`)], [existing({ explanation: text })]);
+    expect(plan.rows[0]!.status).toBe("UNCHANGED");
+  });
+
+  it("never blanks an explanation the file does not carry", () => {
+    const plan = planImport([upload("")], [existing()]);
+    expect(plan.rows[0]).toMatchObject({ status: "UNCHANGED", warnings: [] });
+  });
+
+  it("never replaces a publishable explanation with a short one, and says so", () => {
+    for (const status of ["DRAFT", "PUBLISHED"] as const) {
+      const plan = planImport([upload("Ten percent is 25.")], [existing({ status })]);
+      expect(plan.rows[0]!.status, status).toBe("UNCHANGED");
+      expect(plan.rows[0]!.warnings.join(" "), status).toContain("under 40 characters");
+    }
+  });
+
+  it("leaves a retired question alone, and prefers the live one with the same content", () => {
+    const retired = existing({ id: "old", displayCode: "APT-00002", status: "RETIRED" });
+    expect(planImport([upload(better)], [retired]).rows[0]!.status).toBe("UNCHANGED");
+    for (const bank of [[retired, existing()], [existing(), retired]]) {
+      expect(planImport([upload(better)], bank).rows[0]).toMatchObject({ explanationOnly: true, questionId: "q1" });
+    }
+  });
+
+  it("is not an explanation-only change when the content changed too", () => {
+    const row = ok(2, "z".repeat(64), { code: "APT-00001", question: question({ explanation: better }) });
+    const planned = planImport([row], [existing()]).rows[0]!;
+    expect(planned.status).toBe("NEW_REVISION");
+    expect(planned.explanationOnly).toBeUndefined();
   });
 });
 

@@ -1024,6 +1024,7 @@ Fixed, in order of what it actually bought:
 | tinypool prototype-pollution RCE (x2) | critical | vitest's worker pool: dev only | pinned `>=2.1.2 <3`, proved by running the suites on it |
 | cross-spawn (added 2026-12-03) | critical | ESLint: dev only | pinned `>=7.1.0 <8`; lint runs on it |
 | tar, nineteen advisories (added 2026-12-03) | high | electron-builder and node-gyp, which package the REC Exam Browser: build time only | pinned `>=8.0.2 <9`, a major above the 7.x they declare. Their `create` and `extract` calls were checked against 8.1.0; a full `release:dir` was not completed (the download was reset), so package the browser once before its next release |
+| domutils excessive CPU use (x2, published 2026-12-22) | high | the web app, through sanitize-html -> htmlparser2, which only re-exports it; the sanitiser itself uses the parser | pinned `>=4.1.0 <5`; the Markdown and sanitiser tests run on it |
 
 **The overrides are bounded to their majors, and that is not cosmetic.** The
 first attempt wrote `effect: ">=3.20.0"`, which resolved to effect **4.x**

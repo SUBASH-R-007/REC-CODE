@@ -28,6 +28,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  *   * the author cannot publish their own question, which is why Phase 16k
  *     closes only half of §1.2 — the review is a person's;
  *   * re-importing the same content creates nothing;
+ *   * re-importing it with better explanations updates those, on a draft and
+ *     on a published question, and touches nothing else;
  *   * "Publish without review" (December 2026): a super admin may publish
  *     their own question, and a whole import, with every content rule still
  *     applied. Those run inside a transaction that is rolled back, because a
@@ -64,7 +66,7 @@ vi.mock("@/lib/auth/guards", async (importOriginal) => {
 describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () => {
   const tag = `aptimp-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
   let db: (typeof import("@/lib/db"))["db"];
-  let runAptitudeImport: (typeof import("@/lib/aptitude/import"))["runAptitudeImport"];
+  let runAptitudeImport: (typeof import("@/lib/aptitude/admin-import"))["runAptitudeImport"];
   let publishAptitudeQuestion: (typeof import("@/server/actions/super-aptitude"))["publishAptitudeQuestion"];
   let shared: typeof import("@recx/shared");
   let publish: typeof import("@/lib/aptitude/super-publish");
@@ -86,6 +88,7 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
   const userIds: string[] = [];
   let authorId = "";
   const importedIds: string[] = [];
+  const publishedIds: string[] = [];
 
   async function staff(suffix: string): Promise<string> {
     const row = await db.user.create({
@@ -154,7 +157,7 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
 
   beforeAll(async () => {
     ({ db } = await import("@/lib/db"));
-    ({ runAptitudeImport } = await import("@/lib/aptitude/import"));
+    ({ runAptitudeImport } = await import("@/lib/aptitude/admin-import"));
     ({ publishAptitudeQuestion, publishAptitudeImportWithoutReview, publishSelectedAptitudeQuestions } = await import(
       "@/server/actions/super-aptitude"
     ));
@@ -166,8 +169,16 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
 
   afterAll(async () => {
     if (!ENABLED) return;
-    // Everything here is still DRAFT, so it can all go. Nothing in this
-    // suite publishes a generated row, for exactly that reason.
+    // One test commits a published row, which refuses DELETE by trigger:
+    // lifted for that row alone, inside one transaction.
+    if (publishedIds.length > 0) {
+      await db.$transaction([
+        db.$executeRawUnsafe(`ALTER TABLE "public"."AptitudeQuestion" DISABLE TRIGGER "AptitudeQuestion_published_immutable"`),
+        db.$executeRawUnsafe(`DELETE FROM "public"."AptitudeQuestion" WHERE "id" = ANY($1::text[])`, publishedIds),
+        db.$executeRawUnsafe(`ALTER TABLE "public"."AptitudeQuestion" ENABLE TRIGGER "AptitudeQuestion_published_immutable"`),
+      ]);
+    }
+    // Everything else here is still DRAFT, so it can all go.
     await db.aptitudeQuestion.deleteMany({ where: { sourceBatch: { startsWith: tag } } });
     if (importedIds.length > 0) {
       await db.aptitudeQuestionStat.deleteMany({ where: { questionId: { in: importedIds } } });
@@ -265,6 +276,53 @@ describe.skipIf(!ENABLED)("the aptitude import pipeline against recx_test", () =
     // Which is also why the authored bank is imported ONCE per database:
     // the hash is content-based, so a second run of the real files reports
     // UNCHANGED rather than creating a second copy.
+  }, 120_000);
+
+  it("re-importing with better explanations updates them, drafts and published alike, and nothing else", async () => {
+    const batch = `${tag}-working`;
+    const original = csv({ rows: 3, withBadKey: false, batch: "working" });
+    expect((await importCsv(original, batch)).created).toBe(3);
+    const before = await db.aptitudeQuestion.findMany({ where: { sourceBatch: batch }, orderBy: { displayCode: "asc" } });
+    const [short, live, same] = before as [(typeof before)[0], (typeof before)[0], (typeof before)[0]];
+    publishedIds.push(live.id);
+    importedIds.push(short.id, same.id);
+    // The case that started this: a draft too thin to publish, beside a live one.
+    await db.aptitudeQuestion.update({ where: { id: short.id }, data: { explanation: "It is 1." } });
+    await db.aptitudeQuestion.update({ where: { id: live.id }, data: { status: "PUBLISHED", publishedAt: new Date() } });
+
+    const improved = original.replace("Adding one to 1 gives 2, which is", "Start at 1 and count on by one to reach 2. That is");
+    expect(improved).not.toBe(original);
+    const again = await importCsv(improved, `${batch}-again`);
+    expect(again).toMatchObject({ created: 0, revised: 2, unchanged: 1, failed: 0 });
+
+    const after = new Map(
+      (await db.aptitudeQuestion.findMany({ where: { id: { in: before.map((q) => q.id) } } })).map((q) => [q.id, q]),
+    );
+    expect(after.get(short.id)!.explanation).toBe(short.explanation);
+    expect(after.get(live.id)!.explanation).toMatch(/^Start at 1 and count on/);
+    expect(after.get(live.id)!.status).toBe("PUBLISHED");
+    // Nothing but the explanation moved: not the batch it came from, not its author.
+    for (const question of [short, live]) {
+      const now = after.get(question.id)!;
+      expect({ ...now, explanation: "", status: "", publishedAt: null, updatedAt: null }).toEqual({
+        ...question,
+        explanation: "",
+        status: "",
+        publishedAt: null,
+        updatedAt: null,
+      });
+    }
+
+    const rows = await db.aptitudeImportRow.findMany({
+      where: { importId: again.importId, status: "NEW_REVISION" },
+      select: { questionId: true, warnings: true },
+    });
+    expect(new Set(rows.map((r) => r.questionId))).toEqual(new Set([short.id, live.id]));
+    expect(JSON.stringify(rows[0]!.warnings)).toContain("Worked explanation updated");
+
+    // The import page now offers the fixed draft for publishing, and not the live one.
+    const pending = await publish.unpublishedFromImport(db, again.importId);
+    expect(pending.map((p) => p.questionId)).toEqual([short.id]);
   }, 120_000);
 
   it("lets a super admin publish their own question without review, recording that nobody else read it", async () => {

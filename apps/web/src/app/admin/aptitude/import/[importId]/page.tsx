@@ -140,7 +140,9 @@ export default async function AptitudeImportResultPage({
                     {issues(row.warnings).length > 0 ? (
                       <ul className="mt-1 space-y-1 text-xs text-warning">
                         {issues(row.warnings).map((issue, index) => (
-                          <li key={index}>{issue.message}</li>
+                          <li key={index} className={issue.path === "explanation" ? "text-text-secondary" : undefined}>
+                            {issue.message}
+                          </li>
                         ))}
                       </ul>
                     ) : null}

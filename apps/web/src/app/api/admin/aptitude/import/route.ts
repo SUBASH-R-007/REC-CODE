@@ -2,7 +2,7 @@ import { APTITUDE_IMPORT_LIMITS, isAptitudeArea, isAptitudeTopic } from "@recx/s
 import { requireActionRole } from "@/lib/auth/guards";
 import { readBoundedBody } from "@/lib/http/body";
 import { audit } from "@/lib/audit";
-import { runAptitudeImport } from "@/lib/aptitude/import";
+import { runAptitudeImport } from "@/lib/aptitude/admin-import";
 import { AppError } from "@/lib/errors";
 import { isSameOrigin } from "@/lib/help/same-origin";
 
