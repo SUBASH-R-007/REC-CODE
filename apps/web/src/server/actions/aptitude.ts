@@ -8,7 +8,10 @@ import { runAction, type ActionResult } from "@/lib/errors";
 import { advanceSection, saveAnswer, serveIndex } from "@/lib/aptitude/sitting";
 import { finaliseMock } from "@recx/db/mock";
 import { db } from "@/lib/db";
-import { answerPracticeQuestion, recordPracticeServed } from "@/lib/aptitude/practice";
+import { APTITUDE_AREAS, APTITUDE_TOPICS } from "@recx/shared";
+import { PRACTICE_SETS } from "@recx/shared/aptitude-quiz";
+import { answerPracticeQuestion, recordPracticeServed, setPracticeSaved } from "@/lib/aptitude/practice";
+import { nextPracticeQuestion } from "@/server/queries/aptitude";
 import { startOrResumeMock } from "@/lib/aptitude/start";
 
 /**
@@ -151,4 +154,48 @@ export async function recordPracticeQuestionServed(input: unknown): Promise<Acti
     await recordPracticeServed(parsed.questionId, new Date());
     return { recorded: true as const };
   }, "recordPracticeQuestionServed");
+}
+
+const nextSchema = z
+  .object({
+    topic: z.enum(APTITUDE_TOPICS).nullable(),
+    area: z.enum(APTITUDE_AREAS).nullable(),
+    difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).nullable(),
+    set: z.enum(PRACTICE_SETS),
+    /** Passed over in this session; the question on screen is one of them. */
+    skip: z.array(questionId).max(500),
+  })
+  .strict();
+
+/** The next practice question for the caller, under the filters they chose; null when there is none left. */
+export async function getPracticeQuestion(
+  input: z.input<typeof nextSchema>,
+): Promise<ActionResult<{ question: Awaited<ReturnType<typeof nextPracticeQuestion>> }>> {
+  return runAction(async () => {
+    const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
+    const { topic, area, difficulty, set, skip } = nextSchema.parse(input);
+    const question = await nextPracticeQuestion({
+      userId: user.id,
+      ...(topic ? { topic } : {}),
+      ...(area ? { area } : {}),
+      ...(difficulty ? { difficulty } : {}),
+      set,
+      skip,
+    });
+    return { question };
+  }, "getPracticeQuestion");
+}
+
+const savedSchema = z.object({ questionId, saved: z.boolean() }).strict();
+
+/** Keep a practice question to come back to, or let it go. */
+export async function savePracticeQuestion(input: z.input<typeof savedSchema>): Promise<ActionResult<{ saved: boolean }>> {
+  return runAction(async () => {
+    const user = await requireActionUser();
+    await assertStudentSection(user, "aptitude");
+    const data = savedSchema.parse(input);
+    await setPracticeSaved(user.id, data.questionId, data.saved);
+    return { saved: data.saved };
+  }, "savePracticeQuestion");
 }

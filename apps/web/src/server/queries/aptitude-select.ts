@@ -84,6 +84,12 @@ export const APTITUDE_IDENTITY_SELECT = {
   status: true,
 } as const;
 
+/**
+ * What practice weighs before it has chosen a question: which one, and which
+ * topic it is in. Nothing to read and nothing to answer.
+ */
+export const APTITUDE_CANDIDATE_SELECT = { id: true, topic: true } as const;
+
 /** The passage body, which carries no key at all and is public with the question. */
 export const APTITUDE_PASSAGE_SELECT = {
   id: true,

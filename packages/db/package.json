@@ -14,6 +14,7 @@
     "./attempt-hand-in": "./src/attempt-hand-in.ts",
     "./exam-browser": "./src/exam-browser.ts",
     "./mock": "./src/mock.ts",
+    "./aptitude-quiz": "./src/aptitude-quiz.ts",
     "./inactivity": "./src/inactivity.ts",
     "./readiness": "./src/readiness.ts"
   },

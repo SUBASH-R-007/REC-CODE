@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { sittingViewFor } from "@/server/queries/aptitude-sitting";
 import { MockSitting } from "@/components/aptitude/mock-sitting";
+import { RestrictedArea } from "@/components/aptitude/restricted-area";
 
 export const metadata: Metadata = { title: "Mock in progress" };
 
@@ -52,7 +53,9 @@ export default async function MockAttemptPage({ params }: { params: Promise<{ at
       </div>
 
       <div className="hidden md:block">
-        <MockSitting view={view} />
+        <RestrictedArea active={view.restricted} subject="This mock" keptText="Your answers are saved, and the clock is still running.">
+          <MockSitting view={view} />
+        </RestrictedArea>
       </div>
     </div>
   );

@@ -75,6 +75,9 @@ describe("scheduler jobs", () => {
       // nightly, which is what decides whether the mock XP percentile term is
       // meaningful yet.
       "mockSweep",
+      // December 2026: hand in an aptitude quiz whose time is up or which
+      // staff closed, with the answers saved by then.
+      "aptitudeQuizSweep",
       // Phase 8c: the inactivity sweep, at 02:00 campus time. It counts
       // counted days, applies the holdbacks and advances one rung at a time;
       // --dry-run makes it report and write nothing at all, rather than

@@ -720,9 +720,11 @@ model User {
 
   /// Courses (December 2026): what an admin enrolled them in, and how far
   /// they got. Never hard-deleted with the student (nothing is).
-  courseEnrollments  CourseEnrollment[]
-  courseProgress     CourseItemProgress[]
-  courseQuizAttempts CourseQuizAttempt[]
+  courseEnrollments    CourseEnrollment[]
+  courseProgress       CourseItemProgress[]
+  courseQuizAttempts   CourseQuizAttempt[]
+  aptitudeQuizAttempts AptitudeQuizAttempt[]
+  aptitudePractice     AptitudePracticeRecord[]
 
   @@index([status, lastActiveAt])
   @@index([batchYear, departmentCode, section])
@@ -3301,8 +3303,9 @@ model NamedCohort {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  members   NamedCohortMember[]
-  audiences AssessmentAudience[]
+  members               NamedCohortMember[]
+  audiences             AssessmentAudience[]
+  aptitudeQuizAudiences AptitudeQuizAudience[]
 }
 
 /// One student in one named cohort. The pair is the key, so a student is in
@@ -4169,11 +4172,17 @@ model AptitudeQuestion {
   /// detector. Excludes the explanation, so improving the working is not a
   /// new question.
   contentHash          String
+  /// Kept for quizzes (December 2026): never offered in topic practice and
+  /// never drawn into a full mock, so the first time a student meets it is
+  /// in a quiz. Not part of what a published question freezes.
+  quizOnly             Boolean              @default(false)
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
 
-  stat    AptitudeQuestionStat?
-  answers MockAttemptAnswer[]
+  stat          AptitudeQuestionStat?
+  answers       MockAttemptAnswer[]
+  quizQuestions AptitudeQuizQuestion[]
+  practice      AptitudePracticeRecord[]
 
   /// The only authoring/pool query shape.
   @@index([status, area, topic])
@@ -4234,6 +4243,11 @@ model MockPattern {
   /// adds it on /admin/aptitude/mocks; hiding one later stops new sittings
   /// and lets a sitting already under way finish.
   visibleToStudents     Boolean           @default(false)
+  /// Restricted mode (December 2026): the sitting page asks for full screen
+  /// and turns copy, paste and the right-click menu off, as a practice
+  /// problem with Problem.lockdown = RESTRICTED does. The page asks; no
+  /// server can prove it.
+  restricted            Boolean           @default(false)
   /// Maintained by recx_sync_pattern_totals; never aggregated on read.
   totalQuestions        Int               @default(0)
   totalTimeSec          Int               @default(0)
@@ -4486,6 +4500,192 @@ model AptitudeImportRow {
   createdAt   DateTime               @default(now())
 
   @@unique([importId, line])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Aptitude quizzes (December 2026)
+//
+// A quiz staff conduct from the aptitude bank: named questions, random draws
+// or both, for everybody or for chosen cohorts and classes, inside a window.
+// It is not an Assessment: nothing here is proctored, raises an integrity
+// flag or feeds placement eligibility (docs/PROCTORING.md section 6). The
+// rules live in packages/shared/src/aptitude-quiz.ts and marking in
+// packages/db/src/aptitude-quiz.ts, shared by the web app and the scheduler.
+// ─────────────────────────────────────────────────────────────────────────
+
+enum AptitudeQuizStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+/// When students see something of a finished attempt: its marks, or the
+/// answers and worked explanations.
+enum AptitudeQuizReveal {
+  NEVER
+  AFTER_SUBMIT
+  AFTER_CLOSE
+}
+
+/// How an attempt came to an end.
+enum AptitudeQuizEnding {
+  STUDENT
+  TIME
+  LEFT_WINDOW
+  STAFF
+}
+
+model AptitudeQuiz {
+  id                   String             @id @default(cuid())
+  title                String
+  instructions         String             @default("") @db.Text
+  status               AptitudeQuizStatus @default(DRAFT)
+  /// Null = as soon as it is published.
+  opensAt              DateTime?
+  /// Null = until staff close it. Ends attempts still running, too.
+  closesAt             DateTime?
+  /// When staff closed it; null while it is not CLOSED.
+  closedAt             DateTime?
+  /// Minutes per attempt, before approved extra time; null = untimed.
+  timeLimitMinutes     Int?
+  /// Null = unlimited.
+  maxAttempts          Int?               @default(1)
+  passPercent          Int                @default(50)
+  marksPerCorrect      Float              @default(1)
+  /// A FRACTION of marksPerCorrect in [0, 1], as AptitudeSection has it.
+  negativeMarkFraction Float              @default(0)
+  shuffleQuestions     Boolean            @default(true)
+  shuffleOptions       Boolean            @default(true)
+  showMarks            AptitudeQuizReveal @default(AFTER_SUBMIT)
+  showAnswers          AptitudeQuizReveal @default(AFTER_CLOSE)
+  /// Full screen, and no copy, paste or right-click menu. The page asks for
+  /// it; leaving is counted on the attempt.
+  restricted           Boolean            @default(false)
+  /// Restricted only: how many times a student may leave before the attempt
+  /// is handed in. Null = leaving is counted and nothing more.
+  maxLeaves            Int?
+  /// Typed by the student to start. Read out in the room, so not a secret
+  /// of the platform's: stored as written, shown to staff only.
+  accessCode           String?
+  createdById          String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  questions AptitudeQuizQuestion[]
+  draws     AptitudeQuizDraw[]
+  audience  AptitudeQuizAudience[]
+  attempts  AptitudeQuizAttempt[]
+
+  @@index([status, opensAt])
+}
+
+/// One question every student gets.
+model AptitudeQuizQuestion {
+  id         String           @id @default(cuid())
+  quizId     String
+  quiz       AptitudeQuiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  questionId String
+  question   AptitudeQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  position   Int
+
+  @@unique([quizId, questionId])
+  @@index([questionId])
+}
+
+/// "Five hard percentages questions": drawn afresh for each attempt.
+model AptitudeQuizDraw {
+  id           String         @id @default(cuid())
+  quizId       String
+  quiz         AptitudeQuiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  /// Both null = the whole bank. A topic says its area, so never both.
+  area         AptitudeArea?
+  topic        AptitudeTopic?
+  difficulty   Difficulty?
+  /// Only questions kept for quizzes (AptitudeQuestion.quizOnly).
+  quizOnlyPool Boolean        @default(false)
+  count        Int
+  position     Int
+
+  @@index([quizId])
+}
+
+/// Who may take it: no rows = everybody. The AssessmentAudience shape, read
+/// through the same rules (lib/exam/audience.ts).
+model AptitudeQuizAudience {
+  id             String       @id @default(cuid())
+  quizId         String
+  quiz           AptitudeQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  cohortId       String?
+  cohort         NamedCohort? @relation(fields: [cohortId], references: [id], onDelete: Restrict)
+  batchYear      Int?
+  departmentCode String?
+  section        String?
+
+  @@index([quizId])
+  @@index([cohortId])
+}
+
+model AptitudeQuizAttempt {
+  id              String              @id @default(cuid())
+  quizId          String
+  quiz            AptitudeQuiz        @relation(fields: [quizId], references: [id])
+  userId          String
+  user            User                @relation(fields: [userId], references: [id])
+  attemptNumber   Int
+  startedAt       DateTime            @default(now())
+  /// startedAt + the time limit with approved extra time, fixed at start;
+  /// null = untimed. The quiz's own closing ends the attempt as well.
+  deadlineAt      DateTime?
+  /// The paper this attempt shows: [{ q: questionId, o: [stored option index, ...] }].
+  layout          Json
+  /// { [questionId]: { s: stored option indexes, n: number | null, m?: true } }.
+  answers         Json                @default("{}")
+  /// Times the student left full screen or the window, in restricted mode.
+  leaves          Int                 @default(0)
+  submittedAt     DateTime?
+  ending          AptitudeQuizEnding?
+  /// The TRUE signed total, which negative marking can take below zero.
+  score           Float?
+  maxScore        Float?
+  /// score of maxScore, floored at zero.
+  percent         Float?
+  correctCount    Int                 @default(0)
+  wrongCount      Int                 @default(0)
+  unansweredCount Int                 @default(0)
+
+  @@unique([quizId, userId, attemptNumber])
+  @@index([userId, submittedAt])
+  /// The sweep that hands in what ran out of time.
+  @@index([submittedAt, deadlineAt])
+}
+
+/// What staff have decided about one topic's practice; no row = the defaults.
+model AptitudeTopicSetting {
+  topic       AptitudeTopic @id
+  /// Practice in this topic is not offered to students.
+  hidden      Boolean       @default(false)
+  /// Practice in this topic asks for restricted mode.
+  restricted  Boolean       @default(false)
+  updatedById String?
+  updatedAt   DateTime      @updatedAt
+}
+
+/// One student and one bank question in practice: what lets practice offer
+/// questions this student has not met, the ones they got wrong and the ones
+/// they saved.
+model AptitudePracticeRecord {
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionId     String
+  question       AptitudeQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  timesAnswered  Int              @default(0)
+  /// Null = saved, never answered.
+  lastCorrect    Boolean?
+  lastAnsweredAt DateTime?
+  saved          Boolean          @default(false)
+
+  @@id([userId, questionId])
+  @@index([questionId])
 }
 
 // ─────────────────────────────────────────────────────────────────────────

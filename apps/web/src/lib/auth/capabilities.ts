@@ -802,7 +802,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
   },
   {
     key: "aptitude.authoring",
-    label: "Author the aptitude bank: write, review, retire and import questions",
+    label: "Author the aptitude bank and conduct quizzes from it",
     roles: STAFF,
     actions: [
       "admin-aptitude#createAptitudeQuestion",
@@ -818,12 +818,30 @@ export const STAFF_CAPABILITIES = deepFreeze([
       // December 2026: which full mocks students see. Hiding one only stops
       // new sittings, and showing one is refused while the bank cannot fill it.
       "admin-aptitude#setMockPatternVisibility",
+      "admin-aptitude#setMockPatternRestricted",
+      // December 2026: conducting quizzes, and what practice offers.
+      "admin-aptitude-quizzes#createAptitudeQuiz",
+      "admin-aptitude-quizzes#updateAptitudeQuiz",
+      "admin-aptitude-quizzes#setAptitudeQuizStatus",
+      "admin-aptitude-quizzes#deleteAptitudeQuiz",
+      "admin-aptitude-quizzes#duplicateAptitudeQuiz",
+      "admin-aptitude-quizzes#setAptitudeQuizAudience",
+      "admin-aptitude-quizzes#addQuestionsToAptitudeQuiz",
+      "admin-aptitude-quizzes#addQuestionCodesToAptitudeQuiz",
+      "admin-aptitude-quizzes#removeQuestionFromAptitudeQuiz",
+      "admin-aptitude-quizzes#moveAptitudeQuizQuestion",
+      "admin-aptitude-quizzes#addAptitudeQuizDraw",
+      "admin-aptitude-quizzes#removeAptitudeQuizDraw",
+      "admin-aptitude-quizzes#resetAptitudeQuizAttempts",
+      "admin-aptitude-quizzes#setAptitudeQuestionsQuizOnly",
+      "admin-aptitude-quizzes#setAptitudeTopicRules",
     ],
     routes: [
       "app/api/admin/aptitude/import/route.ts#POST",
       // The export carries the answer key and the worked explanations, which
       // is why it is here and why it audits every download.
       "app/api/admin/aptitude/export/route.ts#GET",
+      "app/api/admin/aptitude/quizzes/[quizId]/results/route.ts#GET",
     ],
     pages: [
       "app/admin/aptitude/page.tsx",
@@ -834,6 +852,11 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "app/admin/aptitude/import/page.tsx",
       "app/admin/aptitude/import/[importId]/page.tsx",
       "app/admin/aptitude/mocks/page.tsx",
+      "app/admin/aptitude/topics/page.tsx",
+      "app/admin/aptitude/quizzes/page.tsx",
+      "app/admin/aptitude/quizzes/[quizId]/page.tsx",
+      "app/admin/aptitude/quizzes/[quizId]/results/page.tsx",
+      "app/admin/aptitude/quizzes/[quizId]/results/[attemptId]/page.tsx",
     ],
   },
   {
@@ -1028,7 +1051,7 @@ export const SELF_SERVICE_CAPABILITIES = deepFreeze([
   },
   {
     key: "aptitude.sit",
-    label: "Practise aptitude and sit a mock",
+    label: "Practise aptitude, take a quiz and sit a mock",
     // Every signed-in role, because the capability is not "be a student": a
     // staff member practising is a candidate too. Every action scopes by
     // userId in a `where` clause, and the sitting row is what decides whose
@@ -1042,6 +1065,13 @@ export const SELF_SERVICE_CAPABILITIES = deepFreeze([
       "aptitude#finaliseMockAttempt",
       "aptitude#answerPractice",
       "aptitude#recordPracticeQuestionServed",
+      "aptitude#getPracticeQuestion",
+      "aptitude#savePracticeQuestion",
+      // December 2026: quizzes. Only a student may start one, which the action checks.
+      "aptitude-quiz#startAptitudeQuiz",
+      "aptitude-quiz#saveAptitudeQuizAnswers",
+      "aptitude-quiz#submitAptitudeQuiz",
+      "aptitude-quiz#reportAptitudeQuizLeave",
     ],
     // The clock route (GET /api/aptitude/attempts/[attemptId]/clock) is NOT
     // listed. `capabilities.test.ts` requires a binding for the admin and

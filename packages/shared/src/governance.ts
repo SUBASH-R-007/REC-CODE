@@ -104,6 +104,7 @@ export const SCHEDULER_JOB_NAMES = [
   "attemptSweep",
   "integritySla",
   "mockSweep",
+  "aptitudeQuizSweep",
   "inactivitySweep",
   "readinessSnapshot",
 ] as const;

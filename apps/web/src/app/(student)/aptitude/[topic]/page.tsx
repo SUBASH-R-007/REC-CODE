@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EmptyState } from "@recx/design";
+import { EmptyState, ProgressBar } from "@recx/design";
 import { Calculator } from "lucide-react";
 import { APTITUDE_AREA_LABEL, APTITUDE_TOPIC_AREA, APTITUDE_TOPIC_LABEL, topicFromSlug } from "@recx/shared";
 import { requireStudentSectionPage } from "@/lib/student-tabs";
-import { nextPracticeQuestion, practiceCountFor, topicProgressFor } from "@/server/queries/aptitude";
-import { PracticeQuestionCard } from "@/components/aptitude/practice-question";
+import { topicProgressFor } from "@/server/queries/aptitude";
+import { PracticeView, practiceSetFrom } from "@/components/aptitude/practice-view";
 
 export const metadata: Metadata = { title: "Aptitude practice" };
 
@@ -22,60 +22,45 @@ export const metadata: Metadata = { title: "Aptitude practice" };
  *
  * The topic comes from a kebab-case slug, not the enum spelling:
  * `/aptitude/TIME_SPEED_DISTANCE` in a student's address bar looks like a
- * leaked internal name.
+ * leaked internal name. A topic staff have hidden from practice is not found.
  */
-export default async function AptitudeTopicPage({ params }: { params: Promise<{ topic: string }> }) {
+export default async function AptitudeTopicPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ topic: string }>;
+  searchParams: Promise<{ set?: string | string[] }>;
+}) {
   const user = await requireStudentSectionPage("aptitude");
-  const { topic: slug } = await params;
+  const [{ topic: slug }, { set }] = await Promise.all([params, searchParams]);
   const topic = topicFromSlug(slug);
   if (!topic) notFound();
-
-  const [question, available, progress] = await Promise.all([
-    nextPracticeQuestion({ userId: user.id, topic }),
-    practiceCountFor(topic),
-    topicProgressFor(user.id),
-  ]);
-  const mine = progress.find((row) => row.topic === topic);
+  const mine = (await topicProgressFor(user.id)).find((row) => row.topic === topic);
+  if (!mine) notFound();
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1">
+      <header className="space-y-2">
         <Link href="/aptitude" className="text-sm text-text-secondary hover:underline">
           ← Aptitude
         </Link>
         <h1 className="font-display text-2xl font-bold tracking-tight">{APTITUDE_TOPIC_LABEL[topic]}</h1>
         <p className="text-sm text-text-secondary">
-          {APTITUDE_AREA_LABEL[APTITUDE_TOPIC_AREA[topic]]} · {available} question{available === 1 ? "" : "s"}
-          {mine && mine.attempted > 0 ? (
-            <>
-              {" · "}
-              you have answered {mine.attempted} and got {mine.correct} right
-              {mine.accuracyPercent !== null ? ` (${mine.accuracyPercent}%)` : ""}
-            </>
-          ) : null}
+          {APTITUDE_AREA_LABEL[APTITUDE_TOPIC_AREA[topic]]} · {mine.done} of {mine.available} question
+          {mine.available === 1 ? "" : "s"} tried
+          {mine.accuracyPercent !== null ? ` · ${mine.accuracyPercent}% right` : ""}
         </p>
+        {mine.available > 0 ? <ProgressBar value={mine.done} max={mine.available} size="sm" className="max-w-md" label="Questions tried" /> : null}
       </header>
 
-      {question === null ? (
+      {mine.available === 0 ? (
         <EmptyState
           icon={<Calculator aria-hidden="true" />}
           title="Nothing here yet"
           description="No questions for this topic yet. Try another topic."
         />
       ) : (
-        <PracticeQuestionCard
-          topicLabel={APTITUDE_TOPIC_LABEL[topic]}
-          question={{
-            id: question.id,
-            displayCode: question.displayCode,
-            kind: question.kind,
-            stem: question.stem,
-            options: question.options,
-            numericUnit: question.numericUnit,
-            expectedSeconds: question.expectedSeconds,
-            passage: question.passage ? { title: question.passage.title, body: question.passage.body } : null,
-          }}
-        />
+        <PracticeView userId={user.id} topic={topic} set={practiceSetFrom(set)} />
       )}
     </div>
   );

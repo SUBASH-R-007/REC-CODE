@@ -151,6 +151,35 @@ export function assessmentsForStudentWhere(student: {
 }
 
 /**
+ * The same question as a WHERE on AptitudeQuiz (December 2026). A quiz has
+ * no audience columns, so its rows are the whole answer: none is everybody.
+ */
+export function quizzesForStudentWhere(student: AudienceMember & { readonly id: string }): Prisma.AptitudeQuizWhereInput {
+  return {
+    OR: [
+      { audience: { none: {} } },
+      {
+        audience: {
+          some: {
+            OR: [
+              { cohortId: { not: null }, cohort: { members: { some: { userId: student.id } } } },
+              {
+                cohortId: null,
+                AND: [
+                  { OR: [{ batchYear: null }, { batchYear: student.batchYear }] },
+                  { OR: [{ departmentCode: null }, { departmentCode: student.departmentCode }] },
+                  { OR: [{ section: null }, { section: student.section }] },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    ],
+  };
+}
+
+/**
  * The same question as a WHERE on User: everybody a paper is set for. The
  * caller wraps it in its own filters (the reader's AdminScope, the account
  * statuses that count).

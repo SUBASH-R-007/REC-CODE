@@ -3,7 +3,8 @@ import { Badge, EmptyState } from "@recx/design";
 import { ListChecks } from "lucide-react";
 import { requirePageRole } from "@/lib/auth/guards";
 import { listMockPatternsForAdmin } from "@/server/queries/admin-aptitude";
-import { MockVisibilityToggle } from "@/components/admin/aptitude/mock-visibility-toggle";
+import { MockRestrictedToggle, MockVisibilityToggle } from "@/components/admin/aptitude/mock-visibility-toggle";
+import { AptitudeTabs } from "@/components/admin/aptitude/aptitude-tabs";
 import { AdminPageHeader, TBODY_ROW, TD, TH, THEAD_ROW, TableFrame } from "@/components/admin/admin-ui";
 
 export const metadata: Metadata = { title: "Full mocks" };
@@ -28,8 +29,8 @@ export default async function AdminMockPatternsPage() {
       <AdminPageHeader
         title="Full mocks"
         description={`${shown} of ${patterns.length} shown to students. A mock is hidden until you show it; hiding one stops new sittings, and a sitting already under way still finishes.`}
-        back={{ href: "/admin/aptitude", label: "Aptitude bank" }}
       />
+      <AptitudeTabs active="mocks" />
 
       {patterns.length === 0 ? (
         <EmptyState
@@ -77,14 +78,22 @@ export default async function AdminMockPatternsPage() {
                     ) : (
                       <Badge tone="default">Hidden</Badge>
                     )}
+                    {pattern.restricted ? (
+                      <div className="mt-1">
+                        <Badge tone="warning">Restricted mode</Badge>
+                      </div>
+                    ) : null}
                   </td>
                   <td className={TD}>
                     {pattern.status === "PUBLISHED" ? (
-                      <MockVisibilityToggle
-                        patternId={pattern.id}
-                        visible={pattern.visibleToStudents}
-                        disabled={!pattern.visibleToStudents && pattern.fillProblem !== null}
-                      />
+                      <div className="flex flex-col items-start gap-2 whitespace-nowrap">
+                        <MockVisibilityToggle
+                          patternId={pattern.id}
+                          visible={pattern.visibleToStudents}
+                          disabled={!pattern.visibleToStudents && pattern.fillProblem !== null}
+                        />
+                        <MockRestrictedToggle patternId={pattern.id} restricted={pattern.restricted} />
+                      </div>
                     ) : null}
                   </td>
                 </tr>

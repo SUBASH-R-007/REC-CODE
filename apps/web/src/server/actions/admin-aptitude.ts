@@ -358,3 +358,32 @@ export async function setMockPatternVisibility(input: unknown): Promise<ActionRe
     return { id: pattern.id, visible: parsed.visible };
   }, "setMockPatternVisibility");
 }
+
+const mockRestrictedSchema = z.object({ patternId: id, restricted: z.boolean() }).strict();
+
+/** Turn restricted mode on or off for one full mock; a sitting picks it up when its page is next opened. */
+export async function setMockPatternRestricted(input: unknown): Promise<ActionResult<{ id: string; restricted: boolean }>> {
+  return runAction(async () => {
+    const actor = await requireActionRole("ADMIN", "SUPER_ADMIN");
+    const parsed = mockRestrictedSchema.parse(input);
+    const pattern = await db.mockPattern.findUnique({
+      where: { id: parsed.patternId },
+      select: { id: true, slug: true, restricted: true },
+    });
+    if (!pattern) throw new NotFoundError("That mock was not found.");
+    if (pattern.restricted !== parsed.restricted) {
+      await db.mockPattern.update({ where: { id: pattern.id }, data: { restricted: parsed.restricted } });
+      await audit({
+        actorId: actor.id,
+        action: parsed.restricted ? "aptitude.mock.restricted" : "aptitude.mock.unrestricted",
+        entityType: "MockPattern",
+        entityId: pattern.id,
+        metadata: { slug: pattern.slug },
+      });
+    }
+    revalidatePath("/admin/aptitude/mocks");
+    revalidatePath("/aptitude");
+    revalidatePath(`/aptitude/mock/${pattern.slug}`);
+    return { id: pattern.id, restricted: parsed.restricted };
+  }, "setMockPatternRestricted");
+}

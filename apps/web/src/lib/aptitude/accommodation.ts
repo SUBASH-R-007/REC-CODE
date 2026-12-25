@@ -20,6 +20,24 @@ import { db } from "@/lib/db";
 
 const NONE: ExtraTimeTerms = { extraTimePercent: 0, extraTimeMinutes: 0 };
 
+/**
+ * Whether this student's approved terms excuse leaving the window or full
+ * screen (assistive technology moves focus by itself). A quiz in restricted
+ * mode then counts none of their leaves, and never hands in because of one.
+ */
+export async function leavingIsExcused(userId: string, now: Date = new Date()): Promise<boolean> {
+  const granted = await db.accommodation.findFirst({
+    where: {
+      userId,
+      status: "APPROVED",
+      validUntil: { gt: now },
+      exemptSignals: { hasSome: ["FOCUS_LOSS", "FULLSCREEN_EXIT"] },
+    },
+    select: { id: true },
+  });
+  return granted !== null;
+}
+
 export interface SittingAccommodation {
   readonly extra: ExtraTimeTerms;
   /**

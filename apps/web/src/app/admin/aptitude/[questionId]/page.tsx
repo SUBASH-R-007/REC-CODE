@@ -41,9 +41,12 @@ export default async function AptitudeQuestionPage({
           .replaceAll("_", " ")} · ${question.difficulty.toLowerCase()}`}
         back={{ href: "/admin/aptitude", label: "Aptitude bank" }}
         actions={
-          <Badge tone={question.status === "PUBLISHED" ? "success" : question.status === "RETIRED" ? "default" : "info"}>
-            {question.status.toLowerCase().replace("_", " ")}
-          </Badge>
+          <>
+            <Badge tone={question.status === "PUBLISHED" ? "success" : question.status === "RETIRED" ? "default" : "info"}>
+              {question.status.toLowerCase().replace("_", " ")}
+            </Badge>
+            {question.quizOnly ? <Badge tone="default">quizzes only</Badge> : null}
+          </>
         }
       />
 

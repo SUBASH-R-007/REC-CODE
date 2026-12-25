@@ -14,6 +14,7 @@ import {
   bulkSignOutStudents,
   bulkSubmitAptitudeQuestions,
 } from "@/server/actions/admin-bulk";
+import { addQuestionsToAptitudeQuiz, setAptitudeQuestionsQuizOnly, setAptitudeTopicRules } from "@/server/actions/admin-aptitude-quizzes";
 import { publishSelectedAptitudeQuestions } from "@/server/actions/super-aptitude";
 import { BULK_MAX } from "@/lib/admin/bulk";
 import { OperationPicker, type Operation } from "@/components/admin/bulk/operation-picker";
@@ -190,7 +191,14 @@ export function BulkContestsBar() {
 }
 
 /** Publishing is a super admin's; sending for review and retiring are any staff's. */
-export function BulkAptitudeBar({ canPublish }: { canPublish: boolean }) {
+export function BulkAptitudeBar({
+  canPublish,
+  quizzes,
+}: {
+  canPublish: boolean;
+  /** Quizzes whose questions can still change. */
+  quizzes: ReadonlyArray<{ value: string; label: string }>;
+}) {
   const operations: Operation[] = [
     ...(canPublish
       ? [
@@ -226,6 +234,31 @@ export function BulkAptitudeBar({ canPublish }: { canPublish: boolean }) {
       run: (questionIds) => bulkSubmitAptitudeQuestions({ questionIds }),
     },
     {
+      value: "add-to-quiz",
+      label: "Add to a quiz",
+      group: "Quizzes and practice",
+      explain: "Adds each question to the end of the quiz. One already in it is skipped.",
+      done: "added",
+      choice: { label: "Quiz", options: quizzes, empty: "No quiz can take questions right now. Make one on the Quizzes tab first." },
+      run: (questionIds, { choice }) => addQuestionsToAptitudeQuiz({ quizId: choice, questionIds }),
+    },
+    {
+      value: "quiz-only",
+      label: "Keep for quizzes only",
+      group: "Quizzes and practice",
+      explain: "Takes these out of topic practice and the full mocks, so students first meet them in a quiz.",
+      done: "kept for quizzes",
+      run: (questionIds) => setAptitudeQuestionsQuizOnly({ questionIds, quizOnly: true }),
+    },
+    {
+      value: "practice-too",
+      label: "Return to practice",
+      group: "Quizzes and practice",
+      explain: "Puts these back into topic practice and the full mocks.",
+      done: "returned to practice",
+      run: (questionIds) => setAptitudeQuestionsQuizOnly({ questionIds, quizOnly: false }),
+    },
+    {
       value: "retire",
       label: "Retire",
       group: "Remove",
@@ -238,4 +271,44 @@ export function BulkAptitudeBar({ canPublish }: { canPublish: boolean }) {
     },
   ];
   return <OperationPicker noun="question" hint="Tick questions below to change them together." operations={operations} />;
+}
+
+/** Topics are named by their own key, so a ticked row is a topic. */
+export function BulkTopicBar() {
+  const rule = (topics: string[], set: { hidden?: boolean; restricted?: boolean }) => setAptitudeTopicRules({ topics: topics as never, ...set });
+  const operations: Operation[] = [
+    {
+      value: "restrict",
+      label: "Turn restricted mode on",
+      group: "Restricted mode",
+      explain: "Practising these topics asks for full screen, with copy, paste and the right-click menu turned off.",
+      done: "restricted",
+      run: (topics) => rule(topics, { restricted: true }),
+    },
+    {
+      value: "unrestrict",
+      label: "Turn restricted mode off",
+      group: "Restricted mode",
+      explain: "Practising these topics works in an ordinary window again.",
+      done: "no longer restricted",
+      run: (topics) => rule(topics, { restricted: false }),
+    },
+    {
+      value: "hide",
+      label: "Hide from practice",
+      group: "Practice",
+      explain: "Students no longer see these topics in practice. Quizzes and full mocks can still use their questions.",
+      done: "hidden",
+      run: (topics) => rule(topics, { hidden: true }),
+    },
+    {
+      value: "show",
+      label: "Show in practice",
+      group: "Practice",
+      explain: "Students can practise these topics again.",
+      done: "shown",
+      run: (topics) => rule(topics, { hidden: false }),
+    },
+  ];
+  return <OperationPicker noun="topic" hint="Tick topics below to change them together." operations={operations} />;
 }

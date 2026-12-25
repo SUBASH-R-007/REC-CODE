@@ -13,7 +13,10 @@ import {
 } from "@recx/shared";
 import { db } from "@/lib/db";
 import { patternsVisibleTo } from "@/lib/aptitude/pattern-visibility";
-import { APTITUDE_PUBLIC_SELECT } from "@/server/queries/aptitude-select";
+import { createHash } from "node:crypto";
+import { inPracticeSet, nextPractice, type PracticeSet } from "@recx/shared/aptitude-quiz";
+import { practisableWhere, topicRules } from "@/lib/aptitude/practice-access";
+import { APTITUDE_CANDIDATE_SELECT, APTITUDE_PASSAGE_SELECT, APTITUDE_PUBLIC_SELECT } from "@/server/queries/aptitude-select";
 
 /**
  * What a student may read of the aptitude surface (Phase 7e).
@@ -36,6 +39,12 @@ export interface TopicProgress {
   readonly correct: number;
   readonly accuracyPercent: number | null;
   readonly available: number;
+  /** Of the available questions: met at least once, got wrong last time, and saved. */
+  readonly done: number;
+  readonly wrong: number;
+  readonly saved: number;
+  /** Staff ask for restricted mode while practising it. */
+  readonly restricted: boolean;
   readonly lastAttemptedAt: Date | null;
 }
 
@@ -45,26 +54,41 @@ export interface TopicProgress {
  *
  * All 29 rather than only the attempted ones: a student who has never opened
  * "Blood Relations" needs to see that it exists, and a list that grows as
- * you use it hides the thing you have been avoiding. `available` comes from
- * a grouped count, not 29 queries.
+ * you use it hides the thing you have been avoiding. Only a topic staff have
+ * hidden from practice is left out. `available` comes from a grouped count,
+ * not 29 queries.
  */
 export async function topicProgressFor(userId: string): Promise<TopicProgress[]> {
-  const [mine, pool] = await Promise.all([
+  const [rules, where] = await Promise.all([topicRules(), practisableWhere(userId)]);
+  const [mine, pool, records] = await Promise.all([
     db.aptitudeUserTopicStat.findMany({
       where: { userId },
       select: { topic: true, attempted: true, correct: true, lastAttemptedAt: true },
     }),
     db.aptitudeQuestion.groupBy({
       by: ["topic"],
-      where: { status: "PUBLISHED" },
+      where,
       _count: { _all: true },
+    }),
+    db.aptitudePracticeRecord.findMany({
+      where: { userId, question: where },
+      select: { lastCorrect: true, saved: true, question: { select: { topic: true } } },
     }),
   ]);
 
   const byTopic = new Map(mine.map((row) => [row.topic, row]));
   const counts = new Map(pool.map((row) => [row.topic, row._count._all]));
 
-  return APTITUDE_TOPICS.map((topic) => {
+  const own = new Map<AptitudeTopic, { done: number; wrong: number; saved: number }>();
+  for (const r of records) {
+    const t = own.get(r.question.topic) ?? { done: 0, wrong: 0, saved: 0 };
+    if (r.lastCorrect !== null) t.done += 1;
+    if (r.lastCorrect === false) t.wrong += 1;
+    if (r.saved) t.saved += 1;
+    own.set(r.question.topic, t);
+  }
+
+  return APTITUDE_TOPICS.filter((topic) => !rules.hidden.has(topic)).map((topic) => {
     const row = byTopic.get(topic);
     const attempted = row?.attempted ?? 0;
     return {
@@ -78,6 +102,10 @@ export async function topicProgressFor(userId: string): Promise<TopicProgress[]>
       // is the kind of number a student reads as a verdict on themselves.
       accuracyPercent: attempted > 0 ? Math.round(((row?.correct ?? 0) / attempted) * 1000) / 10 : null,
       available: counts.get(topic) ?? 0,
+      done: own.get(topic)?.done ?? 0,
+      wrong: own.get(topic)?.wrong ?? 0,
+      saved: own.get(topic)?.saved ?? 0,
+      restricted: rules.restricted.has(topic),
       lastAttemptedAt: row?.lastAttemptedAt ?? null,
     };
   });
@@ -103,6 +131,7 @@ export interface PatternCard {
   readonly totalQuestions: number;
   readonly totalTimeSec: number;
   readonly hasNegativeMarking: boolean;
+  readonly restricted: boolean;
   readonly cohortIsMeaningful: boolean;
   readonly medianPercent: number | null;
   /** This student's own best, if they have sat it. */
@@ -125,6 +154,7 @@ export async function patternCardsFor(userId: string): Promise<PatternCard[]> {
       totalTimeSec: true,
       finalizedAttemptCount: true,
       medianPercent: true,
+      restricted: true,
       sections: { select: { negativeMarkFraction: true } },
       attempts: {
         where: { userId },
@@ -149,6 +179,7 @@ export async function patternCardsFor(userId: string): Promise<PatternCard[]> {
       totalQuestions: pattern.totalQuestions,
       totalTimeSec: pattern.totalTimeSec,
       hasNegativeMarking: pattern.sections.some((section) => section.negativeMarkFraction > 0),
+      restricted: pattern.restricted,
       // A percentile over four attempts is noise, and this is the only place
       // a student is told a number about the room they are in.
       cohortIsMeaningful: pattern.finalizedAttemptCount >= MOCK_PERCENTILE_MIN_ATTEMPTS,
@@ -175,6 +206,7 @@ export async function patternCoverFor(slug: string, userId: string) {
       totalTimeSec: true,
       finalizedAttemptCount: true,
       medianPercent: true,
+      restricted: true,
       sections: {
         orderBy: { position: "asc" },
         select: {
@@ -199,24 +231,55 @@ export async function patternCoverFor(slug: string, userId: string) {
   return { ...pattern, notice: patternNotice(pattern) };
 }
 
-/**
- * One practice question for a topic, chosen for this student.
- *
- * The one they have least recently seen, then the ones they have not seen at
- * all — so practice moves through the topic rather than looping on whatever
- * the database returns first. `APTITUDE_PUBLIC_SELECT` only: the key and the
- * working arrive from the action, after the answer is committed.
- */
-export async function nextPracticeQuestion(args: { readonly userId: string; readonly topic: AptitudeTopic }) {
-  const question = await db.aptitudeQuestion.findFirst({
-    where: { status: "PUBLISHED", topic: args.topic },
-    orderBy: [{ stat: { lastServedAt: { sort: "asc", nulls: "first" } } }, { createdAt: "asc" }],
-    select: { ...APTITUDE_PUBLIC_SELECT, passage: { select: { id: true, title: true, body: true } } },
-  });
-  return question;
+export interface PracticeFilter {
+  readonly topic?: AptitudeTopic;
+  readonly area?: AptitudeArea;
+  readonly difficulty?: "EASY" | "MEDIUM" | "HARD";
+  readonly set?: PracticeSet;
+  /** Questions passed over in this session. */
+  readonly skip?: readonly string[];
 }
 
-/** How many PUBLISHED questions a topic has, for the empty state. */
-export async function practiceCountFor(topic: AptitudeTopic): Promise<number> {
-  return db.aptitudeQuestion.count({ where: { status: "PUBLISHED", topic } });
+/**
+ * The next practice question for THIS student (December 2026): one they have
+ * not met, then the ones they got wrong, then the longest ago. It used to be
+ * the one least recently served to anybody, so a student could be handed a
+ * question they had just answered while a new one waited.
+ *
+ * `APTITUDE_PUBLIC_SELECT` only: the key and the working arrive from the
+ * action, after the answer is committed.
+ */
+export async function nextPracticeQuestion(args: { readonly userId: string } & PracticeFilter) {
+  const where = await practisableWhere(args.userId, args);
+  const [pool, records, rules] = await Promise.all([
+    db.aptitudeQuestion.findMany({ where, select: APTITUDE_CANDIDATE_SELECT }),
+    db.aptitudePracticeRecord.findMany({
+      where: { userId: args.userId, question: where },
+      select: { questionId: true, lastCorrect: true, lastAnsweredAt: true, saved: true },
+    }),
+    topicRules(),
+  ]);
+  const mine = new Map(records.map((r) => [r.questionId, r]));
+  const candidates = pool.map((q) => {
+    const r = mine.get(q.id);
+    return { id: q.id, lastCorrect: r?.lastCorrect ?? null, lastAnsweredAt: r?.lastAnsweredAt ?? null, saved: r?.saved ?? false };
+  });
+  const set = args.set ?? "all";
+  const id = nextPractice(candidates, set, new Set(args.skip ?? []), (q) =>
+    createHash("sha256").update(`${args.userId}:${q}`).digest("hex"),
+  );
+  if (id === null) return null;
+  const question = await db.aptitudeQuestion.findUnique({
+    where: { id },
+    select: { ...APTITUDE_PUBLIC_SELECT, passage: { select: APTITUDE_PASSAGE_SELECT } },
+  });
+  if (!question) return null;
+  return {
+    ...question,
+    saved: mine.get(id)?.saved ?? false,
+    metBefore: (mine.get(id)?.lastCorrect ?? null) !== null,
+    restricted: rules.restricted.has(question.topic),
+    /** How many questions the chosen set holds, this one included. */
+    inSet: candidates.filter((q) => inPracticeSet(q, set)).length,
+  };
 }

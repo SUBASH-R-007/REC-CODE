@@ -206,7 +206,7 @@ export async function startOrResumeMock(args: {
 async function publishedPool(blueprints: readonly SectionBlueprint[]): Promise<PoolQuestion[]> {
   const topics = [...new Set(blueprints.flatMap((s) => s.topicMix.map((entry) => entry.topic)))];
   const rows = await db.aptitudeQuestion.findMany({
-    where: { status: "PUBLISHED", topic: { in: topics } },
+    where: { status: "PUBLISHED", quizOnly: false, topic: { in: topics } },
     select: APTITUDE_POOL_SELECT,
   });
   return rows.map((row) => ({
