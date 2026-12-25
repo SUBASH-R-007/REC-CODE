@@ -577,6 +577,12 @@ Written here so they are built with the application rather than after it.
   this exam browser is not allowed to go"*. That is the fence working, and
   it is a miserable way to find out an hour before a paper, so it is step
   one of a release rather than a footnote.
+  From 1.2.0 the list holds the server's public address
+  (`https://182.95.237.231`) beside its campus one. An installed 1.1.0
+  refuses a launch from the public address, so a student who signs in there
+  needs 1.2.0. The certificate at either address comes from the college's
+  own authority, which has to be installed on the machine first: the app
+  trusts what the operating system trusts and never waves an error through.
 * **Development builds are a separate channel** (Phase 14k), because
   "allow localhost" must never mean "a release build allows localhost".
   There are two ways to point the application at a laptop and neither

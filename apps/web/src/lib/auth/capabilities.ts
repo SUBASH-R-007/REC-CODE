@@ -652,7 +652,11 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-contests#updateContest",
       "admin-contests#duplicateContest",
       "admin-contests#deleteDraftContest",
+      "admin-contests#closeContest",
+      "admin-contests#setContestArchived",
       "admin-bulk#bulkPublishContests",
+      "admin-bulk#bulkCloseContests",
+      "admin-bulk#bulkSetContestsArchived",
     ],
     pages: [
       "app/admin/contests/page.tsx",

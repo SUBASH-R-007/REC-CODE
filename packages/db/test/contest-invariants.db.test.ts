@@ -279,6 +279,59 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
     });
   });
 
+  describe("Contest: closing is the one way a published window moves", () => {
+    let id = "";
+    let endsAt = new Date();
+    const minutes = (n: number) => new Date(Date.now() + n * 60_000);
+    const change = (data: Record<string, unknown>) => refused(() => db.contest.update({ where: { id }, data }));
+
+    beforeAll(async () => {
+      endsAt = minutes(60);
+      const row = await db.contest.create({
+        data: {
+          slug: `${tag}-closing`,
+          title: "t",
+          rules: "r",
+          status: "PUBLISHED",
+          startsAt: minutes(-60),
+          endsAt,
+          freezeMinutes: 0,
+          createdById: users[0]!,
+        },
+        select: { id: true },
+      });
+      id = row.id;
+    });
+
+    it("refuses moving the end without closing, back-dating it, or extending it", async () => {
+      const now = new Date();
+      expect(await change({ endsAt: now })).toMatch(/window, kind and rated flag are fixed/);
+      expect(await change({ endsAt: minutes(-30), closedAt: minutes(-30) })).toMatch(/are fixed/);
+      expect(await change({ endsAt: minutes(120), closedAt: minutes(120) })).toMatch(/are fixed/);
+      expect(await change({ endsAt: now, closedAt: minutes(5) })).toMatch(/are fixed/);
+      expect(await change({ endsAt: now, closedAt: now, isRated: false })).toMatch(/are fixed/);
+      expect(await change({ endsAt: now, closedAt: now, startsAt: minutes(-90) })).toMatch(/are fixed/);
+    });
+
+    it("ends it now, and then never again", async () => {
+      const now = new Date();
+      await db.contest.update({ where: { id }, data: { endsAt: now, closedAt: now } });
+      expect(await change({ closedAt: null })).toMatch(/closing is final/);
+      expect(await change({ endsAt, closedAt: null })).toMatch(/closing is final/);
+      expect(await change({ endsAt })).toMatch(/are fixed/);
+      await db.contest.update({ where: { id }, data: { archivedAt: now } });
+      await db.contest.update({ where: { id }, data: { archivedAt: null } });
+    });
+
+    it("never closes or archives a draft", async () => {
+      const draft = { title: "t", rules: "r", startsAt: STARTS, endsAt: ENDS, createdById: users[0]! };
+      for (const [n, set] of [{ closedAt: new Date() }, { archivedAt: new Date() }].entries()) {
+        const message = await refused(() => db.contest.create({ data: { ...draft, slug: `${tag}-draft-${n}`, ...set } }));
+        expect(message).toMatch(/Contest_closed_check/);
+      }
+    });
+  });
+
   describe("ContestProblem pins a frozen version", () => {
     it("refuses a draft (unfrozen) version — the whole point of decision (a)", async () => {
       const message = await refused(() =>

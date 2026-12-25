@@ -529,7 +529,7 @@ test.describe("the problem kinds, in a browser", () => {
       await expect(pinned.first()).toContainText(/r\d+/);
     }
     await admin.getByRole("button", { name: "Publish" }).click();
-    await expect(admin.getByText("PUBLISHED").first()).toBeVisible({ timeout: 60_000 });
+    await expect(admin.getByText(/^(Upcoming|Running)$/).first()).toBeVisible({ timeout: 60_000 });
 
     // ── The student registers, enters, and opens the question ──
     await openPage(student, `/contests/${SLUG}`);
@@ -689,7 +689,7 @@ test.describe("the problem kinds, in a browser", () => {
       });
     }
     await admin.getByRole("button", { name: "Publish" }).click();
-    await expect(admin.getByText("PUBLISHED").first()).toBeVisible({ timeout: 60_000 });
+    await expect(admin.getByText(/^(Upcoming|Running)$/).first()).toBeVisible({ timeout: 60_000 });
 
     await openPage(student, `/contests/${slug}`);
     /**

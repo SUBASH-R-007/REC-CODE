@@ -187,7 +187,8 @@ describe("ranking", () => {
     // And the query it asked: the window, not a status nobody writes.
     const where = db.contest.findMany.mock.calls[0]?.[0]?.where as Record<string, unknown>;
     expect(where.startsAt).toEqual({ lte: now });
-    expect(where.OR).toEqual([{ endsAt: { gt: now } }, { standings: { some: { rank: null } } }]);
+    // Fifteen minutes past the end: the last answers are judged after it.
+    expect(where.OR).toEqual([{ endsAt: { gt: new Date(now.getTime() - 15 * 60_000) } }, { standings: { some: { rank: null } } }]);
     expect(where.status).toEqual({ in: ["PUBLISHED", "RUNNING", "FINISHED"] });
   });
 

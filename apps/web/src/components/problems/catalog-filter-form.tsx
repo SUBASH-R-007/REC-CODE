@@ -4,6 +4,7 @@ import { TOPICS, TOPIC_LABEL } from "@recx/shared";
 import { Button, ButtonLink, DifficultyBadge, Label, Select, Input } from "@recx/design";
 import {
   CATALOG_DIFFICULTIES,
+  CATALOG_PAGE_SIZE,
   CATALOG_PATH,
   CATALOG_SORTS,
   CATALOG_SORT_LABEL,
@@ -11,6 +12,7 @@ import {
   CATALOG_STATUS_LABEL,
   SEARCH_MAX_LENGTH,
   SEARCH_MIN_LENGTH,
+  clearedHref,
   hasActiveFilters,
   searchTooShort,
   type CatalogFilters,
@@ -41,9 +43,11 @@ export function CatalogFilterForm({
       aria-label="Filter problems"
       className="mt-6 rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5"
     >
+      {/* Kept when filters change; it is set beside the results. */}
+      {filters.pageSize !== CATALOG_PAGE_SIZE ? <input type="hidden" name="per" value={filters.pageSize} /> : null}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
         <div className="sm:col-span-2 lg:col-span-1">
-          <Label htmlFor="catalog-q">Search titles</Label>
+          <Label htmlFor="catalog-q">Search by title or code</Label>
           <Input
             id="catalog-q"
             type="search"
@@ -58,11 +62,11 @@ export function CatalogFilterForm({
           {tooShort ? (
             <p id="catalog-q-hint" className="mt-1 flex items-center gap-1 text-xs text-warning">
               <TriangleAlert aria-hidden className="h-3.5 w-3.5 shrink-0" />
-              Search needs a word of at least {SEARCH_MIN_LENGTH} characters, so all titles are shown.
+              Search needs a word of at least {SEARCH_MIN_LENGTH} characters, so all problems are shown.
             </p>
           ) : (
             <p id="catalog-q-hint" className="mt-1 text-xs text-muted">
-              Words of {SEARCH_MIN_LENGTH} or more characters, in any order.
+              Words from the title in any order, or a code such as REC-0014.
             </p>
           )}
         </div>
@@ -152,7 +156,7 @@ export function CatalogFilterForm({
             Apply filters
           </Button>
           {clearable ? (
-            <ButtonLink href={CATALOG_PATH} variant="ghost" className="h-11">
+            <ButtonLink href={clearedHref(filters)} variant="ghost" className="h-11">
               Clear filters
             </ButtonLink>
           ) : null}

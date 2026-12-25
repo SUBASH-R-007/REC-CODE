@@ -7,7 +7,7 @@ import { acceptancePercent } from "@/components/problems/catalog-filters";
 import type { CatalogRow } from "@/server/queries/problems";
 
 /**
- * One page of the catalogue (at most CATALOG_PAGE_SIZE rows, so no
+ * One page of the catalogue (at most 200 rows, so no
  * virtualisation is needed). Server-rendered; the bookmark toggle is the
  * only client island. Narrow screens drop the code, topic and acceptance
  * columns and show the solve status under the title instead, so the table

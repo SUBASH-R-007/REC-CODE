@@ -46,13 +46,13 @@ describe.skipIf(!ENABLED)("/api/health against recx_test", () => {
 
   const read = async (): Promise<HealthReport> => (await GET().then((r) => r.json())) as HealthReport;
 
-  async function contest(suffix: string, startsAt: Date, endsAt: Date) {
+  async function contest(suffix: string, startsAt: Date, endsAt: Date, status: "PUBLISHED" | "CANCELLED" = "PUBLISHED") {
     const row = await db.contest.create({
       data: {
         slug: `${tag}-${suffix}`,
         title: `${tag} ${suffix}`,
         rules: "Drill fixture.",
-        status: "PUBLISHED",
+        status,
         startsAt,
         endsAt,
         /**
@@ -110,6 +110,8 @@ describe.skipIf(!ENABLED)("/api/health against recx_test", () => {
     const now = Date.now();
     await contest("past", new Date(now - 7_200_000), new Date(now - 3_600_000));
     await contest("future", new Date(now + 3_600_000), new Date(now + 7_200_000));
+    // Called off by staff: it keeps the window it announced, and nobody is in it.
+    await contest("cancelled", new Date(now - 3_600_000), new Date(now + 3_600_000), "CANCELLED");
 
     const after = await read();
     expect(after.activeContests, "a window that closed and one that has not opened count for nothing").toBe(

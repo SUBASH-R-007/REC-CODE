@@ -4,6 +4,7 @@ import {
   KIND_DESCRIPTION,
   KIND_LABEL,
   PHASE_LABEL,
+  adminContestState,
   arenaProblemHref,
   contestHref,
   formatClock,
@@ -18,6 +19,25 @@ import {
  * a contest's RULES is tested rather than buried in JSX — if the penalty
  * ever changed, a student reading the rules must not be told the old number.
  */
+
+describe("what staff call a contest's state", () => {
+  const now = new Date("2026-12-26T10:00:00Z");
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+  const state = (status: string, from: number, to: number, closedAt: Date | null = null) =>
+    adminContestState({ status, startsAt: at(from), endsAt: at(to), closedAt }, now);
+
+  it("follows the clock, because the status stays PUBLISHED", () => {
+    expect(state("PUBLISHED", 10, 60)).toBe("Upcoming");
+    expect(state("PUBLISHED", 0, 60)).toBe("Running");
+    expect(state("PUBLISHED", -60, 0)).toBe("Finished");
+    expect(state("PUBLISHED", -60, 0, at(0))).toBe("Closed early");
+  });
+
+  it("names a draft and a cancelled contest whatever the clock says", () => {
+    expect(state("DRAFT", -10, 60)).toBe("Draft");
+    expect(state("CANCELLED", -10, 60, at(-20))).toBe("Cancelled");
+  });
+});
 
 describe("labels", () => {
   it("names both scoring kinds", () => {

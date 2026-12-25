@@ -81,7 +81,7 @@ test.describe("contest journey", () => {
 
     // Landed on the contest's own page, as a draft.
     await expect(admin.getByRole("heading", { name: TITLE, level: 1 })).toBeVisible({ timeout: 60_000 });
-    await expect(admin.getByText("DRAFT").first()).toBeVisible();
+    await expect(admin.getByText("Draft", { exact: true }).first()).toBeVisible();
 
     // ── 2. A draft is invisible to students ──
     const studentContext = await contextAs(browser, "student");
@@ -113,7 +113,7 @@ test.describe("contest journey", () => {
 
     // ── 5. Publish ──
     await admin.getByRole("button", { name: "Publish" }).click();
-    await expect(admin.getByText("PUBLISHED").first()).toBeVisible({ timeout: 60_000 });
+    await expect(admin.getByText(/^(Upcoming|Running)$/).first()).toBeVisible({ timeout: 60_000 });
 
     // ── 6. A stranger cannot enter the arena ──
     await openPage(student, `/contests/${SLUG}/arena`);

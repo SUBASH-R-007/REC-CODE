@@ -6,15 +6,18 @@ import {
   acceptancePercent,
   catalogHref,
   catalogQuery,
+  clearedHref,
   describeFilters,
   emptyStateCopy,
   hasActiveFilters,
   pageCount,
+  pageSizeHref,
   pageWindow,
   parseCatalogFilters,
   sanitizeSearch,
   searchTerms,
   searchTooShort,
+  termMatchesCodes,
   type CatalogFilters,
 } from "@/components/problems/catalog-filters";
 
@@ -141,6 +144,26 @@ describe("search sanitising", () => {
     expect(searchTerms("aa bb cc dd ee ff gg")).toEqual(["aa", "bb", "cc", "dd", "ee"]);
   });
 
+  it("reads a problem code however it is typed", () => {
+    for (const typed of ["REC-0014", "rec-0014", "REC 14", "rec14", "Rec0014", "REC-14", "rec - 14", "REC–0014"]) {
+      expect(searchTerms(sanitizeSearch(typed)), typed).toEqual(["rec-0014"]);
+    }
+    expect(searchTerms("REC-0441")).toEqual(["rec-0441"]);
+    expect(searchTerms("REC-12345")).toEqual(["rec-12345"]);
+    // One digit is a code; two or more may be part of a code or a title.
+    expect(searchTerms("5")).toEqual(["rec-0005"]);
+    expect(searchTooShort("5")).toBe(false);
+    expect(searchTerms("14")).toEqual(["14"]);
+    expect(searchTerms("rec-0014 sum")).toEqual(["rec-0014", "sum"]);
+  });
+
+  it("looks in codes only for a word with a digit, since every code starts with REC", () => {
+    expect(termMatchesCodes("rec-0014")).toBe(true);
+    expect(termMatchesCodes("14")).toBe(true);
+    expect(termMatchesCodes("rec")).toBe(false);
+    expect(termMatchesCodes("recursion")).toBe(false);
+  });
+
   it("flags a search that is too short to run", () => {
     expect(searchTooShort("")).toBe(false);
     expect(searchTooShort("a")).toBe(true);
@@ -169,11 +192,12 @@ describe("canonical URLs", () => {
       status: "not-attempted",
       company: "acme",
       sort: "acceptance-asc",
+      pageSize: 100,
       page: 3,
     });
     const href = catalogHref(f);
     expect(href).toBe(
-      "/problems?q=two+sum&difficulty=EASY&difficulty=HARD&topic=GRAPHS&status=not-attempted&company=acme&sort=acceptance-asc&page=3",
+      "/problems?q=two+sum&difficulty=EASY&difficulty=HARD&topic=GRAPHS&status=not-attempted&company=acme&sort=acceptance-asc&per=100&page=3",
     );
     const params = new URLSearchParams(href.split("?")[1]);
     const raw: Record<string, string | string[]> = {};
@@ -188,6 +212,29 @@ describe("canonical URLs", () => {
     expect(catalogHref(filters({ topic: "TREES", page: 4 }), { page: 5 }, "problem-results")).toBe(
       "/problems?topic=TREES&page=5#problem-results",
     );
+  });
+});
+
+describe("how many problems a page shows", () => {
+  it("is 50, 100 or 200, and 50 for anything else", () => {
+    expect(parseCatalogFilters({ per: "100" }).pageSize).toBe(100);
+    expect(parseCatalogFilters({ per: "200" }).pageSize).toBe(200);
+    for (const per of [undefined, "", "0", "75", "1000000", "-50", "100.0", ["x", "200"]]) {
+      expect(parseCatalogFilters({ per }).pageSize, String(per)).toBe(50);
+    }
+  });
+
+  it("keeps the filters and the first problem on screen when it changes", () => {
+    const f = filters({ topic: "TREES", page: 5 }); // problems 201-250
+    expect(pageSizeHref(f, 100)).toBe("/problems?topic=TREES&per=100&page=3#problem-results");
+    expect(pageSizeHref(f, 200)).toBe("/problems?topic=TREES&per=200&page=2#problem-results");
+    expect(pageSizeHref(filters({ pageSize: 200, page: 2 }), 50)).toBe("/problems?page=5#problem-results");
+  });
+
+  it("is not a filter, and survives clearing them", () => {
+    expect(hasActiveFilters(filters({ pageSize: 200 }))).toBe(false);
+    expect(clearedHref(filters({ q: "sum", topic: "TREES", pageSize: 200, page: 2 }))).toBe("/problems?per=200");
+    expect(clearedHref(filters({ q: "sum" }))).toBe("/problems");
   });
 });
 
@@ -230,7 +277,7 @@ describe("empty states per filter combination", () => {
 
   it("names the search when only a search was made", () => {
     const copy = emptyStateCopy(filters({ q: "zebra" }));
-    expect(copy.title).toBe("No problem titles match “zebra”");
+    expect(copy.title).toBe("No problems match “zebra”");
   });
 
   it("describes the whole combination otherwise", () => {

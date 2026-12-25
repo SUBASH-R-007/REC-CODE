@@ -32,6 +32,13 @@ export interface ContestRankReport {
   error?: string;
 }
 
+/**
+ * How long an ended board is still ranked. An answer sent in the last
+ * moments, or just before staff closed the contest, is judged after the end
+ * and can move somebody who already has a rank.
+ */
+const SETTLE_MS = 15 * 60_000;
+
 export class ContestRankJob {
   private readonly db: Db;
   private readonly log: Logger;
@@ -89,8 +96,8 @@ export class ContestRankJob {
        * the other end. RUNNING and FINISHED stay in the enum for the
        * simulation and for rows that already carry them.
        *
-       * A board is worth ranking while the contest is live, and after it
-       * ends until everybody on it has a rank. The second half is a
+       * A board is worth ranking while the contest is live, for SETTLE_MS
+       * after it ends, and then until everybody on it has a rank. The second half is a
        * relation filter rather than a time window, so an ended board
        * settles once and then drops out of this query for good instead of
        * being re-read every fifteen seconds for ever.
@@ -99,7 +106,7 @@ export class ContestRankJob {
         where: {
           status: { in: ["PUBLISHED", "RUNNING", "FINISHED"] },
           startsAt: { lte: now },
-          OR: [{ endsAt: { gt: now } }, { standings: { some: { rank: null } } }],
+          OR: [{ endsAt: { gt: new Date(now.getTime() - SETTLE_MS) } }, { standings: { some: { rank: null } } }],
         },
         select: { id: true, kind: true, slug: true },
       });

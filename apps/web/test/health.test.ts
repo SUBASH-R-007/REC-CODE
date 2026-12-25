@@ -122,8 +122,14 @@ describe("a live contest", () => {
     expect(body.activeContest).toBe(true);
     expect(body.activeContests).toBe(1);
     expect(body.activeAssessment).toBe(false);
-    const where = h.contestCount.mock.calls[0]?.[0]?.where as { startsAt?: unknown; endsAt?: unknown };
-    expect(Object.keys(where).sort(), "the window, and nothing else").toEqual(["endsAt", "startsAt"]);
+    const where = h.contestCount.mock.calls[0]?.[0]?.where as {
+      startsAt?: unknown;
+      endsAt?: unknown;
+      status?: unknown;
+    };
+    expect(Object.keys(where).sort(), "the window, and nothing else").toEqual(["endsAt", "startsAt", "status"]);
+    // The one status that counts: a contest staff called off keeps its window.
+    expect(where.status).toEqual({ not: "CANCELLED" });
   });
 
   it("says nothing a visitor could not infer: no names, no ids, no slugs", async () => {

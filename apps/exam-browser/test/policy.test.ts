@@ -190,6 +190,17 @@ describe("which origins this build may be pointed at", () => {
     expect(RELEASE_ORIGINS.length).toBeGreaterThan(0);
     for (const origin of RELEASE_ORIGINS) expect(new URL(origin).protocol).toBe("https:");
   });
+
+  it("opens the campus address and the public one, and nothing that merely resembles them", () => {
+    const allowed = allowedOrigins({ packaged: true });
+    const launch = (origin: string) => parseExamBrowserLaunchUrl(examBrowserLaunchUrl({ origin, token: TOKEN }), allowed);
+    for (const origin of ["https://172.16.0.41", "https://182.95.237.231"]) {
+      expect(launch(origin)).toMatchObject({ ok: true, origin });
+    }
+    for (const origin of ["http://182.95.237.231", "https://182.95.237.231:8443", "https://182.95.237.232", "https://182.95.237.231.evil.test"]) {
+      expect(launch(origin)).toEqual({ ok: false, reason: "bad_origin" });
+    }
+  });
 });
 
 describe("what kind of build this is", () => {
