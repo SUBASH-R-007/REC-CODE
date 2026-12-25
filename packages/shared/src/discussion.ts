@@ -89,6 +89,7 @@ export const DISCUSSION_REFUSALS = Object.freeze({
   assisted:
     "You can read everything here, but posting is for people who solved this one unaided. Yours used a hint, the editorial or the assistant — which is fine, and it only applies to this problem.",
   hidden: "A mentor has hidden this post.",
+  hiddenDoubt: "A mentor has hidden this question.",
   notYourDoubt: "Only the student who asked and a TA or mentor can reply here. Ask your own question instead.",
 });
 

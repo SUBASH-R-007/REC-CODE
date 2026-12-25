@@ -641,6 +641,7 @@ model User {
   revisionCards          RevisionCard[]
   discussionPosts        DiscussionPost[]        @relation("PostAuthor")
   moderatedPosts         DiscussionPost[]        @relation("PostModerator")
+  moderatedDoubts        DoubtThread[]           @relation("DoubtModerator")
   doubtThreads           DoubtThread[]
   doubtReplies           DoubtReply[]
   contentReports         ContentReport[]         @relation("ReportAuthor")
@@ -1860,6 +1861,12 @@ model DoubtThread {
   status     DoubtStatus     @default(OPEN)
   /// Set when the ASKER marks a reply as the answer; only they may.
   answeredAt DateTime?
+  /// Set together when a moderator hides the question, and cleared together
+  /// (a CHECK). `status` stays what it was, so showing it again restores it.
+  hiddenById   String?
+  hiddenBy     User?         @relation("DoubtModerator", fields: [hiddenById], references: [id])
+  hiddenReason String?
+  hiddenAt     DateTime?
   createdAt  DateTime        @default(now())
   editedAt   DateTime?
   replies    DoubtReply[]

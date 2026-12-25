@@ -7,42 +7,44 @@ import { Button, Dialog, Field, Textarea, useToast } from "@recx/design";
 import { DISCUSSION_LIMITS } from "@recx/shared";
 import {
   hideDiscussionPost,
+  hideDoubt,
   markPostEditorial,
   resolveContentReport,
   unhideDiscussionPost,
+  unhideDoubt,
 } from "@/server/actions/moderation";
 
 /**
  * A moderator's buttons on one report (Phase 12d).
  *
- * Deciding the report and hiding the post are two buttons on purpose. One
+ * Deciding the report and hiding what was reported are two buttons on purpose. One
  * button that quietly did both is how a queue gets cleared without anybody
  * reading it, and the author would be shown a reason written to close a
  * ticket rather than to explain a decision. Both ask for a sentence; the
  * hiding one is the sentence the author sees.
  */
+export type Moderated =
+  | { readonly kind: "post"; readonly id: string; readonly hidden: boolean; readonly editorialQuality: boolean }
+  | { readonly kind: "doubt"; readonly id: string; readonly hidden: boolean };
+
+const NOUN = { post: "post", doubt: "question" } as const;
+
 export function ModerationActions({
   reportId,
-  post,
+  target,
 }: {
   reportId: string;
-  post: { id: string; hidden: boolean; editorialQuality: boolean } | null;
+  target: Moderated | null;
 }) {
+  const post = target?.kind === "post" ? target : null;
   const router = useRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
-  const [hiding, setHiding] = useState(false);
   const [deciding, setDeciding] = useState<null | { upheld: boolean }>(null);
 
   return (
     <div className="mt-3 flex flex-wrap gap-2">
-      {post && !post.hidden ? (
-        <Button size="sm" variant="danger" className="min-h-11" onClick={() => setHiding(true)}>
-          <EyeOff className="h-4 w-4" aria-hidden />
-          Hide the post
-        </Button>
-      ) : null}
-      {post && post.hidden ? <UnhideButton postId={post.id} /> : null}
+      {target ? target.hidden ? <UnhideButton kind={target.kind} id={target.id} /> : <HideButton kind={target.kind} id={target.id} /> : null}
       {post && !post.hidden ? (
         <Button
           size="sm"
@@ -74,29 +76,9 @@ export function ModerationActions({
         Nothing wrong with it
       </Button>
 
-      {hiding && post ? (
-        <ReasonDialog
-          title="Hide this post"
-          confirmLabel="Hide it"
-          hint="The author is shown this, word for word."
-          danger
-          onClose={() => setHiding(false)}
-          onConfirm={async (reason) => {
-            const result = await hideDiscussionPost({ postId: post.id, reason });
-            if (result.ok) {
-              toast("Hidden. The author is shown your reason.", "success");
-              router.refresh();
-            } else {
-              toast(result.error, "error");
-            }
-            setHiding(false);
-          }}
-        />
-      ) : null}
-
       {deciding ? (
         <ReasonDialog
-          title={deciding.upheld ? "Close it: the report was right" : "Close it: nothing wrong with the post"}
+          title={deciding.upheld ? "Close it: the report was right" : `Close it: nothing wrong with the ${NOUN[target?.kind ?? "post"]}`}
           confirmLabel="Close the report"
           hint="For the record, and for whoever reads this queue next. Deciding the report does not hide anything on its own."
           onClose={() => setDeciding(null)}
@@ -116,7 +98,41 @@ export function ModerationActions({
   );
 }
 
-export function UnhideButton({ postId }: { postId: string }) {
+/** Hide a post or a question, with the reason its author is shown. */
+export function HideButton({ kind, id }: { kind: Moderated["kind"]; id: string }) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [hiding, setHiding] = useState(false);
+  return (
+    <>
+      <Button size="sm" variant="danger" className="min-h-11" onClick={() => setHiding(true)}>
+        <EyeOff className="h-4 w-4" aria-hidden />
+        Hide the {NOUN[kind]}
+      </Button>
+      {hiding ? (
+        <ReasonDialog
+          title={`Hide this ${NOUN[kind]}`}
+          confirmLabel="Hide it"
+          hint={kind === "post" ? "The author is shown this, word for word." : "The student who asked is shown this, word for word. Its replies are hidden too."}
+          danger
+          onClose={() => setHiding(false)}
+          onConfirm={async (reason) => {
+            const result = kind === "post" ? await hideDiscussionPost({ postId: id, reason }) : await hideDoubt({ doubtId: id, reason });
+            if (result.ok) {
+              toast("Hidden. The author is shown your reason.", "success");
+              router.refresh();
+            } else {
+              toast(result.error, "error");
+            }
+            setHiding(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function UnhideButton({ kind, id }: { kind: Moderated["kind"]; id: string }) {
   const router = useRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
@@ -128,7 +144,7 @@ export function UnhideButton({ postId }: { postId: string }) {
       loading={pending}
       onClick={() =>
         startTransition(async () => {
-          const result = await unhideDiscussionPost({ postId });
+          const result = kind === "post" ? await unhideDiscussionPost({ postId: id }) : await unhideDoubt({ doubtId: id });
           toast(result.ok ? "Visible again." : result.error, result.ok ? "success" : "error");
           if (result.ok) router.refresh();
         })

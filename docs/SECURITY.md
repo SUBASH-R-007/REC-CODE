@@ -549,7 +549,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `placement.drives` | placement | - | - | - | yes | yes | 2 actions, 3 pages |
 | `placement.eligibility.decide` | placement | - | - | - | yes | yes | 1 action |
 | `mentor.mentees.view` | mentor | - | yes | yes | - | yes | 2 pages |
-| `mentor.discussion.moderate` | mentor | - | yes | yes | - | yes | 3 actions, 1 page |
+| `mentor.discussion.moderate` | mentor | - | yes | yes | - | yes | 5 actions, 1 page |
 | `mentor.solution.editorial` | mentor | - | yes | yes | - | yes | 1 action |
 | `mentor.doubts.answer` | mentor | - | yes | yes | - | yes | 1 page |
 | `mentor.mock.run` | mentor | - | yes | yes | - | yes | 4 actions, 1 route, 1 page |

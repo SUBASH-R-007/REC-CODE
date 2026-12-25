@@ -4,14 +4,23 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { requireMentorAction } from "@/lib/auth/guards";
 import {
+  hideDoubtAs,
   hidePostAs,
   markEditorialAs,
   resolveReportAs,
+  unhideDoubtAs,
   unhidePostAs,
   type ModerationResult,
   type ResolvedReport,
 } from "@/lib/discussion/moderation";
-import type { HidePostInput, MarkEditorialInput, ResolveReportInput, UnhidePostInput } from "@/lib/discussion/schema";
+import type {
+  HideDoubtInput,
+  HidePostInput,
+  MarkEditorialInput,
+  ResolveReportInput,
+  UnhideDoubtInput,
+  UnhidePostInput,
+} from "@/lib/discussion/schema";
 import { decideExperienceAs, type DecisionResult } from "@/lib/interviews/archive";
 import type { DecideExperienceInput } from "@/lib/interviews/schema";
 import { runAction, type ActionResult } from "@/lib/errors";
@@ -71,6 +80,44 @@ export async function unhideDiscussionPost(input: UnhidePostInput): Promise<Acti
     revalidatePath(QUEUE);
     return result;
   }, "unhideDiscussionPost");
+}
+
+export async function hideDoubt(input: HideDoubtInput): Promise<ActionResult<ModerationResult>> {
+  return runAction(async () => {
+    const actor = await requireMentorAction();
+    const result = await hideDoubtAs(actor.id, input);
+    await audit({
+      actorId: actor.id,
+      action: "discussion.question_hidden",
+      entityType: "DoubtThread",
+      entityId: result.id,
+      sensitivity: "SECURITY",
+      metadata: { authorId: result.authorId, reason: result.reason },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(QUEUE);
+    revalidatePath("/mentor/doubts");
+    return { id: result.id, authorId: result.authorId };
+  }, "hideDoubt");
+}
+
+export async function unhideDoubt(input: UnhideDoubtInput): Promise<ActionResult<ModerationResult>> {
+  return runAction(async () => {
+    const actor = await requireMentorAction();
+    const result = await unhideDoubtAs(actor.id, input);
+    await audit({
+      actorId: actor.id,
+      action: "discussion.question_unhidden",
+      entityType: "DoubtThread",
+      entityId: result.id,
+      sensitivity: "SECURITY",
+      metadata: { authorId: result.authorId },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath(QUEUE);
+    revalidatePath("/mentor/doubts");
+    return result;
+  }, "unhideDoubt");
 }
 
 export async function markPostEditorial(input: MarkEditorialInput): Promise<ActionResult<ModerationResult>> {

@@ -157,9 +157,10 @@ export async function replyToDoubtFor(
   const { threadId, bodyMd } = replyToDoubtSchema.parse(input);
   const thread = await db.doubtThread.findUnique({
     where: { id: threadId },
-    select: { id: true, problemId: true, authorId: true },
+    select: { id: true, problemId: true, authorId: true, hiddenAt: true },
   });
   if (!thread) throw new NotFoundError("That question was not found.");
+  if (thread.hiddenAt) throw new ForbiddenError(DISCUSSION_REFUSALS.hiddenDoubt);
   const moderator = isModerator(user.role);
   if (!mayReplyToDoubt({ viewerId: user.id, askerId: thread.authorId, moderator })) {
     throw new ForbiddenError(DISCUSSION_REFUSALS.notYourDoubt);
@@ -180,10 +181,11 @@ export async function acceptAnswerFor(user: { id: string }, input: unknown): Pro
   const { replyId } = acceptAnswerSchema.parse(input);
   const reply = await db.doubtReply.findUnique({
     where: { id: replyId },
-    select: { id: true, threadId: true, authorId: true, thread: { select: { authorId: true, status: true } } },
+    select: { id: true, threadId: true, authorId: true, thread: { select: { authorId: true, status: true, hiddenAt: true } } },
   });
   if (!reply) throw new NotFoundError("That reply was not found.");
   if (reply.thread.authorId !== user.id) throw new ForbiddenError("Only the student who asked can mark the answer.");
+  if (reply.thread.hiddenAt) throw new ForbiddenError(DISCUSSION_REFUSALS.hiddenDoubt);
   if (reply.authorId === user.id) throw new ValidationError("Mark somebody else's reply as the answer, not your own.");
 
   const now = new Date();

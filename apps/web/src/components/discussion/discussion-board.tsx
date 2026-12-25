@@ -85,6 +85,18 @@ function DoubtCard({ thread }: { thread: DoubtThreadView }) {
   const [pending, startTransition] = useTransition();
   const [reporting, setReporting] = useState(false);
 
+  if (thread.hidden !== null) {
+    return (
+      <article className="rounded-2xl border border-border bg-surface p-4">
+        <Byline author={thread.author} at={thread.createdAt} mine={thread.mine} />
+        <p className="mt-2 flex items-start gap-2 rounded-xl border border-border bg-background p-3 text-sm text-text-secondary">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>{thread.hidden}</span>
+        </p>
+      </article>
+    );
+  }
+
   return (
     <article className="rounded-2xl border border-border bg-surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -102,7 +114,7 @@ function DoubtCard({ thread }: { thread: DoubtThreadView }) {
         </span>
       </div>
       <Byline author={thread.author} at={thread.createdAt} mine={thread.mine} />
-      <div className={`${HELP_PROSE} mt-2`} dangerouslySetInnerHTML={{ __html: thread.html }} />
+      <div className={`${HELP_PROSE} mt-2`} dangerouslySetInnerHTML={{ __html: thread.html ?? "" }} />
 
       {thread.replies.length > 0 && (
         <ol className="mt-3 space-y-3 border-l-2 border-border pl-3">

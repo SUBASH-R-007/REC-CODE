@@ -110,6 +110,17 @@ export type HidePostInput = z.input<typeof hidePostSchema>;
 export const unhidePostSchema = z.object({ postId: id }).strict();
 export type UnhidePostInput = z.input<typeof unhidePostSchema>;
 
+export const hideDoubtSchema = z
+  .object({
+    doubtId: id,
+    reason: body(DISCUSSION_LIMITS.moderationReason, "the student who asked is shown this."),
+  })
+  .strict();
+export type HideDoubtInput = z.input<typeof hideDoubtSchema>;
+
+export const unhideDoubtSchema = z.object({ doubtId: id }).strict();
+export type UnhideDoubtInput = z.input<typeof unhideDoubtSchema>;
+
 export const markEditorialSchema = z.object({ postId: id, editorial: z.boolean() }).strict();
 export type MarkEditorialInput = z.input<typeof markEditorialSchema>;
 

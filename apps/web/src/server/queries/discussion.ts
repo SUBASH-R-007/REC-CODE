@@ -1,5 +1,5 @@
 import "server-only";
-import type { Role } from "@recx/db";
+import type { Prisma, Role } from "@recx/db";
 import {
   hiddenNotice,
   mayReplyToDoubt,
@@ -69,9 +69,12 @@ export interface DoubtReplyView {
 
 export interface DoubtThreadView {
   id: string;
-  title: string;
+  /** Null, like `html`, when the question is hidden. */
+  title: string | null;
   author: DiscussionAuthor;
-  html: string;
+  html: string | null;
+  /** The notice shown in place of a hidden question. */
+  hidden: string | null;
   status: "OPEN" | "ANSWERED";
   createdAt: Date;
   mine: boolean;
@@ -157,6 +160,8 @@ export async function loadDiscussionPanel(
         title: true,
         bodyMd: true,
         status: true,
+        hiddenAt: true,
+        hiddenReason: true,
         createdAt: true,
         authorId: true,
         author: { select: AUTHOR_SELECT },
@@ -213,24 +218,31 @@ export async function loadDiscussionPanel(
           })),
       };
     }),
-    doubts: doubts.map((thread): DoubtThreadView => ({
-      id: thread.id,
-      title: thread.title,
-      author: authorOf(thread.author),
-      html: renderMarkdown(thread.bodyMd),
-      status: thread.status,
-      createdAt: thread.createdAt,
-      mine: thread.authorId === viewer.id,
-      mayReply: mayReplyToDoubt({ viewerId: viewer.id, askerId: thread.authorId, moderator }),
-      replies: thread.replies.map((reply) => ({
-        id: reply.id,
-        author: authorOf(reply.author, reply.byMentor),
-        html: renderMarkdown(reply.bodyMd),
-        createdAt: reply.createdAt,
-        accepted: reply.acceptedAt !== null,
-        mine: reply.authorId === viewer.id,
-      })),
-    })),
+    doubts: doubts.map((thread): DoubtThreadView => {
+      const isHidden = thread.hiddenAt !== null;
+      return {
+        id: thread.id,
+        // Nothing the asker or a replier wrote leaves the server once it is hidden.
+        title: isHidden ? null : thread.title,
+        author: authorOf(thread.author),
+        html: isHidden ? null : renderMarkdown(thread.bodyMd),
+        hidden: isHidden ? hiddenNotice(thread.hiddenReason ?? "", true) : null,
+        status: thread.status,
+        createdAt: thread.createdAt,
+        mine: thread.authorId === viewer.id,
+        mayReply: !isHidden && mayReplyToDoubt({ viewerId: viewer.id, askerId: thread.authorId, moderator }),
+        replies: isHidden
+          ? []
+          : thread.replies.map((reply) => ({
+              id: reply.id,
+              author: authorOf(reply.author, reply.byMentor),
+              html: renderMarkdown(reply.bodyMd),
+              createdAt: reply.createdAt,
+              accepted: reply.acceptedAt !== null,
+              mine: reply.authorId === viewer.id,
+            })),
+      };
+    }),
     attachable,
   };
 }
@@ -259,7 +271,7 @@ export interface OpenDoubtView {
  */
 export async function loadOpenDoubts(limit = 50): Promise<OpenDoubtView[]> {
   const rows = await db.doubtThread.findMany({
-    where: { status: "OPEN" },
+    where: { status: "OPEN", hiddenAt: null },
     orderBy: { createdAt: "asc" },
     take: limit,
     select: {
@@ -303,16 +315,25 @@ export interface ReportView {
   createdAt: Date;
   reporter: string;
   /** The reported thing, rendered for the moderator — who may always read it. */
-  target:
-    | { kind: "post"; id: string; problemSlug: string; problemTitle: string; author: string; html: string; hidden: boolean; editorialQuality: boolean }
-    | { kind: "doubt"; id: string; problemSlug: string; problemTitle: string; author: string; title: string; html: string }
-    | { kind: "gone" };
+  target: ReportTarget;
 }
+
+export type ReportTarget =
+  | { kind: "post"; id: string; problemSlug: string; problemTitle: string; author: string; html: string; hidden: boolean; editorialQuality: boolean }
+  | { kind: "doubt"; id: string; problemSlug: string; problemTitle: string; author: string; title: string; html: string; hidden: boolean }
+  | { kind: "gone" };
 
 export interface ModerationQueue {
   open: ReportView[];
-  /** Posts hidden in the last 30 days, so a decision can be looked at again. */
+  /**
+   * Reports decided "right" in the last 30 days whose post or question is
+   * still showing. Deciding a report hides nothing, and a decided one leaves
+   * the queue, so without this there is nothing left to hide it from.
+   */
+  stillShowing: Array<{ reportId: string; resolution: string; resolvedAt: Date; target: Exclude<ReportTarget, { kind: "gone" }> }>;
+  /** Posts and questions hidden in the last 30 days, so a decision can be looked at again. */
   recentlyHidden: Array<{
+    kind: "post" | "doubt";
     id: string;
     problemSlug: string;
     problemTitle: string;
@@ -324,10 +345,65 @@ export interface ModerationQueue {
   decidedLast30Days: number;
 }
 
+const PROBLEM_LINK = { select: { slug: true, title: true } } as const;
+
+const REPORT_TARGET_SELECT = {
+  post: {
+    select: {
+      id: true,
+      bodyMd: true,
+      status: true,
+      editorialQuality: true,
+      author: { select: AUTHOR_SELECT },
+      problem: PROBLEM_LINK,
+    },
+  },
+  doubt: {
+    select: { id: true, title: true, bodyMd: true, hiddenAt: true, author: { select: AUTHOR_SELECT }, problem: PROBLEM_LINK },
+  },
+} as const;
+
+type ReportedRow = Prisma.ContentReportGetPayload<{ select: typeof REPORT_TARGET_SELECT }>;
+
+function targetOf({ post, doubt }: ReportedRow): ReportTarget {
+  if (post) {
+    return {
+      kind: "post",
+      id: post.id,
+      problemSlug: post.problem.slug,
+      problemTitle: post.problem.title,
+      author: authorOf(post.author).name,
+      html: renderMarkdown(post.bodyMd),
+      hidden: post.status === "HIDDEN",
+      editorialQuality: post.editorialQuality,
+    };
+  }
+  if (doubt) {
+    return {
+      kind: "doubt",
+      id: doubt.id,
+      problemSlug: doubt.problem.slug,
+      problemTitle: doubt.problem.title,
+      author: authorOf(doubt.author).name,
+      title: doubt.title,
+      html: renderMarkdown(doubt.bodyMd),
+      hidden: doubt.hiddenAt !== null,
+    };
+  }
+  return { kind: "gone" };
+}
+
 export async function loadModerationQueue(): Promise<ModerationQueue> {
   const since = new Date(Date.now() - 30 * 86_400_000);
-  const problem = { select: { slug: true, title: true } } as const;
-  const [reports, hidden, decided] = await Promise.all([
+  const hiddenSelect = {
+    id: true,
+    hiddenReason: true,
+    hiddenAt: true,
+    author: { select: AUTHOR_SELECT },
+    hiddenBy: { select: AUTHOR_SELECT },
+    problem: PROBLEM_LINK,
+  } as const;
+  const [reports, upheld, hiddenPosts, hiddenDoubts, decided] = await Promise.all([
     db.contentReport.findMany({
       where: { status: "OPEN" },
       orderBy: { createdAt: "asc" },
@@ -338,83 +414,73 @@ export async function loadModerationQueue(): Promise<ModerationQueue> {
         detail: true,
         createdAt: true,
         reporter: { select: AUTHOR_SELECT },
-        post: {
-          select: {
-            id: true,
-            bodyMd: true,
-            status: true,
-            editorialQuality: true,
-            author: { select: AUTHOR_SELECT },
-            problem,
-          },
-        },
-        doubt: {
-          select: { id: true, title: true, bodyMd: true, author: { select: AUTHOR_SELECT }, problem },
-        },
+        ...REPORT_TARGET_SELECT,
       },
+    }),
+    db.contentReport.findMany({
+      where: {
+        status: "UPHELD",
+        resolvedAt: { gte: since },
+        OR: [{ post: { status: "VISIBLE" } }, { doubt: { hiddenAt: null } }],
+      },
+      orderBy: { resolvedAt: "desc" },
+      take: 50,
+      select: { id: true, resolution: true, resolvedAt: true, ...REPORT_TARGET_SELECT },
     }),
     db.discussionPost.findMany({
       where: { status: "HIDDEN", hiddenAt: { gte: since } },
       orderBy: { hiddenAt: "desc" },
       take: 50,
-      select: {
-        id: true,
-        hiddenReason: true,
-        hiddenAt: true,
-        author: { select: AUTHOR_SELECT },
-        hiddenBy: { select: AUTHOR_SELECT },
-        problem,
-      },
+      select: hiddenSelect,
+    }),
+    db.doubtThread.findMany({
+      where: { hiddenAt: { gte: since } },
+      orderBy: { hiddenAt: "desc" },
+      take: 50,
+      select: hiddenSelect,
     }),
     db.contentReport.count({ where: { status: { not: "OPEN" }, resolvedAt: { gte: since } } }),
   ]);
 
-  return {
-    open: reports.map((report): ReportView => {
-      const base = { id: report.id, reason: report.reason, detail: report.detail, createdAt: report.createdAt };
-      const reporter = authorOf(report.reporter).name;
-      if (report.post) {
-        return {
-          ...base,
-          reporter,
-          target: {
-            kind: "post",
-            id: report.post.id,
-            problemSlug: report.post.problem.slug,
-            problemTitle: report.post.problem.title,
-            author: authorOf(report.post.author).name,
-            html: renderMarkdown(report.post.bodyMd),
-            hidden: report.post.status === "HIDDEN",
-            editorialQuality: report.post.editorialQuality,
-          },
-        };
-      }
-      if (report.doubt) {
-        return {
-          ...base,
-          reporter,
-          target: {
-            kind: "doubt",
-            id: report.doubt.id,
-            problemSlug: report.doubt.problem.slug,
-            problemTitle: report.doubt.problem.title,
-            author: authorOf(report.doubt.author).name,
-            title: report.doubt.title,
-            html: renderMarkdown(report.doubt.bodyMd),
-          },
-        };
-      }
-      return { ...base, reporter, target: { kind: "gone" } };
+  const open = reports.map(
+    (report): ReportView => ({
+      id: report.id,
+      reason: report.reason,
+      detail: report.detail,
+      createdAt: report.createdAt,
+      reporter: authorOf(report.reporter).name,
+      target: targetOf(report),
     }),
-    recentlyHidden: hidden.map((post) => ({
-      id: post.id,
-      problemSlug: post.problem.slug,
-      problemTitle: post.problem.title,
-      author: authorOf(post.author).name,
-      reason: post.hiddenReason ?? "",
-      hiddenAt: post.hiddenAt!,
-      hiddenBy: post.hiddenBy ? authorOf(post.hiddenBy).name : "a moderator",
-    })),
+  );
+
+  // Once each: reported twice is one thing to hide, and one still waiting above is decided there.
+  const listed = new Set(open.flatMap((r) => (r.target.kind === "gone" ? [] : [r.target.id])));
+  const stillShowing: ModerationQueue["stillShowing"] = [];
+  for (const report of upheld) {
+    const target = targetOf(report);
+    if (target.kind === "gone" || listed.has(target.id)) continue;
+    listed.add(target.id);
+    stillShowing.push({ reportId: report.id, resolution: report.resolution ?? "", resolvedAt: report.resolvedAt!, target });
+  }
+
+  return {
+    open,
+    stillShowing,
+    recentlyHidden: [
+      ...hiddenPosts.map((row) => ({ kind: "post" as const, row })),
+      ...hiddenDoubts.map((row) => ({ kind: "doubt" as const, row })),
+    ]
+      .sort((a, b) => b.row.hiddenAt!.getTime() - a.row.hiddenAt!.getTime())
+      .map(({ kind, row }) => ({
+        kind,
+        id: row.id,
+        problemSlug: row.problem.slug,
+        problemTitle: row.problem.title,
+        author: authorOf(row.author).name,
+        reason: row.hiddenReason ?? "",
+        hiddenAt: row.hiddenAt!,
+        hiddenBy: row.hiddenBy ? authorOf(row.hiddenBy).name : "a moderator",
+      })),
     decidedLast30Days: decided,
   };
 }

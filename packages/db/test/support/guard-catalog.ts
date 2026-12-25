@@ -1350,6 +1350,12 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
   ).map(([name, table]) => ({ name, table, migration: "20261030170000_phase12d_discussion" })),
   ...(
     [
+      ["DoubtThread_hidden_pair_check", "DoubtThread"],
+      ["DoubtThread_hidden_reason_size_check", "DoubtThread"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261225160000_hide_questions" })),
+  ...(
+    [
       // The archive's rows are a public claim about a named company, so
       // each CHECK holds up something a reader is told about one.
       ["InterviewExperience_decided_pair_check", "InterviewExperience"],
