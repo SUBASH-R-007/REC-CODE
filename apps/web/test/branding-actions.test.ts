@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
   actor: { id: "super_1", role: "SUPER_ADMIN" as string, firstName: "S", lastName: "A" },
   upserts: [] as Array<Record<string, unknown>>,
   audit: vi.fn(),
-  revalidateBrand: vi.fn(),
 }));
 
 vi.mock("@recx/design/derive", async (importActual) => {
@@ -68,7 +67,6 @@ vi.mock("@/lib/db", () => {
 });
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 vi.mock("@/lib/ip", () => ({ requestIpHash: async () => "iphash" }));
-vi.mock("@/lib/brand/theme", () => ({ revalidateBrand: h.revalidateBrand }));
 
 const { previewBrandTheme, saveBrandTheme } = await import("@/server/actions/super-branding");
 const { REC_PURPLE_PALETTE } = await import("@recx/design/presets");
@@ -78,7 +76,6 @@ const REASON = "Align with the college's new brand guide";
 beforeEach(() => {
   h.upserts.length = 0;
   h.audit.mockClear();
-  h.revalidateBrand.mockClear();
   h.actor.role = "SUPER_ADMIN";
 });
 
@@ -116,10 +113,9 @@ describe("saveBrandTheme", () => {
     if (!result.ok) expect(result.error).toMatch(/contrast check/);
     expect(h.upserts).toEqual([]);
     expect(h.audit).not.toHaveBeenCalled();
-    expect(h.revalidateBrand).not.toHaveBeenCalled();
   });
 
-  it("saves, bumps the version, revalidates the brand and audits the previous theme", async () => {
+  it("saves, bumps the version and audits the previous theme", async () => {
     const result = await saveBrandTheme({
       theme: { presetKey: "teal", brandSeed: "#0f766e", accentSeed: "#b45309", radius: "1rem" },
       reason: REASON,
@@ -129,7 +125,6 @@ describe("saveBrandTheme", () => {
     const upsert = h.upserts[0] as { update: Record<string, unknown> };
     expect(upsert.update).toMatchObject({ presetKey: "teal", radius: "1rem", paletteVersion: { increment: 1 }, updatedById: "super_1" });
     expect(String(upsert.update.css)).not.toMatch(/--(success|warning|danger|info)\b/);
-    expect(h.revalidateBrand).toHaveBeenCalledTimes(1);
     expect(h.audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "settings.brand.updated",

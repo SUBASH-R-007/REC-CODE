@@ -43,8 +43,7 @@ export async function hasLiveSession(token: string | undefined): Promise<boolean
 let lastWarnAt = 0;
 
 /**
- * The active brand, read per request (the sign-in page is not hot: one
- * primary-key read per sign-in view). Same rules as getBrand() in
+ * The active brand, read per request like getBrand() in
  * src/lib/brand/theme.ts: the build never touches the database, and a
  * missing row or an unreachable database yields the REC purple fallback.
  */

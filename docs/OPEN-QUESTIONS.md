@@ -164,8 +164,10 @@ LeetCode, GeeksforGeeks, InterviewBit or anywhere else.
 - Statement markdown: raw HTML is rendered as inert text; h1/h2 are demoted;
   no images in Phase 1.
 - `revalidateTag('platform-theme')` clears only the replica that handled the
-  save. With two web replicas this needs a shared cache handler or a
-  broadcast — *Phase 10*.
+  save. *Resolved 2026-12-25*, after it happened in production (every refresh
+  could switch between two colours): the theme is no longer cached across
+  requests. The other tagged caches expire within 60 seconds, and
+  `tests/repo/cache-keys.test.ts` refuses a new one without a time limit.
 
 ### Design system
 - **The required contrast pairs cannot all be met with the spec's literal

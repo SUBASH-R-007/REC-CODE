@@ -7,7 +7,7 @@ import { REC_PURPLE_PALETTE } from "@recx/design/presets";
  * No `server-only` import: the Pages Router sign-in page (src/lib/pages-server.ts)
  * uses them too, and Next refuses `server-only` in a pages/ import graph.
  * App Router code imports them through ./fallback, which keeps that guard.
- * src/lib/brand/theme.ts wraps them with the cached PlatformTheme read.
+ * src/lib/brand/theme.ts wraps them with the PlatformTheme read.
  */
 
 export interface Brand {

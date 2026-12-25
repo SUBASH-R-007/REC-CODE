@@ -16,7 +16,6 @@ import {
 import { audit } from "@/lib/audit";
 import { requireSuperAdmin } from "@/lib/auth/guards";
 import { PLATFORM_THEME_ID } from "@/lib/brand/brand-core";
-import { revalidateBrand } from "@/lib/brand/theme";
 import { db } from "@/lib/db";
 import { ValidationError, runAction, type ActionResult } from "@/lib/errors";
 import { requestIpHash } from "@/lib/ip";
@@ -158,7 +157,6 @@ export async function saveBrandTheme(
       },
       ipHash: await requestIpHash(),
     });
-    revalidateBrand();
     return { paletteVersion: saved.paletteVersion };
   }, "saveBrandTheme");
 }

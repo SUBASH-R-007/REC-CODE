@@ -35,10 +35,6 @@ const WEB_SRC = "apps/web/src";
  */
 const CACHED_READS: ReadonlyArray<{ file: string; why: string }> = [
   {
-    file: "apps/web/src/lib/brand/theme.ts",
-    why: "the single PlatformTheme row — the same bytes for every visitor, revalidated when a super admin saves it",
-  },
-  {
     file: "apps/web/src/server/queries/judge-languages.ts",
     why: "the enabled LanguageConfig rows: public toolchain facts, no user, node, problem or test data",
   },
@@ -195,6 +191,32 @@ describe("a tag nobody revalidates is not a cache tag", () => {
     }
     expect(tagged.length, "no cache tags found at all — this fence checked nothing").toBeGreaterThanOrEqual(3);
     expect([...new Set(tagged)].filter((tag) => !revalidated.has(tag))).toEqual([]);
+  });
+});
+
+describe("a cache that can go stale has a time limit", () => {
+  /**
+   * `revalidateTag` reaches only the process that calls it, and production
+   * runs two web replicas. The brand theme was cached under a tag with no
+   * time limit, so after a save one replica served the new colours and the
+   * other the old ones, for good (2026-12-25).
+   *
+   * The one entry that may live without a limit is a problem version's
+   * content: its key carries the version, so it cannot be wrong.
+   */
+  const unlimited = (code: string) => cachedCalls(code).filter((call) => !/revalidate:\s*[A-Z\d]/.test(call.text));
+
+  it("only the content keyed by version goes without one", () => {
+    const found = webFiles().flatMap((rel) => {
+      const { code } = lexSource(readRepoFile(rel));
+      return unlimited(code).map((call) => `${rel} ${/const (\w+)[^;]*$/.exec(code.slice(0, call.at))?.[1]}`);
+    });
+    expect(found).toEqual(["apps/web/src/server/queries/problems.ts readWorkspaceContent"]);
+  });
+
+  it("mutation check: a tag alone is not a limit", () => {
+    expect(unlimited("const a = unstable_cache(async () => 1, [k], { tags: [T] });")).toHaveLength(1);
+    expect(unlimited("const a = unstable_cache(async () => 1, [k], { tags: [T], revalidate: 60 });")).toHaveLength(0);
   });
 });
 
