@@ -120,11 +120,12 @@ describe("holding the WSL2 distribution open", () => {
  * `net::ERR_EMPTY_RESPONSE` — on that run, the global setup's very first
  * navigation, before a single assertion.
  *
- * `openPage()` retries that and only that. The rule is only useful if it
+ * `openPage()` retries that, and two timeouts. The rule is only useful if it
  * holds everywhere, and a `page.goto` added later would pass locally and
  * fail a run weeks afterwards, so the rule is a test rather than a note.
+ * A POST sent without a page has the same problem, and its own helper.
  */
-describe("every navigation in the end-to-end suite", () => {
+describe("every navigation and POST in the end-to-end suite", () => {
   const NAV = /\.goto\(/;
   /** The helper is where the one real `page.goto` lives. */
   const HELPER = "apps/web/e2e/support/page.ts";
@@ -143,14 +144,29 @@ describe("every navigation in the end-to-end suite", () => {
     ).toEqual([]);
   });
 
-  it("has the helper, and what the helper retries excludes timeouts", () => {
-    const helper = readRepoFile(HELPER);
-    expect(helper).toMatch(/export async function openPage/);
+  it("sends no write with a bare request.post() and the like", () => {
+    const WRITE = /\.(post|put|patch|delete)\(/;
+    const RETRY = "apps/web/e2e/support/restart.ts";
+    expect("await page.request.post(path)").toMatch(WRITE);
+    const offenders = findFiles({ under: ["apps/web/e2e"], extensions: [".ts"] })
+      .filter((rel) => rel !== RETRY)
+      .flatMap((rel) =>
+        readRepoFile(rel)
+          .split("\n")
+          .map((line, index) => `${rel}:${index + 1}: ${line.trim()}`)
+          .filter((line) => WRITE.test(line)),
+      );
+    expect(offenders, `use postRefused(request, …) from ${RETRY} (apps/web/e2e/README.md)`).toEqual([]);
+  });
+
+  it("has the helper, and what counts as the server going away excludes timeouts", () => {
+    expect(readRepoFile(HELPER)).toMatch(/export async function openPage/);
+    const helper = readRepoFile("apps/web/e2e/support/restart.ts");
     // Only the retry PREDICATE is asserted, not the whole file: other
     // helpers here pass `timeout` options legitimately. A retry that
     // swallowed timeouts would turn a slow page — a finding — into a pass.
     const predicate = /const SERVER_WENT_AWAY =\s*([\s\S]*?);/.exec(helper)?.[1] ?? "";
-    expect(predicate, "openPage must gate its retry on a named pattern").not.toBe("");
+    expect(predicate, "the retry must be gated on a named pattern").not.toBe("");
     expect(predicate).toMatch(/ERR_EMPTY_RESPONSE/);
     expect(predicate).not.toMatch(/timeout|timed out|ERR_TIMED/i);
   });

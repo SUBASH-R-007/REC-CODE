@@ -78,7 +78,7 @@ server's routes: the student pages, and for staff `/admin`, `/admin/problems`,
 | `SEED_STUDENT_PASSWORD`, `SEED_ADMIN_PASSWORD` | — | seed passwords (environment or `apps/web/.env.local`) |
 | account overrides | see Accounts | |
 
-## Navigating: always `openPage`, never `page.goto`
+## Navigating: always `openPage`, never `page.goto`; a POST: `postRefused`
 
 Every navigation in this suite goes through `openPage(page, path)` from
 `support/page.ts`. `next dev` restarts itself when it approaches its memory
@@ -89,14 +89,23 @@ lifecycle, not the application's behaviour, and it cost a whole CI run
 (docs/RUNBOOK.md §3, 2026-10-21) by killing the global setup's first
 `page.goto` before any assertion had run.
 
-`openPage` retries **only** connection-level failures — empty response,
-refused, reset — and only while its budget lasts (180 s on CI, 60 s
-locally). Everything else is rethrown as it is. In particular a navigation
-**timeout** is never retried: a page that takes too long to arrive is a
-finding, and no helper here may turn a finding into a pass.
+`openPage` retries connection-level failures — empty response, refused,
+reset — while its budget lasts (180 s on CI, 60 s locally). One attempt may
+take 60 s, and a **timeout** is retried twice and no more, because a
+navigation caught by a restart can hang instead of failing: a page that
+really hangs hangs every time and still fails. Everything else is rethrown as
+it is.
 
-So: a new spec calls `openPage`, and `page.goto` in a spec is a mistake —
-it will pass locally and fail a run eventually.
+A request sent without a page (`page.request.post`) has the same problem, and
+inherits the 20 s action timeout, which a stalled development server can
+outlast. `postRefused(request, path, options)` from `support/restart.ts` has
+the same rules. It may send the request twice, so it
+is only for a POST the server must refuse. An answer is never retried,
+whatever its status.
+
+So: a new spec calls these, and `page.goto` or `request.post` in a spec is a
+mistake — it will pass locally and fail a run eventually. Both are refused by
+`tests/repo/dev-stack.test.ts`.
 
 ## Running it locally
 

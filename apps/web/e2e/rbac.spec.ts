@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ACCOUNTS, type AccountKey } from "./support/accounts";
 import { contextAs, expectLandedOn, signInWithForm, signedOutContext } from "./support/session";
 import { openPage, settle } from "./support/page";
+import { postRefused } from "./support/restart";
 
 /**
  * Phase 4 RBAC, end to end against the running stack (no judge needed):
@@ -250,10 +251,9 @@ test.describe("a super-admin", () => {
       });
 
       await test.step("a draft save is refused with the read-only message", async () => {
-        const response = await page.request.post("/api/drafts", {
+        const response = await postRefused(page.request, "/api/drafts", {
           headers: { "content-type": "text/plain;charset=UTF-8" },
           data: JSON.stringify({ slug: "two-sum", language: "py312", source: "print(1)", updatedAt: Date.now() }),
-          maxRedirects: 0,
         });
         expect(response.status(), "POST /api/drafts while impersonating").toBe(403);
         expect(((await response.json()) as { error?: string }).error).toBe(READ_ONLY_MESSAGE);
@@ -300,19 +300,17 @@ test.describe("POST /api/admin/problems/import", () => {
     const anon = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
     try {
       // Cross-site (a browser would send Fetch-Metadata): refused before anything else.
-      const crossSite = await anon.post("/api/admin/problems/import", {
+      const crossSite = await postRefused(anon, "/api/admin/problems/import", {
         headers: { "content-type": "application/zip", "sec-fetch-site": "cross-site", origin: "https://elsewhere.example" },
         data: zip,
-        maxRedirects: 0,
       });
       expect(crossSite.status(), "signed out + cross-site").toBe(403);
       expect(await crossSite.text()).not.toContain("importId");
 
       // Same origin but no session: the staff guard refuses (401 = "sign in first").
-      const signedOut = await anon.post("/api/admin/problems/import", {
+      const signedOut = await postRefused(anon, "/api/admin/problems/import", {
         headers: { "content-type": "application/zip" },
         data: zip,
-        maxRedirects: 0,
       });
       expect(signedOut.status(), "signed out, same origin").toBe(401);
       expect(await signedOut.text()).not.toContain("importId");
@@ -323,10 +321,9 @@ test.describe("POST /api/admin/problems/import", () => {
     // A signed-in student: forbidden.
     const context = await contextAs(browser, "student");
     try {
-      const asStudent = await context.request.post("/api/admin/problems/import", {
+      const asStudent = await postRefused(context.request, "/api/admin/problems/import", {
         headers: { "content-type": "application/zip" },
         data: zip,
-        maxRedirects: 0,
       });
       expect(asStudent.status(), "a student").toBe(403);
       expect(await asStudent.text()).not.toContain("importId");
