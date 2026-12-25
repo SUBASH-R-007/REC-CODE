@@ -129,6 +129,27 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
     });
   });
 
+  describe("a hidden question names who hid it and why", () => {
+    const hidden = { hiddenById: "", hiddenReason: "Names another student in the question.", hiddenAt: new Date() };
+
+    it("accepts all three together, whether or not it was answered", async () => {
+      expect((await doubt({ ...hidden, hiddenById: otherId })).status).toBe("OPEN");
+      const answered = await doubt({ ...hidden, hiddenById: otherId, status: "ANSWERED", answeredAt: new Date() });
+      expect(answered.status).toBe("ANSWERED");
+    });
+
+    it("refuses any one of them missing, and a reason too short to explain anything", async () => {
+      for (const missing of ["hiddenById", "hiddenReason", "hiddenAt"]) {
+        expect(await refused(() => doubt({ ...hidden, hiddenById: otherId, [missing]: null })), missing).toMatch(
+          /DoubtThread_hidden_pair_check/,
+        );
+      }
+      expect(await refused(() => doubt({ ...hidden, hiddenById: otherId, hiddenReason: "no" }))).toMatch(
+        /DoubtThread_hidden_reason_size_check/,
+      );
+    });
+  });
+
   describe("bodies are bounded", () => {
     it("refuses a post too short to be worth reading, and one past the cap", async () => {
       expect(await refused(() => post({ bodyMd: SHORT }))).toMatch(/DiscussionPost_body_size_check/);

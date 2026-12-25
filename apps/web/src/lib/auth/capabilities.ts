@@ -1417,7 +1417,13 @@ export const MENTOR_CAPABILITIES = deepFreeze([
     key: "mentor.discussion.moderate",
     label: "Moderate discussion",
     roles: MENTOR,
-    actions: ["moderation#hideDiscussionPost", "moderation#unhideDiscussionPost", "moderation#resolveContentReport"],
+    actions: [
+      "moderation#hideDiscussionPost",
+      "moderation#unhideDiscussionPost",
+      "moderation#hideDoubt",
+      "moderation#unhideDoubt",
+      "moderation#resolveContentReport",
+    ],
     pages: ["app/mentor/moderation/page.tsx"],
   },
   {

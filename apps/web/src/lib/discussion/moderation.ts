@@ -1,7 +1,14 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
-import { hidePostSchema, markEditorialSchema, resolveReportSchema, unhidePostSchema } from "@/lib/discussion/schema";
+import {
+  hideDoubtSchema,
+  hidePostSchema,
+  markEditorialSchema,
+  resolveReportSchema,
+  unhideDoubtSchema,
+  unhidePostSchema,
+} from "@/lib/discussion/schema";
 
 /**
  * Moderation (Phase 12d), TA_MENTOR / ADMIN / SUPER_ADMIN.
@@ -56,6 +63,42 @@ export async function unhidePostAs(_moderatorId: string, input: unknown): Promis
     data: { status: "VISIBLE", hiddenById: null, hiddenReason: null, hiddenAt: null },
   });
   return { id: post.id, authorId: post.authorId };
+}
+
+/**
+ * Hide a question, with its replies: the replies quote it. Its place stays,
+ * with the reason, and OPEN or ANSWERED is kept for when it is shown again.
+ */
+export async function hideDoubtAs(moderatorId: string, input: unknown): Promise<ModerationResult & { reason: string }> {
+  const { doubtId, reason } = hideDoubtSchema.parse(input);
+  const thread = await db.doubtThread.findUnique({
+    where: { id: doubtId },
+    select: { id: true, authorId: true, hiddenAt: true },
+  });
+  if (!thread) throw new NotFoundError("That question was not found.");
+  if (thread.hiddenAt !== null) throw new ValidationError("That question is already hidden.");
+
+  await db.doubtThread.update({
+    where: { id: thread.id },
+    data: { hiddenById: moderatorId, hiddenReason: reason, hiddenAt: new Date() },
+  });
+  return { id: thread.id, authorId: thread.authorId, reason };
+}
+
+export async function unhideDoubtAs(_moderatorId: string, input: unknown): Promise<ModerationResult> {
+  const { doubtId } = unhideDoubtSchema.parse(input);
+  const thread = await db.doubtThread.findUnique({
+    where: { id: doubtId },
+    select: { id: true, authorId: true, hiddenAt: true },
+  });
+  if (!thread) throw new NotFoundError("That question was not found.");
+  if (thread.hiddenAt === null) throw new ValidationError("That question is not hidden.");
+
+  await db.doubtThread.update({
+    where: { id: thread.id },
+    data: { hiddenById: null, hiddenReason: null, hiddenAt: null },
+  });
+  return { id: thread.id, authorId: thread.authorId };
 }
 
 /**

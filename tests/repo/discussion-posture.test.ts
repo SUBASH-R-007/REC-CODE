@@ -126,6 +126,9 @@ describe("hidden, never deleted", () => {
     const moderation = readRepoFile("apps/web/src/lib/discussion/moderation.ts");
     expect(moderation).toContain('status: "HIDDEN", hiddenById: moderatorId, hiddenReason: reason');
     expect(moderation).toContain('status: "VISIBLE", hiddenById: null, hiddenReason: null, hiddenAt: null');
+    // A question keeps its OPEN or ANSWERED status, so only the three move.
+    expect(moderation).toContain("data: { hiddenById: moderatorId, hiddenReason: reason, hiddenAt: new Date() }");
+    expect(moderation).toContain("data: { hiddenById: null, hiddenReason: null, hiddenAt: null }");
   });
 });
 
