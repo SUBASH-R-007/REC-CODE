@@ -225,16 +225,56 @@ export function rankSolution(input: StandingInput): StandingOutcome {
 }
 
 /**
- * "Faster than 78% of the 142 accepted C++ solutions here."
+ * The share beaten as the whole number a student reads.
  *
  * Never 100%: with the mid-rank definition the fastest solution in a
  * population of 500 computes to 99.9%, and rounding that up would tell a
  * student they are faster than a population they are a member of. The best
- * reading this sentence can carry is 99%.
+ * reading this can carry is 99%.
  */
+export function beatenPercent(standing: MetricStanding): number {
+  return Math.min(99, Math.round(standing.betterThan * 100));
+}
+
+/** "Faster than 78% of the 142 accepted C++ solutions here." */
 export function standingSentence(standing: MetricStanding, verb: string, languageLabel: string): string {
-  const percent = Math.min(99, Math.round(standing.betterThan * 100));
-  return `${verb} than ${percent}% of the ${standing.population} accepted ${languageLabel} solutions here.`;
+  return `${verb} than ${beatenPercent(standing)}% of the ${standing.population} accepted ${languageLabel} solutions here.`;
+}
+
+export interface MetricSummary {
+  /** This submission's own reading, in the metric's unit. */
+  readonly mine: number;
+  /** `beatenPercent` of the full standing. */
+  readonly percent: number;
+  /** Nobody else's accepted solution has a better reading. A tie counts. */
+  readonly best: boolean;
+  readonly bands: readonly StandingBand[];
+}
+
+/**
+ * A standing cut down to what the results console shows beside a fresh
+ * verdict: the two percentages and the two distributions. The median and the
+ * growth spread stay on the submission page.
+ */
+export type StandingSummary =
+  | { readonly ranked: true; readonly peers: number; readonly time: MetricSummary; readonly space: MetricSummary }
+  | { readonly ranked: false; readonly peers: number; readonly needed: number };
+
+const metricSummary = (standing: MetricStanding): MetricSummary => ({
+  mine: standing.mine,
+  percent: beatenPercent(standing),
+  best: standing.mine <= standing.best,
+  bands: standing.bands,
+});
+
+export function summarizeStanding(outcome: StandingOutcome): StandingSummary {
+  if (!outcome.ranked) return { ranked: false, peers: outcome.peers, needed: MIN_RANKED_PEERS };
+  return {
+    ranked: true,
+    peers: outcome.peers,
+    time: metricSummary(outcome.time),
+    space: metricSummary(outcome.space),
+  };
 }
 
 /** What a student reads instead of a position. */

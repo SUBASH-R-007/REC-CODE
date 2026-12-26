@@ -12,6 +12,7 @@ import {
   ResultSummary,
   TestResults,
 } from "@/components/workspace/result-view";
+import { StandingPanel } from "@/components/workspace/standing-summary";
 
 export { HIDDEN_TEST_NOTE, WA_NOTE, WA_NOTES } from "@/components/workspace/result-view";
 
@@ -226,6 +227,12 @@ export function ResultPanel({
       )}
 
       <ResultSummary view={view} />
+
+      {/* Practice only, like the link at the foot: a sitting passes no slug.
+          An output-only answer ran nothing, so it has no time to compare. */}
+      {view.kind === "submission" && view.verdict === "AC" && problemSlug !== undefined && view.ioMode !== "OUTPUT_ONLY" && (
+        <StandingPanel submissionId={view.id} languageLabel={view.languageLabel} />
+      )}
 
       <CompileOutput view={view} />
 

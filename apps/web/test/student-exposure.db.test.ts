@@ -1593,6 +1593,10 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
     "api/runs/[id]/stream/route.ts#GET": { call: call(() => studentRequest(`/api/runs/${ids.run}/stream`), () => params({ id: ids.run })), status: [200] },
     "api/search/route.ts#GET": { call: call(() => studentRequest(`/api/search?q=${encodeURIComponent(`Exposure ${tag}`)}`)), status: [200] },
     "api/submissions/[id]/route.ts#GET": { call: call(() => studentRequest(`/api/submissions/${ids.submission}`), () => params({ id: ids.submission })), status: [200] },
+    "api/submissions/[id]/standing/route.ts#GET": {
+      call: call(() => studentRequest(`/api/submissions/${ids.submission}/standing`), () => params({ id: ids.submission })),
+      status: [200],
+    },
     "api/submissions/[id]/stream/route.ts#GET": {
       call: call(() => studentRequest(`/api/submissions/${ids.submission}/stream`), () => params({ id: ids.submission })),
       status: [200],

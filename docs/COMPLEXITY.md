@@ -396,6 +396,17 @@ half of this that a threshold cannot fix.
 
 ## 11. Reading one in practice
 
+**In the console, straight after an accepted Submit** (December 2026): a Time
+card and a Memory card, each with this run's reading and "Beats 78%", and the
+distribution of whichever card is selected with this run's column marked.
+These are the same percentages and bands as the standings below, from
+`GET /api/submissions/[id]/standing`. Below `MIN_RANKED_PEERS` it says how many students have solved
+the problem in that language so far instead. When nobody in the comparison has
+a better reading it says so in words, because a tie at the top is mid-ranked
+and would otherwise read as a middling percentage. It is practice only: a
+sitting's console never asks, and the route answers `null` for a contest or
+assessment submission.
+
 On `/problems/<slug>/submissions/<id>`, under the verdict:
 
 * **Time** and **Memory** cards: the class, what it was measured over

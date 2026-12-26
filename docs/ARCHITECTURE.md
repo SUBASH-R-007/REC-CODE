@@ -975,6 +975,7 @@ Python process spends 20-30 ms starting before the first statement runs.
 | Reading the hidden cases' sizes, and the write | `apps/web/src/lib/judge/finalize.ts` | the ONE place allowed to; see below |
 | The peer population | `apps/web/src/server/queries/solution-standing.ts` | reads `Submission` only — no name, no id, nothing identifying comes back |
 | The surface | `apps/web/src/components/workspace/solution-profile.tsx` | a server component; the practice console links to it |
+| The "Beats 78%" cards and graph in the console | `components/workspace/standing-summary.tsx`, from `GET /api/submissions/[id]/standing` | asked for once, after an accepted verdict, so the peer query never runs for a queued job or a poll |
 | The storage | `Submission.timeComplexity`, `.spaceComplexity`, `.complexityDetail` | the class must be `GROUP BY`-able, and an estimate beside the run that earned it stays auditable |
 
 **Why the fit happens at finalise rather than on the page.** It needs each
