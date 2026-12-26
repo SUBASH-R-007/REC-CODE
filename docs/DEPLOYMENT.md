@@ -58,7 +58,7 @@ application secret and no student data: one node token and the Redis URL.
 | web ×8 | 1.2 GB each | same (`RECX_WEB_REPLICAS`) |
 | Redis | 2 GB | same |
 | scheduler | 1 GB | same |
-| Caddy | 0.5 GB | same |
+| Caddy | 2 GB | same |
 | converter | 1.5 GB | same |
 | **Judge VM** | **36 GB** | `judge-vm.sh --memory-gb 36` |
 

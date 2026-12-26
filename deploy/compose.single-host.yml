@@ -98,7 +98,9 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-    mem_limit: 512m
+    # At 512 MB it was killed, and the site with it, when 2,200 students
+    # arrived within ten seconds (docs/CAPACITY.md §6.4).
+    mem_limit: 2g
     networks: [edge, app]
     logging: *logging
 

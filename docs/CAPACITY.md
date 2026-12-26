@@ -434,10 +434,35 @@ different source so nothing came from the compile cache): **17 a second**,
 | 1,000 | 20 s | 22.6 s | 37.6 s | 60 s |
 | 2,200 | 30 s | 48.8 s | 93.0 s | 129 s |
 
+**Again the same evening, with eight replicas** on cores 0–13, links that
+load on demand (counted as two hovers per page view) and the new proxy
+settings:
+
+| Students | Pages/s | Page p50 | p95 | p99 | Errors |
+|---|---|---|---|---|---|
+| 500 | 23 | 34 ms | 53 ms | 63 ms | 0 |
+| 1,000 | 47 | 34 ms | 52 ms | 61 ms | 0 |
+| 1,500 | 72 | 34 ms | 60 ms | 93 ms | 0 |
+| 2,200 | 107 | 39 ms | 88 ms | 128 ms | 0 |
+| 2,200 arriving within 45 s, nothing cached | 97 | 57 ms | 545 ms | 1,270 ms | 0 |
+
+At 2,200 the server was a quarter busy (48 % at the peak), each replica used
+about one core, and Postgres up to one. 1,000 Run requests within 20 s,
+while the 2,200 browsed for the first part of it: all correct, 34 s from
+click to result at the median and 49 s at p95, against 23 s and 38 s with
+the site quiet. **The judge is now the slowest part.**
+
+**All 2,200 within 10 s broke the proxy.** Caddy reached its 512 MB limit,
+was killed and came back about a second later. Its memory follows the
+requests in flight, not the visitors: reproduced on a laptop with three
+replicas, 50,000 goroutines held 1.5 GB. The limit is 2 GB now, which that
+laptop survived every time where 512 MB did not. `GOMEMLIMIT` does not
+help, because the memory is in use. The 10 s rush has not been repeated on
+the live server.
+
 Not measured: exam sittings and submissions (both leave rows that can never
 be deleted), sign-ins (an audit row each; password checking alone is 160–200
-a second per replica), and **the eight-replica configuration this led to**.
-Repeat the same steps against it before trusting it with 2,200.
+a second per replica), and the college's internet link.
 
 ---
 
