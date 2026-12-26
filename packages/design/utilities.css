@@ -9,6 +9,22 @@
     var(--background);
 }
 
+/* Input, Textarea and Select. In the components layer, so a class given to one
+   field always wins: `cn` only joins names, and between two utilities the order
+   in the stylesheet decides, where w-full comes after w-40 and py-2.5 after
+   py-1. A field that asked for a smaller size used to be ignored. */
+@layer components {
+  .field-control {
+    @apply w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-text transition-colors placeholder:text-muted focus:border-primary disabled:opacity-60;
+  }
+  textarea.field-control {
+    @apply min-h-24 resize-y;
+  }
+  select.field-control {
+    @apply pr-8;
+  }
+}
+
 /* Glass surface — used selectively (headers, floating panels). */
 .glass {
   background: var(--glass);

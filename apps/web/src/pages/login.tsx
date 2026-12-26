@@ -154,7 +154,7 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
               small type (Phase 13b). The panel is `aria-hidden`, so the
               mark is decorative here -- the name is still announced from
               the footer under the form. */}
-          <CollegeLogo size="lg" decorative />
+          <CollegeLogo size="lg" surface="brand" decorative />
         </section>
 
         {/* Form panel */}

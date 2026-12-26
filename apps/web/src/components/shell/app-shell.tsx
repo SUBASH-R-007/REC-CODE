@@ -52,14 +52,12 @@ export async function AppShell({ user, children }: { user: User; children: React
         <div className="scroll-thin flex-1 overflow-y-auto px-3 pb-4 pt-2">
           <SidebarNav hidden={hidden} />
         </div>
-        <div className="border-t border-border px-3 py-3">
-          <SidebarFooterNav />
+        <div className="flex items-center justify-between gap-2 border-t border-border py-2 pl-6 pr-3">
           {/* The college's own mark rather than its name in small grey
               type (Phase 13b): this is the one place in the signed-in
               shell that says whose platform this is. */}
-          <div className="px-3 pt-3">
-            <CollegeLogo size="sm" />
-          </div>
+          <CollegeLogo size="sm" />
+          <SidebarFooterNav />
         </div>
       </aside>
 

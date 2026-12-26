@@ -12,6 +12,7 @@ import { isNavActive, type ShellNavItem } from "@/components/shell/nav";
 export function NavLink({
   href,
   match,
+  title,
   className,
   activeClassName,
   inactiveClassName,
@@ -19,6 +20,8 @@ export function NavLink({
 }: {
   href: string;
   match: ShellNavItem["match"];
+  /** Tooltip, for a link that shows only an icon. */
+  title?: string;
   className: string;
   activeClassName: string;
   inactiveClassName: string;
@@ -28,6 +31,7 @@ export function NavLink({
   return (
     <Link
       href={href as never}
+      title={title}
       aria-current={active ? "page" : undefined}
       className={`${className} ${active ? activeClassName : inactiveClassName}`}
     >
