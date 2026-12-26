@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Accessibility, CalendarClock, CircleAlert, FileUp, Megaphone, Trophy, UserX, UsersRound } from "lucide-react";
 import { ButtonLink, Card, CardHeader, EmptyState, StatCard } from "@recx/design";
 import { requireAdminScopePage } from "@/lib/auth/scope";

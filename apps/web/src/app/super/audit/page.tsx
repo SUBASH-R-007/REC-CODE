@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Search } from "lucide-react";
 import type { AuditSensitivity } from "@recx/db";
 import { Badge, Card, CardBody, CardHeader, EmptyState, Field, Input, Select } from "@recx/design";

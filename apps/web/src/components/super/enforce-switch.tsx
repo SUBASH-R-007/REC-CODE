@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Button, Field, Input } from "@recx/design";
 import { ENFORCE_CONFIRMATION, ENFORCE_REASON } from "@recx/shared";
 import { setEnforceEnabled } from "@/server/actions/super-inactivity";

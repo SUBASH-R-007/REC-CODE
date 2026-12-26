@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Accessibility, Info, ShieldAlert, UserRound } from "lucide-react";
 import { Badge, ButtonLink, Card, CardHeader, EmptyState, VerdictBadge } from "@recx/design";
 import { requireAdminScopePage, requireScopedStudentPage } from "@/lib/auth/scope";

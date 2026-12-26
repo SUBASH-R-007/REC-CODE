@@ -4,7 +4,7 @@
 #
 # The college's first deployment is one server, not the four host roles the
 # other compose files describe. This file is that server's application side:
-# Caddy, two web replicas, the scheduler, Postgres and Redis, in one project.
+# Caddy, the web replicas, the scheduler, Postgres and Redis, in one project.
 # The guide is docs/DEPLOYMENT.md; the sizing behind every number below is
 # docs/CAPACITY.md.
 #
@@ -102,12 +102,18 @@ services:
     networks: [edge, app]
     logging: *logging
 
-  # ── The web app, two replicas ───────────────────────────────────────────
+  # ── The web app, eight replicas ─────────────────────────────────────────
+  # A replica is one Node process, which renders on one core. Two of them held
+  # 500 students on a server that was 85 % idle (docs/CAPACITY.md §6.4), so
+  # the number of replicas is what decides how many students fit.
   web:
     image: ${RECX_WEB_IMAGE:?set to the application image@sha256:... — docs/DEPLOYMENT.md §4}
     restart: unless-stopped
     deploy:
-      replicas: 2
+      replicas: ${RECX_WEB_REPLICAS:-8}
+    # The cores the judge VM is NOT pinned to, so a busy site cannot slow a
+    # verdict (docs/DEPLOYMENT.md §2.2). Empty means every core.
+    cpuset: "${RECX_WEB_CPUSET:-}"
     command: ["node", "apps/web/server.js"]
     environment:
       NODE_ENV: production
@@ -137,7 +143,7 @@ services:
       # matching `ai_api_key` lines below (docs/RUNBOOK.md §2.16).
       #   AI_API_KEY_FILE: /run/secrets/ai_api_key
     volumes:
-      # Both replicas share one store; the image's `node` user (uid 1000)
+      # Every replica shares one store; the image's `node` user (uid 1000)
       # owns it (docs/DEPLOYMENT.md §5).
       - ${RECX_TESTDATA_DIR:-/srv/recx/testdata}:/srv/testdata
       - ${RECX_EXAM_BROWSER_DIR:-/srv/recx/exam-browser}:/srv/exam-browser:ro
@@ -162,7 +168,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    mem_limit: 2g
+    mem_limit: 1200m
     networks: [app, data]
     logging: *logging
 
@@ -291,8 +297,10 @@ services:
       - pg_stat_statements.track=all
       - -c
       - track_io_timing=on
-      # Two web pools of 15 (connection_limit in database_url), the
-      # scheduler, the backup timer and an operator with psql.
+      # Eight web pools of 8 (connection_limit in database_url), the
+      # scheduler, the converter, the backup timer and an operator with
+      # psql. More replicas means a smaller pool each, not a bigger number
+      # here.
       - -c
       - max_connections=100
       # Sized for the 10 GB this container is allowed (mem_limit below).

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { BookOpenCheck } from "lucide-react";
 import { Badge, Card, EmptyState, ProgressBar, pluralize } from "@recx/design";
 import { requireStudentSectionPage } from "@/lib/student-tabs";

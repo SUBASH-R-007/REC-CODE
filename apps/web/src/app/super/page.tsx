@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Activity, CheckCircle2, Eye, Inbox, Link2, ShieldAlert, XCircle } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, EmptyState, StatCard } from "@recx/design";
 import { requireSuperAdminPage } from "@/lib/auth/guards";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { cn } from "@recx/design";
 import type { LiveContestEntry } from "@/lib/contests/entry";
 

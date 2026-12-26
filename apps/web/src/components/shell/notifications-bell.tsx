@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Bell } from "lucide-react";
 import { unreadBadge, unreadLabel } from "@/components/shell/unread";
 

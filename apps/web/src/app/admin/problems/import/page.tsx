@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronRight, Download } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@recx/design";
 import { IMPORT_LIMITS } from "@recx/shared/authoring";

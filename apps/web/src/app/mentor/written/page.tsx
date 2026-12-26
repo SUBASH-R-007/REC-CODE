@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Inbox } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { WRITTEN_KIND_LABEL, WRITTEN_NOTICES, WRITTEN_PROMPT_STATUS_LABEL, formatCampusTime } from "@recx/shared";

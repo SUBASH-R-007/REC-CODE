@@ -10,6 +10,7 @@
     ".": "./src/index.ts",
     "./derive": "./src/derive.ts",
     "./presets": "./src/presets.ts",
+    "./link": "./src/components/link.tsx",
     "./tokens.css": "./tokens.css",
     "./theme.css": "./theme.css",
     "./utilities.css": "./utilities.css"

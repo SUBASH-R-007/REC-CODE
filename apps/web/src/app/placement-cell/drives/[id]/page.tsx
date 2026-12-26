@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { ELIGIBILITY_FRAMING, READINESS_TIER_LABEL, formatCampusDay } from "@recx/shared";
 import { requirePlacementPage } from "@/lib/auth/guards";

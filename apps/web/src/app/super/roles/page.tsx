@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { requireSuperAdminPage } from "@/lib/auth/guards";
 import { db } from "@/lib/db";

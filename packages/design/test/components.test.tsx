@@ -17,6 +17,7 @@ import {
   EmptyState,
   Field,
   Input,
+  Link,
   PageSkeleton,
   ProgressBar,
   ProgressRing,
@@ -206,6 +207,44 @@ describe("primitives", () => {
     const markup = renderToStaticMarkup(<EmptyState title="Empty" />);
     expect(markup).not.toContain("<img");
     expect(markup).not.toContain("aria-hidden");
+  });
+});
+
+/** What a browser does is e2e's business; this is the promise that nothing is fetched for being on screen. */
+describe("Link", () => {
+  const nextLinkProps = (props: Record<string, unknown>) => {
+    let seen: Record<string, unknown> = {};
+    function Probe() {
+      seen = (Link({ href: "/problems", children: "Problems", ...props }) as { props: Record<string, unknown> }).props;
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    return seen;
+  };
+
+  it("does not prefetch until somebody shows interest", () => {
+    expect(nextLinkProps({}).prefetch).toBe(false);
+    expect(nextLinkProps({ prefetch: true }).prefetch).toBe(false);
+  });
+
+  it("still calls the handlers it was given", () => {
+    const called: string[] = [];
+    const props = nextLinkProps({
+      onMouseEnter: () => called.push("enter"),
+      onTouchStart: () => called.push("touch"),
+      onFocus: () => called.push("focus"),
+    });
+    for (const name of ["onMouseEnter", "onTouchStart", "onFocus"]) (props[name] as (e: unknown) => void)({});
+    expect(called).toEqual(["enter", "touch", "focus"]);
+  });
+
+  it("renders a plain anchor with everything it was given", () => {
+    const markup = renderToStaticMarkup(
+      <Link href="/problems" className="x" aria-current="page">
+        Problems
+      </Link>,
+    );
+    expect(markup).toBe('<a class="x" aria-current="page" href="/problems">Problems</a>');
   });
 });
 

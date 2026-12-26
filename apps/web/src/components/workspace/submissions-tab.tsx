@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { FileCode2 } from "lucide-react";
 import { EmptyState, VerdictBadge } from "@recx/design";
 import { formatMemoryKb, formatScore, formatTimeMs } from "@/lib/judge/view";

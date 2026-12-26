@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { FileClock } from "lucide-react";
 import { Card, CardHeader, EmptyState } from "@recx/design";
 import { ROSTER_COLUMNS, ROSTER_IMPORT_LIMITS } from "@recx/shared";

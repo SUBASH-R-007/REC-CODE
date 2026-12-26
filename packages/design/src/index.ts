@@ -3,12 +3,14 @@
 
 export { Avatar } from "./components/avatar";
 export { Badge } from "./components/badge";
-export { Button, ButtonLink, type ButtonProps } from "./components/button";
+export { Button, type ButtonProps } from "./components/button";
+export { ButtonLink } from "./components/button-link";
 export { Card, CardBody, CardHeader } from "./components/card";
 export { Dialog } from "./components/dialog";
 export { Dropdown, DropdownItem } from "./components/dropdown";
 export { EmptyState } from "./components/empty-state";
 export { Field, Input, Label, Select, Textarea } from "./components/form";
+export { Link } from "./components/link";
 export { ProgressBar, ProgressRing } from "./components/progress";
 export { CardSkeleton, PageSkeleton, Skeleton } from "./components/skeleton";
 export { StatCard } from "./components/stat";

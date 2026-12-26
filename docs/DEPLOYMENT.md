@@ -9,7 +9,7 @@ Everything this guide runs is in the repository:
 
 | File | What it is |
 |---|---|
-| `deploy/compose.single-host.yml` | Caddy, two web replicas, the scheduler, Postgres 17, Redis 7 — one Compose project |
+| `deploy/compose.single-host.yml` | Caddy, eight web replicas, the scheduler, Postgres 17, Redis 7 — one Compose project |
 | `deploy/single-host/prepare-host.sh` | one-time server setup (Docker, KVM, backups, firewall forwarding, NTP for the judge) |
 | `deploy/single-host/make-secrets.sh` | generates every credential, once, into a root-only directory |
 | `deploy/single-host/recx-tools.sh` | migrations, the first super-admins, reference data, judge-node tokens, publishing problems |
@@ -27,7 +27,7 @@ the RAM, decides how many submissions are judged at once.
 ```
                         ┌─────────────────────── the server (Ubuntu 24.04, 64 GB) ───────────────────────┐
  students ──TLS 443──▶  │  Docker: project recx-prod                                                      │
-                        │    caddy ─▶ web ×2 ─┬─▶ postgres 17  (127.0.0.1:5432 only)                       │
+                        │    caddy ─▶ web ×8 ─┬─▶ postgres 17  (127.0.0.1:5432 only)                       │
                         │                     └─▶ redis 7      (192.168.122.1:6379 only, password)        │
                         │    scheduler ───────┘                                                           │
                         │                                                                                 │
@@ -55,15 +55,15 @@ application secret and no student data: one node token and the Redis URL.
 | Who | Limit | Where it is set |
 |---|---|---|
 | Postgres | 10 GB (`shared_buffers` 2 GB, `effective_cache_size` 6 GB) | `compose.single-host.yml` |
-| web ×2 | 2 GB each | same |
+| web ×8 | 1.2 GB each | same (`RECX_WEB_REPLICAS`) |
 | Redis | 2 GB | same |
 | scheduler | 1 GB | same |
 | Caddy | 0.5 GB | same |
-| Ubuntu, Docker, page cache | ~6.5 GB | — |
-| **Judge VM** | **40 GB** | `judge-vm.sh --memory-gb 40` |
+| converter | 1.5 GB | same |
+| **Judge VM** | **36 GB** | `judge-vm.sh --memory-gb 36` |
 
 A judge slot is planned at **2 GB + 4 GB for the VM** (`docs/CAPACITY.md`
-§2b), so 40 GB carries **up to 18 slots**. That is a ceiling against the worst
+§2b), so 36 GB carries **up to 16 slots**. That is a ceiling against the worst
 case the limits allow (a problem that raises its memory limit to 1 GB while a
 checker runs beside it). Ordinary problems use a few MB per slot.
 
@@ -71,7 +71,11 @@ checker runs beside it). Ordinary problems use a few MB per slot.
 
 A slot is pinned to one **physical** core. The judge VM keeps two vCPUs for
 its own OS and the worker, so **slots = judge vCPUs − 2**. The server keeps
-about four physical cores for Postgres, the web app and itself.
+the rest for the web app, Postgres and itself. Four is the least that works;
+a web replica renders on one core, so **the cores the judge does not have are
+how many students the site can hold** (`docs/CAPACITY.md` §6.4). Put them in
+`RECX_WEB_CPUSET`, so a busy site cannot slow a verdict: on the first server
+the judge is pinned to 14–31 and the web app has 0–13.
 
 `lscpu` shows the count: *Core(s) per socket × Socket(s)* is the number of
 physical cores; ignore the "CPU(s)" line, which counts SMT threads.
@@ -97,15 +101,15 @@ submissions gets the rest.
 | 12 | 8 | 6 | 4 | ~1.8 min | ~6 min |
 | **16** | **12** | **10** | **8** | **~53 s** | **~3 min** |
 | 20 | 16 | 14 | 12 | ~35 s | ~2 min |
-| **24** | **20** | **18** | **16** | **~26 s** | **~1.6 min** |
-| 32 | 20 * | 18 * | 16 | ~26 s | ~1.6 min |
+| **24** | **18** | **16** | **14** | **~30 s** | **~1.8 min** |
+| 32 | 18 * | 16 * | 14 | ~30 s | ~1.8 min |
 
-\* 18 slots is the 40 GB plan's ceiling; on 32 cores the extra cores are
+\* 16 slots is the 36 GB plan's ceiling; on 32 cores the extra cores are
 better left to the host.
 
 **Recommendation: 16 physical cores or more.** With 16, three hundred
 students submitting together all have verdicts in under a minute at the
-measured speed; with 24, in under half a minute. Below 12 cores the server
+measured speed; with 24, in about half a minute. Below 12 cores the server
 still works, but a 300-student moment queues for minutes. And as a ceiling
 on the other side: this single server can never run 300 programs *at the
 same instant* — that would need 300 slots, about fourteen 32-core judge
@@ -243,7 +247,7 @@ read -rs PW && printf '%s\n' "$PW" | sudo deploy/single-host/recx-tools.sh \
   bootstrap-admin RECSUPER02 it.admin@rajalakshmi.edu.in Firstname Lastname
 
 sudo deploy/single-host/recx-tools.sh reference-data   # 4. languages, theme, problems, badges, calendar, …
-sudo $C up -d                                          # 5. web ×2, scheduler, Caddy
+sudo $C up -d                                          # 5. web ×8, scheduler, Caddy
 ```
 
 **Step 4 is not optional.** A migrated database has no language a student
@@ -255,7 +259,7 @@ demo account and no judge node.
 Check it:
 
 ```bash
-sudo $C ps                                     # every service Up; web (healthy) ×2
+sudo $C ps                                     # every service Up; web (healthy) ×8
 curl -s https://<your-host>/api/health         # "ok":true, db up, redis up, migrations current
 ```
 
@@ -403,6 +407,15 @@ sudo $C up -d                                            # replaces web, schedul
 Not while a contest or an assessment is live (`/api/health` says
 `activeContest` / `activeAssessment`). If the release changes the judge
 protocol, rebuild the judge VM after the web app (`docs/RUNBOOK.md` §2.9).
+
+**Changing how many copies of the site run.** Set `RECX_WEB_REPLICAS` and
+`RECX_WEB_CPUSET` in `/etc/recx/single-host.env`. Each copy opens up to
+`connection_limit` database connections (at the end of the `database_url`
+file in `RECX_CREDENTIALS_DIR`), so keep copies × that number under 75; a
+server installed before 2026-12-26 still says 15 there and needs 8 for eight
+copies. Then `sudo $C up -d`. `sudo $C up -d --force-recreate caddy` after
+changing the Caddyfile: it is mounted as a file, and a replaced file is not
+seen by a running container.
 
 **Looking at it.** `sudo $C ps`, `sudo $C logs -f web`, `/api/health`;
 `/admin/judge` for the fleet; `/super/jobs` for queues and the scheduler;

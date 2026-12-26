@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, ButtonLink, EmptyState } from "@recx/design";
 import { requirePageRole } from "@/lib/auth/guards";
 import { formatCampusDateTime } from "@/lib/help/copy";

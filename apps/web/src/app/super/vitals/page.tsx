@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, Card, CardBody, CardHeader } from "@recx/design";
 import { VITALS_SAMPLE_RATE, VITAL_METRICS, campusDay, type VitalMetric } from "@recx/shared";
 import { requireSuperAdminPage } from "@/lib/auth/guards";

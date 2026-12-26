@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ArrowRight, Megaphone, TriangleAlert } from "lucide-react";
 import { Badge, cn } from "@recx/design";
 import type { ActiveAnnouncement } from "@/server/queries/announcements";

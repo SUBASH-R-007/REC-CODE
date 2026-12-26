@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { EmptyState } from "@recx/design";
 import { formatCampusDay } from "@recx/shared";
 import { requirePlacementPage } from "@/lib/auth/guards";

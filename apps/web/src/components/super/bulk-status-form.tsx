@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { Users } from "lucide-react";
 import { Badge, Button, Field, Select, useToast } from "@recx/design";

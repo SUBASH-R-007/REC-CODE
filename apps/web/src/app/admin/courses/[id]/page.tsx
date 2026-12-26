@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { EyeOff, FileText, GraduationCap, ListChecks, PlayCircle, SquareCode, Users } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader } from "@recx/design";

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Accessibility } from "lucide-react";
 import type { AccommodationStatus } from "@recx/db";
 import { Card, EmptyState, cn } from "@recx/design";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { Button, Field, Input, Select, cn, useToast } from "@recx/design";
 import { NOTE_MAX_BYTES, NOTE_TITLE_MAX, formatNoteSize, utf8ByteLength } from "@/components/notes/limits";

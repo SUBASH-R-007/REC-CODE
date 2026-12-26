@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "@recx/design";
 import { FULL_ROW_HIDDEN_SELF, FULL_ROW_VIEWER, type FullBoardRow } from "@/components/leaderboard/model";

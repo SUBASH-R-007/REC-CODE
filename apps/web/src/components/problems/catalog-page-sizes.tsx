@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { cn } from "@recx/design";
 import { CATALOG_PAGE_SIZES, pageSizeHref, type CatalogFilters } from "@/components/problems/catalog-filters";
 

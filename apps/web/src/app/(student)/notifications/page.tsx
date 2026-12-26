@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Award, Bell, CalendarCheck, Flame, Megaphone, Trophy, type LucideIcon } from "lucide-react";
 import { ButtonLink, Card, EmptyState, cn, pluralize } from "@recx/design";
 import { requireUser } from "@/lib/auth/guards";

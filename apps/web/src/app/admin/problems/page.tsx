@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { EyeOff, FilePlus2, GraduationCap, Lock, Upload } from "lucide-react";
 import { ButtonLink, Card, cn, DifficultyBadge, EmptyState, Input, Select } from "@recx/design";
 import { TOPICS, TOPIC_LABEL } from "@recx/shared";

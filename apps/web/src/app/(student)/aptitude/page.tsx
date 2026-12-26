@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, ButtonLink, EmptyState } from "@recx/design";
 import { Bookmark, Calculator, Clock, Lock, RotateCcw, Shuffle } from "lucide-react";
 import { requireStudentSectionPage } from "@/lib/student-tabs";

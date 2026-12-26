@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Lock, Search } from "lucide-react";
 import { Input, ProgressBar, cn } from "@recx/design";
 

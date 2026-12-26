@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@recx/design";
 import { APTITUDE_TOPIC_LABEL, formatCampusTime } from "@recx/shared";

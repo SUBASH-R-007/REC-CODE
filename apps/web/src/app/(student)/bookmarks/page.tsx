@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Bookmark } from "lucide-react";
 import { z } from "zod";
 import { ButtonLink, Card, DifficultyBadge, EmptyState, SolveStatus, type SolveState } from "@recx/design";

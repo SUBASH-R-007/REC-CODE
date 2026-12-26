@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { DifficultyBadge, SolveStatus } from "@recx/design";
 import { BookmarkButton } from "@/components/problems/bookmark-button";
 import { ProblemKindChip } from "@/components/problems/kind-chip";

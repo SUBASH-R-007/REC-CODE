@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Card, VerdictBadge } from "@recx/design";
 import { HINT_POLICY, LIMITS, VERDICTS, XP_RULES, type VerdictDisplay } from "@recx/shared";
 import { requireUser } from "@/lib/auth/guards";

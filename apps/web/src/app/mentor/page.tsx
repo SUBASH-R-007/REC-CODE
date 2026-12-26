@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { EmptyState } from "@recx/design";
 import { AT_RISK_QUIET_DAYS, campusDay, formatCampusDay } from "@recx/shared";
 import { requireMentorPage } from "@/lib/auth/guards";

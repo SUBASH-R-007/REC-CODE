@@ -55,7 +55,7 @@ PG="$(read_secret postgres_password)"
 RD="$(read_secret redis_password)"
 
 # Inside the compose project (service names), for the containers.
-write database_url "postgresql://recx:${PG}@postgres:5432/recx?connection_limit=15"
+write database_url "postgresql://recx:${PG}@postgres:5432/recx?connection_limit=8"
 write database_url_direct "postgresql://recx:${PG}@postgres:5432/recx?connection_limit=5"
 write redis_url "redis://:${RD}@redis:6379"
 # From the host itself (Postgres is published on loopback only): the backup

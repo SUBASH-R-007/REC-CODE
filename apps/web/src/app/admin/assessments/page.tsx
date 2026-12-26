@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, ButtonLink, EmptyState } from "@recx/design";
 import { requireAdminScopePage } from "@/lib/auth/scope";
 import { describeScope } from "@/lib/auth/scope-where";

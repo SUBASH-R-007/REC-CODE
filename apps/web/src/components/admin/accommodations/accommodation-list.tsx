@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Ban, CircleCheck, CircleDashed, CircleX, Replace, Undo2 } from "lucide-react";
 import type { AccommodationStatus } from "@recx/db";
 import { Badge } from "@recx/design";

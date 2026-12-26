@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Trophy } from "lucide-react";
 import { EmptyState } from "@recx/design";
 import { requireStudentSectionPage } from "@/lib/student-tabs";

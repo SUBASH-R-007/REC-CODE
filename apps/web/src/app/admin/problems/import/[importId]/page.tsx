@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2, ChevronRight, CircleAlert, Equal, GitBranchPlus, Info } from "lucide-react";
 import { Card, CardBody, CardHeader, StatCard } from "@recx/design";

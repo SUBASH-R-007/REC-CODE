@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ArrowLeft, CircleCheck, CircleMinus, CirclePause, CircleSlash, GraduationCap, Archive } from "lucide-react";
 import type { AccountStatus } from "@recx/db";
 import { Badge } from "@recx/design";
