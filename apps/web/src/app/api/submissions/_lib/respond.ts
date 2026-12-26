@@ -1,13 +1,14 @@
 import "server-only";
 import type { Redis } from "ioredis";
 import { z } from "zod";
-import { progressChannel, progressEventSchema, type JobKind } from "@recx/shared";
+import { progressChannel, progressEventSchema, summarizeStanding, type JobKind } from "@recx/shared";
 
 /** Students follow submissions and runs; validation jobs are authoring-only. */
 type ViewableKind = Exclude<JobKind, "validation">;
 import { getCurrentUser } from "@/lib/auth/session";
 import type { StudentView } from "@/lib/judge/view";
 import { newSubscriber } from "@/lib/redis";
+import { getSolutionStanding } from "@/server/queries/solution-standing";
 import { getStudentView, type Viewer } from "@/server/queries/submissions";
 import { sseClosed, sseOpened, submissionCompleted } from "@/lib/metrics";
 
@@ -53,6 +54,23 @@ async function resolve(kind: ViewableKind, rawId: string): Promise<Resolved> {
 export async function viewResponse(kind: ViewableKind, rawId: string): Promise<Response> {
   const resolved = await resolve(kind, rawId);
   return resolved.ok ? json(resolved.view) : resolved.response;
+}
+
+/**
+ * GET /api/submissions/[id]/standing — the share of other students' accepted
+ * solutions this one beats on time and memory, as `{ standing }`.
+ *
+ * Asked for once, after an accepted verdict, rather than carried in the
+ * student view: the view is re-sent on every snapshot and poll, and the peer
+ * query has no business running for a job that is still queued. `standing` is
+ * null for anything that is not ranked at all (a contest or assessment
+ * submission, a wrong answer), which `getSolutionStanding` decides.
+ */
+export async function standingResponse(rawId: string): Promise<Response> {
+  const resolved = await resolve("submission", rawId);
+  if (!resolved.ok) return resolved.response;
+  const standing = await getSolutionStanding(resolved.id);
+  return json({ standing: standing === null ? null : summarizeStanding(standing) });
 }
 
 /** Resolve once the subscriber connection is usable, or reject (Redis down). */

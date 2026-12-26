@@ -5,6 +5,7 @@ import {
   LANGUAGE_CATALOG,
   MIN_RANKED_PEERS,
   readComplexityDetail,
+  summarizeStanding,
   type ResultRequest,
   type TestResult,
 } from "@recx/shared";
@@ -43,9 +44,10 @@ const fakes = vi.hoisted(() => {
     process.env.DATABASE_URL =
       process.env.RECX_TEST_DATABASE_URL ?? "postgresql://recx:recx-dev-only@127.0.0.1:5433/recx_test";
   }
-  return { published: [] as string[] };
+  return { published: [] as string[], user: null as { id: string; role: string } | null };
 });
 
+vi.mock("@/lib/auth/session", () => ({ getCurrentUser: async () => fakes.user }));
 vi.mock("@/lib/redis", () => ({
   redis: () => ({
     publish: async (channel: string) => {
@@ -529,6 +531,25 @@ describe.skipIf(!ENABLED)("solution complexity and standing, against recx_test",
       }
       const outcome = await m.standing.getSolutionStanding(lonely);
       expect(outcome).toEqual({ ranked: false, reason: "TOO_FEW_PEERS", peers: MIN_RANKED_PEERS - 1 });
+    });
+
+    it("answers the owner over the route, and hides the submission from anybody else", async () => {
+      const route = await import("@/app/api/submissions/[id]/standing/route");
+      const get = (id: string) => route.GET(new Request("http://localhost/x"), { params: Promise.resolve({ id }) });
+
+      fakes.user = null;
+      expect((await get(ids.submission)).status).toBe(401);
+      fakes.user = { id: userIds.find((id) => id !== ids.mine)!, role: "STUDENT" };
+      expect((await get(ids.submission)).status).toBe(404);
+
+      fakes.user = { id: ids.mine, role: "STUDENT" };
+      const response = await get(ids.submission);
+      expect(response.status).toBe(200);
+      const outcome = await m.standing.getSolutionStanding(ids.submission);
+      expect(await response.json()).toEqual({ standing: summarizeStanding(outcome!) });
+
+      const contest = await accepted({ userId: ids.mine, cpuMs: 500, origin: "CONTEST" });
+      expect(await (await get(contest)).json()).toEqual({ standing: null });
     });
 
     it("places nothing that is not an accepted practice submission", async () => {

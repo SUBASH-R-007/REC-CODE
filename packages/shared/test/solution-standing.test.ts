@@ -7,6 +7,7 @@ import {
   rankSolution,
   standingBands,
   standingSentence,
+  summarizeStanding,
   type PeerSolution,
   type SolutionStanding,
 } from "../src/solution-standing";
@@ -197,6 +198,34 @@ describe("growthShares", () => {
     const peerList = COMPLEXITY_CLASSES.flatMap((growth) => measured(growth, 4));
     const shares = growthShares(peerList, null);
     expect(shares.map((s) => s.growth)).toEqual([...COMPLEXITY_CLASSES]);
+  });
+});
+
+describe("summarizeStanding", () => {
+  it("carries the same percentages the full sentence quotes", () => {
+    const standing = rankedOrThrow(rankSolution({ mine: { ms: 245, kb: 2100, growth: null }, peers: peers(30) }));
+    const summary = summarizeStanding(standing);
+    if (!summary.ranked) throw new Error("expected a ranking");
+    expect(summary.peers).toBe(30);
+    expect(standingSentence(standing.time, "Faster", "C++")).toContain(`${summary.time.percent}%`);
+    expect(standingSentence(standing.space, "Lighter", "C++")).toContain(`${summary.space.percent}%`);
+    expect(summary.time.best).toBe(false);
+  });
+
+  it("says nobody is better for the best reading, and for a tie with it", () => {
+    const at = (ms: number) => summarizeStanding(rankSolution({ mine: { ms, kb: 9999, growth: null }, peers: peers(20) }));
+    // The fastest peer is at 100 ms.
+    expect(at(1)).toMatchObject({ time: { percent: 98, best: true }, space: { best: false } });
+    expect(at(100)).toMatchObject({ time: { best: true } });
+    expect(at(101)).toMatchObject({ time: { best: false } });
+  });
+
+  it("reports how far away a ranking is, and sends nothing else", () => {
+    expect(summarizeStanding(rankSolution({ mine: { ms: 1, kb: 1, growth: null }, peers: peers(4) }))).toEqual({
+      ranked: false,
+      peers: 4,
+      needed: MIN_RANKED_PEERS,
+    });
   });
 });
 
