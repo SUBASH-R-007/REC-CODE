@@ -13,13 +13,13 @@ export const TWO_SUM_TOPICS: readonly Topic[] = TWO_SUM.topics;
 
 export const TWO_SUM_HELP: HelpContent = {
   hints: [
-    `Start with the most direct idea: try every pair of positions \`(i, j)\`. It gives the right answer — but count how many pairs there are when \`nums\` holds 10⁵ numbers. The slow part is searching the earlier numbers again and again.`,
+    `Start with the most direct idea: try every pair of positions \`(i, j)\`. It gives the right answer and is accepted here, so get that working first. Then count how many pairs there are when \`nums\` holds 10⁴ numbers. The slow part is searching the earlier numbers again and again.`,
     `Walk through the array once. When you stand at position \`j\`, the partner you need is the value \`target - nums[j]\`, and it must sit somewhere to your left. If you remember every value you have already walked past *together with its position*, then "have I seen \`target - nums[j]\`?" becomes a single hash-map lookup.`,
     `Keep a hash map from value to index. For each \`j\` from left to right: look up \`target - nums[j]\`; if it is there with index \`i\`, return \`[i, j]\` — \`i\` is smaller because it was stored earlier. Otherwise store \`nums[j] → j\`. Look up *before* you store, so one position is never paired with itself; that is what makes \`nums = [3, 3]\`, \`target = 6\` work.`,
   ],
   editorial: `### Approach
 
-The brute force checks every pair \`(i, j)\` with \`i < j\`. That is about n²/2 ≈ 5·10⁹ checks for the largest tests — far too slow.
+The brute force checks every pair \`(i, j)\` with \`i < j\`. That is about n²/2 ≈ 5·10⁷ checks for the largest tests. It is accepted here, and it is a good first solution. But the work grows four times whenever \`nums\` doubles: ten times as many numbers would need a hundred times as many checks.
 
 Turn the question around. Standing at position \`j\`, you do not need to search for *a pair*; you need one specific value, \`need = target - nums[j]\`, somewhere to the left of \`j\`. A hash map from value to index answers "where did I see \`need\`?" in O(1) on average.
 
