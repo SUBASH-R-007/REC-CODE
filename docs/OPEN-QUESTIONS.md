@@ -245,8 +245,9 @@ LeetCode, GeeksforGeeks, InterviewBit or anywhere else.
 ### Lanes, allocator and node health
 - The worker allocates slots itself (BullMQ manual fetch): RUN keeps 2 hard
   slots (1 on nodes with < 3 slots, never the last slot of a node that also
-  serves another lane); PRACTICE has a 25 % floor; ASSESSMENT ≤ 60 %, CONTEST
-  ≤ 50 %, REJUDGE ≤ 20 % (0 on nodes with < 5 slots and while the assessment
+  serves another lane); PRACTICE has a 25 % floor; ASSESSMENT 60 %, CONTEST
+  50 % (since 2026-12-26 a share while others have work, not a cap on idle
+  slots), REJUDGE ≤ 20 % (0 on nodes with < 5 slots and while the assessment
   backlog exceeds 50). A node never holds a job it has no slot for.
 - Sensitive lanes (ASSESSMENT, CONTEST) are withheld when calibration
   deviates > 10 % from the ONLINE fleet median or is stale (> 6.5 h), the

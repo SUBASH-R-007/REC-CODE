@@ -149,7 +149,29 @@ export const LANGUAGE_CATALOG: Readonly<Record<LanguageKey, LanguageRuntime>> = 
     extraToolchainIds: [],
     sourceFile: "Main.java",
     compile: {
-      argv: [tc(temurin, "bin/javac"), "-J-XX:+UseSerialGC", "-J-XX:ActiveProcessorCount=1", "-encoding", "UTF-8", "-d", ".", "Main.java"],
+      /**
+       * The -J options are the compiler's own JVM's: how fast javac starts,
+       * never what it writes (the class files are byte for byte the same).
+       * Most of a compile is that start, so javac maps its classes from an
+       * archive (install-javac-cds.sh; without it, auto starts the slow way)
+       * and skips the optimising JIT, which a run this short never repays.
+       * Logging is off because the JVM would put a remark about the archive
+       * in among the student's compile errors.
+       */
+      argv: [
+        tc(temurin, "bin/javac"),
+        "-J-XX:+UseSerialGC",
+        "-J-XX:ActiveProcessorCount=1",
+        "-J-XX:TieredStopAtLevel=1",
+        `-J-XX:SharedArchiveFile=${tc(temurin, "lib/recx-javac.jsa")}`,
+        "-J-Xshare:auto",
+        "-J-Xlog:disable",
+        "-encoding",
+        "UTF-8",
+        "-d",
+        ".",
+        "Main.java",
+      ],
       slow: false,
     },
     run: {

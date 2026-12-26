@@ -115,13 +115,14 @@ on the other side: this single server can never run 300 programs *at the
 same instant* — that would need 300 slots, about fourteen 32-core judge
 hosts — and nothing about a burst requires it.
 
-### 2.4 Graded sittings: one lane must not be capped
+### 2.4 Graded sittings: a judge of their own
 
-On a node that serves every queue, the allocator caps the graded lanes so
-practice and Run stay responsive: **ASSESSMENT ≤ 60 %** and **CONTEST ≤ 50 %**
-of the slots (`docs/CAPACITY.md` §4). For a 300-student contest on a 16-core
-server that is 5 of 10 slots — about 85 s at the measured speed instead of
-53 s.
+On a node that serves every queue, the graded lanes share with practice and
+Run: **ASSESSMENT 60 %** and **CONTEST 50 %** of the slots while the others
+have work, and whatever is idle when they do not, less the 2 slots Run always
+keeps (`docs/CAPACITY.md` §4). For a 300-student contest on a 16-core server
+that is 8 of 10 slots when nothing else is waiting, and 5 when Run is busy too:
+about 85 s at the measured speed instead of 53 s.
 
 For a high-stakes sitting, split the judge into two VMs for the day, in
 place of `judge-1` (`sudo virsh shutdown recx-judge-1` first, so its cores

@@ -82,7 +82,7 @@ of the checkout at `~/recx` inside WSL2, refreshed by
 4. Toolchains — every pinned toolchain into `/opt/toolchains` (§2.6): GCC
    13.2.0 (+ precompiled `<bits/stdc++.h>`) and CPython 3.12.6 + numpy 1.26.4
    built from GPG-verified sources (GCC takes 15–25 min on 8+ cores), then
-   Temurin 21.0.4+7 (+ AppCDS archive), Kotlin 2.0.21, PyPy 7.3.17, Node.js
+   Temurin 21.0.4+7 (+ AppCDS archive, + javac's archive), Kotlin 2.0.21, PyPy 7.3.17, Node.js
    22.11.0, Go 1.23.2 (+ prebuilt standard library) and testlib 0.9.41 from
    checksum-verified vendor releases (a few minutes). Logs in
    `/var/tmp/build-*.log`; already-installed toolchains are skipped:
@@ -567,11 +567,17 @@ root; `build-all.sh` runs them in order and logs to
 | `cpython` | `build-cpython.sh` | `cpython-3.12.6` (+ numpy 1.26.4) | release manager's GPG signature + pinned sha256 |
 | `gcc`, `gcc-pch` | `build-gcc.sh`, `build-gcc-pch.sh` | `gcc-13.2.0` (+ `<bits/stdc++.h>` PCH) | GNU keyring GPG signature + pinned sha256 |
 | `temurin` | `install-temurin.sh` | `temurin-21.0.4+7` (+ `lib/recx-appcds.jsa`) | pinned sha256 = Adoptium's `.sha256.txt` |
+| `javac-cds` | `install-javac-cds.sh` (after `temurin`) | `temurin-21.0.4+7` (+ `lib/recx-javac.jsa`, so javac starts faster) | made on the host from the JDK above; downloads nothing |
 | `kotlin` | `install-kotlin.sh` (after `temurin`) | `kotlin-2.0.21` | pinned sha256 = JetBrains' `.sha256` |
 | `pypy` | `install-pypy.sh` | `pypy-7.3.17` | pinned sha256 = pypy.org/checksums.html |
 | `node` | `install-node.sh` | `node-22.11.0` | pinned sha256 = `SHASUMS256.txt` |
 | `go` | `install-go.sh` | `go-1.23.2` (+ prebuilt standard library, `bin/recx-go-build`) | pinned sha256 = go.dev's published value |
 | `testlib` | `install-testlib.sh` | `testlib-0.9.41/testlib.h` | fetched by commit `68f9f300b6ab…` (tag 0.9.41), pinned sha256 per file |
+
+A judge host built before 2026-12-26 has no `lib/recx-javac.jsa`: Java compiles
+there, only slower. `sudo bash infra/judge/toolchains/build-all.sh javac-cds`
+adds it in a few seconds. Make a new toolchain archive afterwards (§2.3), or
+the next VM built from the old one goes without.
 
 A pinned sha256 that no longer matches what the vendor publishes stops the
 install: the upstream artefact changed — investigate, never re-pin blindly.
@@ -587,7 +593,7 @@ bash infra/judge/toolchains/verify-toolchains.sh java21 go123 # a subset
 It compiles and runs a hello-world per language inside isolate (boxes
 800–899) with the catalog's exact argv and the worker's own argv builder,
 checks every toolchain directory is root-owned and read-only, that the Java
-AppCDS archive maps in a box, that the Go binary is static and that a testlib
+AppCDS archive and javac's archive map in a box, that the Go binary is static and that a testlib
 checker returns the right exit codes, and prints a table (compile CPU/wall,
 run CPU, memory). Exit 0 = all pass, 1 = a failure (the indented lines above
 the table show why). A row `go123*` is the proposed cache-free Go build, not

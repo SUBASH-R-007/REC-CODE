@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LANGUAGE_CATALOG } from "../../packages/shared/src/index";
 import { readRepoFile, repoFiles } from "./support/repo";
 
 /**
@@ -159,5 +160,37 @@ describe("a language key is a promise about the language, not the runtime", () =
 
   it("pins Rust to the 2021 edition, because an edition changes the source's meaning", () => {
     expect(readRepoFile(CATALOG)).toMatch(/"--edition",\s*"2021",/);
+  });
+});
+
+describe("the options that make javac start faster", () => {
+  const installer = () => readRepoFile(`${TOOLCHAINS}install-javac-cds.sh`);
+  const java = LANGUAGE_CATALOG.java21;
+
+  it("archives javac with the options the catalogue compiles with", () => {
+    // An archive only maps into a JVM started the way it was dumped, and
+    // -Xshare:auto would hide a mismatch as a slow compile, for ever.
+    const dumped = /^JVM_FLAGS=\(([^)]*)\)$/m.exec(installer())?.[1]?.split(/\s+/) ?? [];
+    const compiled = java.compile!.argv
+      .filter((a) => a.startsWith("-J-XX:") && !a.startsWith("-J-XX:SharedArchiveFile="))
+      .map((a) => a.slice(2));
+    expect(compiled.length).toBeGreaterThan(0);
+    expect(dumped).toEqual(compiled);
+    const jsa = /^JSA="([^"]+)"$/m.exec(installer())?.[1];
+    expect(java.compile!.argv).toContain(`-J-XX:SharedArchiveFile=/opt/toolchains/${java.toolchainId}/${jsa}`);
+  });
+
+  it("leaves how a student's program runs alone, and never requires the archive", () => {
+    expect(java.run.argv.join(" ")).not.toMatch(/TieredStopAtLevel|recx-javac/);
+    expect(java.compile!.argv).toContain("-J-Xshare:auto");
+  });
+
+  it("reaches a database already in use", () => {
+    // The rows are what the judge runs. If this fails because the catalogue's
+    // command changed again, the change needs a migration of its own: point
+    // this at it.
+    const sql = readRepoFile("packages/db/prisma/migrations/20261226200000_java_compiler_start/migration.sql");
+    const set = /'(\["[^']*\])'::jsonb\n\)/.exec(sql.replace(/\r\n/g, "\n"))?.[1];
+    expect(JSON.parse(set ?? "null")).toEqual(java.compile!.argv);
   });
 });
