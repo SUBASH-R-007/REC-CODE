@@ -40,9 +40,9 @@ Output: [1, 2]
 
 ### Follow-up
 
-A pair of nested loops is O(n²). Can you find the pair in a single pass?`,
+A pair of nested loops is O(n²), and that is fast enough to be accepted here. Can you also find the pair in a single pass?`,
   constraints: [
-    "2 ≤ nums.length ≤ 10⁵",
+    "2 ≤ nums.length ≤ 10⁴",
     "-10⁹ ≤ nums[i] ≤ 10⁹",
     "-2·10⁹ ≤ target ≤ 2·10⁹",
     "Exactly one valid pair exists.",
@@ -96,6 +96,21 @@ public:
 `,
     },
     {
+      // Brute force must be accepted: this is many students' first problem.
+      // Validation measures it, so every language's limit leaves room for it.
+      expected: "AC",
+      source: `class Solution {
+public:
+    vector<int> twoSum(vector<int>& nums, long long target) {
+        for (int i = 0; i < (int)nums.size(); ++i)
+            for (int j = i + 1; j < (int)nums.size(); ++j)
+                if ((long long)nums[i] + nums[j] == target) return {i, j};
+        return {};
+    }
+};
+`,
+    },
+    {
       // Deliberately wrong: returns the pair in the wrong order.
       expected: "WA",
       source: `class Solution {
@@ -127,6 +142,18 @@ public:
         return []
 `,
     },
+    {
+      // Brute force must be accepted (see cpp20).
+      expected: "AC",
+      source: `class Solution:
+    def twoSum(self, nums: List[int], target: int) -> List[int]:
+        for i in range(len(nums)):
+            for j in range(i + 1, len(nums)):
+                if nums[i] + nums[j] == target:
+                    return [i, j]
+        return []
+`,
+    },
   ],
   // java21 is not enabled by default; the golden suite judges this whenever
   // RECX_GOLDEN_EXTRA_LANGUAGES includes java21 (scripts/dev/linux-gate.sh).
@@ -141,6 +168,19 @@ public:
             if (j != null) return new int[] {j, i};
             seen.putIfAbsent((long) nums[i], i);
         }
+        return new int[0];
+    }
+}
+`,
+    },
+    {
+      // Brute force must be accepted (see cpp20).
+      expected: "AC",
+      source: `class Solution {
+    public int[] twoSum(int[] nums, long target) {
+        for (int i = 0; i < nums.length; i++)
+            for (int j = i + 1; j < nums.length; j++)
+                if ((long) nums[i] + nums[j] == target) return new int[] {i, j};
         return new int[0];
     }
 }
@@ -204,8 +244,12 @@ function build(nums: number[], target: number) {
   };
 }
 
-/** Distinct random values in [lo, hi], none of which pair to `target` except the planted pair. */
-function plant(n: number, lo: number, hi: number, seed: number): { nums: number[]; target: number } {
+/**
+ * Distinct random values in [lo, hi], none of which pair to `target` except
+ * the planted pair. `last` puts that pair in the two final positions, where
+ * nested loops find it only after trying every other pair.
+ */
+function plant(n: number, lo: number, hi: number, seed: number, last = false): { nums: number[]; target: number } {
   const r = rng(seed);
   const pick = () => lo + Math.floor(r() * (hi - lo + 1));
   for (;;) {
@@ -220,8 +264,8 @@ function plant(n: number, lo: number, hi: number, seed: number): { nums: number[
       used.add(x);
       nums.push(x);
     }
-    const i = Math.floor(r() * (n - 1));
-    const j = i + 1 + Math.floor(r() * (n - 1 - i));
+    const i = last ? n - 2 : Math.floor(r() * (n - 1));
+    const j = last ? n - 1 : i + 1 + Math.floor(r() * (n - 1 - i));
     nums.splice(i, 0, a);
     nums.splice(j, 0, b);
     try {
@@ -233,7 +277,10 @@ function plant(n: number, lo: number, hi: number, seed: number): { nums: number[
   }
 }
 
-/** 2 samples + 12 hidden tests, deterministic. */
+/**
+ * 2 samples + 12 hidden tests, deterministic. At most 10⁴ numbers, so that
+ * nested loops pass: this is many students' first problem.
+ */
 export function generateTwoSumTests(): GeneratedTest[] {
   const cases: { nums: number[]; target: number; isSample: boolean }[] = [
     { nums: [2, 7, 11, 15], target: 9, isSample: true },
@@ -249,9 +296,9 @@ export function generateTwoSumTests(): GeneratedTest[] {
   ];
   const big = [
     plant(1_000, -1_000, 1_000_000, 11),
-    plant(10_000, -1_000_000_000, 1_000_000_000, 23),
-    plant(50_000, -1_000_000_000, 1_000_000_000, 37),
-    plant(100_000, -1_000_000_000, 1_000_000_000, 41),
+    plant(2_000, -1_000_000_000, 1_000_000_000, 23),
+    plant(5_000, -1_000_000_000, 1_000_000_000, 37),
+    plant(10_000, -1_000_000_000, 1_000_000_000, 41, true),
   ];
   for (const b of big) cases.push({ ...b, isSample: false });
 

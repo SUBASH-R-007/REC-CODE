@@ -48,7 +48,7 @@ describe("generateTwoSumTests", () => {
   it.each(tests.map((t) => [t.index, t] as const))("test %i: the pair is unique and within the constraints", (_i, t) => {
     const { nums, target } = decode(t.input);
     expect(nums.length).toBeGreaterThanOrEqual(2);
-    expect(nums.length).toBeLessThanOrEqual(100_000);
+    expect(nums.length).toBeLessThanOrEqual(10_000);
     expect(Math.abs(target)).toBeLessThanOrEqual(2_000_000_000);
     expect(nums.filter((x) => !Number.isInteger(x) || Math.abs(x) > 1_000_000_000)).toEqual([]);
     // Count index pairs (i<j) summing to target in O(n).
@@ -61,9 +61,11 @@ describe("generateTwoSumTests", () => {
     expect(pairs).toBe(1);
   });
 
-  it("covers the large inputs up to 10^5 elements", () => {
-    const sizes = tests.map((t) => decode(t.input).nums.length);
-    expect(Math.max(...sizes)).toBe(100_000);
+  it("stops at 10^4 elements, and makes nested loops try every pair there", () => {
+    const largest = tests.at(-1)!;
+    expect(Math.max(...tests.map((t) => decode(t.input).nums.length))).toBe(10_000);
+    expect(decode(largest.input).nums).toHaveLength(10_000);
+    expect(answer(largest.output)).toEqual([9_998, 9_999]);
   });
 });
 
