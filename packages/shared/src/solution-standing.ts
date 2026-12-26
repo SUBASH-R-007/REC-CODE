@@ -242,24 +242,29 @@ export function standingSentence(standing: MetricStanding, verb: string, languag
 }
 
 export interface MetricSummary {
+  /** This submission's own reading, in the metric's unit. */
+  readonly mine: number;
   /** `beatenPercent` of the full standing. */
   readonly percent: number;
   /** Nobody else's accepted solution has a better reading. A tie counts. */
   readonly best: boolean;
+  readonly bands: readonly StandingBand[];
 }
 
 /**
  * A standing cut down to what the results console shows beside a fresh
- * verdict. The distribution, the median and the growth spread stay on the
- * submission page, so the console asks for a few numbers and not a chart.
+ * verdict: the two percentages and the two distributions. The median and the
+ * growth spread stay on the submission page.
  */
 export type StandingSummary =
   | { readonly ranked: true; readonly peers: number; readonly time: MetricSummary; readonly space: MetricSummary }
   | { readonly ranked: false; readonly peers: number; readonly needed: number };
 
 const metricSummary = (standing: MetricStanding): MetricSummary => ({
+  mine: standing.mine,
   percent: beatenPercent(standing),
   best: standing.mine <= standing.best,
+  bands: standing.bands,
 });
 
 export function summarizeStanding(outcome: StandingOutcome): StandingSummary {

@@ -210,6 +210,9 @@ describe("summarizeStanding", () => {
     expect(standingSentence(standing.time, "Faster", "C++")).toContain(`${summary.time.percent}%`);
     expect(standingSentence(standing.space, "Lighter", "C++")).toContain(`${summary.space.percent}%`);
     expect(summary.time.best).toBe(false);
+    expect(summary.time.mine).toBe(245);
+    expect(summary.time.bands).toEqual(standing.time.bands);
+    expect(summary.space.bands).toEqual(standing.space.bands);
   });
 
   it("says nobody is better for the best reading, and for a tie with it", () => {
