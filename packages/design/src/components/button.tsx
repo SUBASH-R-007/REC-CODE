@@ -1,12 +1,11 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
-import { Link } from "./link";
 import { Loader2 } from "lucide-react";
 import { cn } from "../utils";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline";
-type Size = "sm" | "md" | "lg" | "icon";
+export type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline";
+export type Size = "sm" | "md" | "lg" | "icon";
 
-const variantClasses: Record<Variant, string> = {
+export const variantClasses: Record<Variant, string> = {
   primary:
     "bg-primary text-primary-fg hover:bg-primary-hover active:bg-primary-active shadow-sm",
   secondary:
@@ -19,7 +18,7 @@ const variantClasses: Record<Variant, string> = {
   danger: "bg-danger text-white hover:opacity-90 dark:text-background",
 };
 
-const sizeClasses: Record<Size, string> = {
+export const sizeClasses: Record<Size, string> = {
   sm: "h-8 px-3 text-sm gap-1.5 rounded-lg",
   md: "h-10 px-4 text-sm gap-2 rounded-xl",
   lg: "h-11 px-5 text-base gap-2 rounded-xl",
@@ -56,33 +55,3 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     );
   },
 );
-
-export function ButtonLink({
-  href,
-  variant = "primary",
-  size = "md",
-  className,
-  children,
-  ...props
-}: {
-  href: string;
-  variant?: Variant;
-  size?: Size;
-  className?: string;
-  children: React.ReactNode;
-} & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href">) {
-  return (
-    <Link
-      href={href as never}
-      className={cn(
-        "inline-flex items-center justify-center font-medium transition-colors select-none",
-        variantClasses[variant],
-        sizeClasses[size],
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </Link>
-  );
-}

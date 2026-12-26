@@ -3,7 +3,8 @@
 
 export { Avatar } from "./components/avatar";
 export { Badge } from "./components/badge";
-export { Button, ButtonLink, type ButtonProps } from "./components/button";
+export { Button, type ButtonProps } from "./components/button";
+export { ButtonLink } from "./components/button-link";
 export { Card, CardBody, CardHeader } from "./components/card";
 export { Dialog } from "./components/dialog";
 export { Dropdown, DropdownItem } from "./components/dropdown";

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "@/components/link";
 import { KeyRound } from "lucide-react";
 import { Button, Field, Input } from "@recx/design";
 import { changePasswordErrorMessage } from "@/lib/auth/change-password-errors";
@@ -120,10 +119,11 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
 
         <div className="mt-6 space-y-3 border-t border-border pt-5 text-sm text-text-secondary">
           <p>
-            {/* /login is the Pages Router page, so this is a real navigation either way. */}
-            <Link href="/login" className="font-medium text-primary underline-offset-2 hover:underline">
+            {/* /login is a Pages Router page, so a Link would load it in full too, and cost this page client code. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+            <a href="/login" className="font-medium text-primary underline-offset-2 hover:underline">
               Back to sign in
-            </Link>
+            </a>
           </p>
           <p>
             <strong className="font-medium text-text">Forgotten your current password?</strong> Ask your department
