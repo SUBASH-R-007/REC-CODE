@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { FileCode2 } from "lucide-react";
 import { Button, Card, EmptyState, Input, Label, Select } from "@recx/design";
 import { LANGUAGE_KEYS, VERDICTS, VERDICT_LABEL } from "@recx/shared";

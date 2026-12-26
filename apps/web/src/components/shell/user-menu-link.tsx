@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { NavIconKey } from "@/components/shell/nav";
 import { NavIcon } from "@/components/shell/nav-icon";
 

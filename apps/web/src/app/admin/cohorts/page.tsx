@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Layers } from "lucide-react";
 import { Card, CardHeader, EmptyState } from "@recx/design";
 import { describeScope, requireAdminScopePage } from "@/lib/auth/scope";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { CheckCheck, History } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, DifficultyBadge, EmptyState } from "@recx/design";
 import { REVISION_DAILY_CAP, formatCampusDay } from "@recx/shared";

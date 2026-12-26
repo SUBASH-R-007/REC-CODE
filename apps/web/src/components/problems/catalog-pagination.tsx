@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@recx/design";
 import { CATALOG_RESULTS_ID, catalogHref, pageWindow, type CatalogFilters } from "@/components/problems/catalog-filters";

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button, ProgressBar, VerdictBadge } from "@recx/design";
 import type { JudgeTarget, VerdictStreamState } from "@/hooks/use-verdict-stream";

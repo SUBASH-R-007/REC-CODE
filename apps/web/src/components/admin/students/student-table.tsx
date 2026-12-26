@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { StudentListRow } from "@/server/queries/admin-students";
 import { formatCohort } from "@/lib/admin/cohort";
 import { SelectAllRows, SelectRow } from "@/components/admin/bulk/selection";

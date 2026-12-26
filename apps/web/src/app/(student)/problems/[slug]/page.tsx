@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Lock } from "lucide-react";

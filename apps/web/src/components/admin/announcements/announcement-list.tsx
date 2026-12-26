@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Archive, CircleCheck, CircleDashed, Clock, TriangleAlert } from "lucide-react";
 import { Badge } from "@recx/design";
 import type { AdminAnnouncementRow, AnnouncementState } from "@/server/queries/admin-announcements";

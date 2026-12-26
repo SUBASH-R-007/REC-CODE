@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { WRITTEN_KIND_LABEL, formatCampusTime } from "@recx/shared";

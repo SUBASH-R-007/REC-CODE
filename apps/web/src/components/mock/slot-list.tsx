@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/link";
 import { CalendarPlus, DoorOpen, UserX, X } from "lucide-react";
 import { Badge, Button, Dialog, Field, Textarea, useToast } from "@recx/design";
 import {

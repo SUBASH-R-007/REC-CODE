@@ -177,7 +177,7 @@ measured burst run before the number of hosts does.
 
 Also estimates, still to be measured:
 
-* **Web app.** Two Next.js instances behind Caddy; each SSE connection is
+* **Web app.** Measured in §6.4. Next.js instances behind Caddy; each SSE connection is
   one open stream per student watching a verdict, closed when the result
   arrives. A contest's peak is a few thousand concurrent streams.
 * **Postgres.** The web app connects through PgBouncer in transaction mode
@@ -387,6 +387,57 @@ carry them — 2,000 judged across the two runs with **zero** internal errors
   planning figure in §2b.
 * `cs8` compile and run cost, which §6.1 predates.
 * The web app's concurrent SSE ceiling per instance.
+
+### 6.4 The whole site under load — measured 2026-12-26 (the live server)
+
+The first load test on production hardware: one server, 32 cores (no SMT),
+62 GB, the judge VM pinned to 18 of them, **two** web replicas, 2,200
+temporary student accounts removed afterwards. Each simulated student opened
+a page about every 20 s from a mix of nine pages, over its own HTTP/2
+connection, with the same background requests a real browser made (traced in
+Edge first). The load ran on the server itself, so the college's internet
+link is not in these numbers. Steady state, arrivals spread over 22–30 s:
+
+| Students | Pages/s | Requests/s | Page p50 | p95 | Errors |
+|---|---|---|---|---|---|
+| 250 (arrivals over 8 s) | 12 | 166 | 44 ms | 144 ms | 0 |
+| 500 | 24 | 333 | 121 ms | 559 ms | 0 |
+| 750 | 35 | 547 | 968 ms | 6,377 ms | 0 |
+| 2,200 | – | – | – | 12,646 ms | 37 % (stopped automatically) |
+| 1,000, no link prefetch | 47 | 65 | 59 ms | 215 ms | 0 |
+| 1,500, no link prefetch | – | – | – | 13,954 ms | 0 (stopped automatically) |
+
+At the limit each web replica used all of one core (up to two with garbage
+collection and compression), the server was at most 16 % busy, and Postgres
+used a third of one core with 1–5 active connections. So:
+
+* **Replicas are the unit of capacity, not the server.** One Node process
+  renders on one core.
+* **next/link's prefetch was most of the requests**: 4 to 22 per page view,
+  each rendered by the server. `packages/design/src/components/link.tsx` now
+  asks only on hover, touch or focus.
+* **The proxy turned "busy" into "down".** Caddy saw `web:3000` as one
+  upstream; three connections it could not open took it out, and every
+  visitor got 503 for ten seconds with both replicas alive. Tried on a laptop
+  against stand-ins (Caddy 2.8.4): the old settings sent traffic to 5 of 8
+  replicas, the `dynamic a` ones to all 8 evenly; and with 3,600 arrivals in
+  3 s on two slow replicas an ordinary visitor was refused 12 times out of 12
+  before, and once in 12 after.
+
+**The judge** (16 slots, a mix of Python, Java and C++ Run requests, each a
+different source so nothing came from the compile cache): **17 a second**,
+3,570 judged, all correct.
+
+| Pressing Run | Within | Click to result, median | p95 | All done in |
+|---|---|---|---|---|
+| 300 | 5 s | 5.6 s | 10.2 s | 16 s |
+| 1,000 | 20 s | 22.6 s | 37.6 s | 60 s |
+| 2,200 | 30 s | 48.8 s | 93.0 s | 129 s |
+
+Not measured: exam sittings and submissions (both leave rows that can never
+be deleted), sign-ins (an audit row each; password checking alone is 160–200
+a second per replica), and **the eight-replica configuration this led to**.
+Repeat the same steps against it before trusting it with 2,200.
 
 ---
 

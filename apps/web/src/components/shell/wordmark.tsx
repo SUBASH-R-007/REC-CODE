@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { CodeXml } from "lucide-react";
 import { cn } from "@recx/design";
 import { PRODUCT_NAME } from "@/lib/brand/names";

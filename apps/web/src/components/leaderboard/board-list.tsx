@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { EyeOff, Trophy } from "lucide-react";
 import { Avatar, Badge, cn } from "@recx/design";
 import type { BoardRow, BoardSegment } from "@/components/leaderboard/model";

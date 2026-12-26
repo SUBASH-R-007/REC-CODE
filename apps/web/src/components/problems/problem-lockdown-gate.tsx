@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronLeft, Lock } from "lucide-react";
 import { Card } from "@recx/design";
 import { sebLaunchUrl } from "@recx/shared";

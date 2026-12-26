@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { VerdictBadge } from "@recx/design";
 import { displayFor } from "@/lib/judge/view";
 import type { AdminSubmissionRow } from "@/server/queries/admin-submissions";

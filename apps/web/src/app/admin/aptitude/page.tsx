@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ListChecks } from "lucide-react";
 import { Badge, Button, ButtonLink, EmptyState } from "@recx/design";
 import { APTITUDE_AREA_LABEL, type AptitudeArea, type AptitudeTopic } from "@recx/shared";

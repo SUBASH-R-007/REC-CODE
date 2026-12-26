@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Plus, StickyNote } from "lucide-react";
 import { ButtonLink, EmptyState } from "@recx/design";
 import { requireStudentSectionPage } from "@/lib/student-tabs";

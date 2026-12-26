@@ -9,6 +9,7 @@ export { Dialog } from "./components/dialog";
 export { Dropdown, DropdownItem } from "./components/dropdown";
 export { EmptyState } from "./components/empty-state";
 export { Field, Input, Label, Select, Textarea } from "./components/form";
+export { Link } from "./components/link";
 export { ProgressBar, ProgressRing } from "./components/progress";
 export { CardSkeleton, PageSkeleton, Skeleton } from "./components/skeleton";
 export { StatCard } from "./components/stat";

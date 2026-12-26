@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChartColumnBig } from "lucide-react";
 import { Badge, ButtonLink, Card, DifficultyBadge, EmptyState } from "@recx/design";
 import { CALIBRATION_MIN_ATTEMPTERS, CALIBRATION_VERDICT_LABEL } from "@recx/shared";

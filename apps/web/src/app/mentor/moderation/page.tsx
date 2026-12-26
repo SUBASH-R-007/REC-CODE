@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Flag, ShieldCheck } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";
 import { REPORT_REASON_LABEL, formatCampusTime } from "@recx/shared";

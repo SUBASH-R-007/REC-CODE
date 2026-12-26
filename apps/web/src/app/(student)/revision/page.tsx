@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { CalendarClock, CheckCheck, RotateCcw } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, DifficultyBadge, EmptyState } from "@recx/design";
 import { REVISION_DAILY_CAP, REVISION_EMPTY, REVISION_INTERVALS, XP_RULES, formatCampusDay } from "@recx/shared";

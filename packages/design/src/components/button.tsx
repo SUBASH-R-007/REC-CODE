@@ -1,5 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
-import Link from "next/link";
+import { Link } from "./link";
 import { Loader2 } from "lucide-react";
 import { cn } from "../utils";
 

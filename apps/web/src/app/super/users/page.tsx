@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Eye, Search } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, Field, Input, Select } from "@recx/design";
 import { requireSuperAdminPage } from "@/lib/auth/guards";

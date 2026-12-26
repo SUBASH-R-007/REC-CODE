@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { APTITUDE_AREAS, APTITUDE_AREA_LABEL } from "@recx/shared";
 import { requireStudentSectionPage } from "@/lib/student-tabs";
 import { PracticeView, practiceSetFrom } from "@/components/aptitude/practice-view";

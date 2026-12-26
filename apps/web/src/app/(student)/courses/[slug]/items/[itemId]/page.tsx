@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import { Card, EmptyState } from "@recx/design";

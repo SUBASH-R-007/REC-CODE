@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { KeyRound } from "lucide-react";
 import { Button, Field, Input } from "@recx/design";
 import { changePasswordErrorMessage } from "@/lib/auth/change-password-errors";

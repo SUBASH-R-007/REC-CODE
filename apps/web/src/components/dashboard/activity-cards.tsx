@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { CalendarCheck, ListChecks, SquareTerminal } from "lucide-react";
 import {
   Badge,

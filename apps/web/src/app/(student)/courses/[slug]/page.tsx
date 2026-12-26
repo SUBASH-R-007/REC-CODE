@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2, Circle, FileText, ListChecks, Lock, PlayCircle, SquareCode } from "lucide-react";
 import { Badge, Card, CardBody, DifficultyBadge, ProgressBar, StatCard } from "@recx/design";

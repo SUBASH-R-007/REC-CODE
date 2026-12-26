@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { CalendarHeart, CircleAlert, TriangleAlert } from "lucide-react";
 import type { DormancyChip as Chip } from "@recx/shared";
 

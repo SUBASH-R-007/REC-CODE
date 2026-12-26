@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Info, UsersRound } from "lucide-react";
 import { ButtonLink, Card, EmptyState } from "@recx/design";
 import { ACCOMMODATION_LIMITS, campusDay } from "@recx/shared";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { DifficultyBadge, ProgressBar, formatDuration, percent, pluralize } from "@recx/design";
 import type { Difficulty } from "@recx/db";
 import type { LanguageShare, SolvedSummary, TimeToSolveRow } from "@/server/queries/profile";

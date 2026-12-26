@@ -457,10 +457,40 @@ describe("the compose files and the processes agree on variable names", () => {
      * audit ipHash. Each reverse_proxy block must carry the line.
      */
     const caddy = readRepoFile("deploy/Caddyfile");
-    const blocks = [...caddy.matchAll(/reverse_proxy\s+web:3000\s*\{([\s\S]*?)\n\t\t\}/g)].map((m) => m[1]!);
+    const blocks = [...caddy.matchAll(/reverse_proxy\s*\{([\s\S]*?)\n\t\t\}/g)].map((m) => m[1]!);
     expect(blocks.length).toBeGreaterThanOrEqual(2);
     expect((caddy.match(/reverse_proxy\s/g) ?? []).length).toBe(blocks.length);
     for (const block of blocks) expect(block).toMatch(/^\s*header_up X-Real-IP \{remote_host\}\s*$/m);
+  });
+
+  it("has Caddy see every web replica, and wait for one rather than refuse", () => {
+    /**
+     * `reverse_proxy web:3000` is one upstream whatever Compose's DNS
+     * answers: some replicas get no traffic, and three failed connections
+     * turn the whole site into a 503 (docs/CAPACITY.md §6.4, load test of
+     * 2026-12-26). Nothing about that shows with one visitor.
+     */
+    const caddy = readRepoFile("deploy/Caddyfile").replace(/\r\n/g, "\n").replace(/^\s*#.*$/gm, "");
+    expect(caddy).not.toMatch(/reverse_proxy\s+\S*web:3000/);
+    const blocks = [...caddy.matchAll(/reverse_proxy\s*\{([\s\S]*?)\n\t\t\}/g)].map((m) => m[1]!);
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) expect(block).toMatch(/^\s*import web_copies\s*$/m);
+    expect(caddy).toMatch(/dynamic a \{\s*name web\s+port 3000/);
+    const seconds = (key: string) => Number(new RegExp(`${key} (\\d+)s`).exec(caddy)?.[1]);
+    // A copy taken out is back before a waiting visitor gives up.
+    expect(seconds("lb_try_duration")).toBeGreaterThan(seconds("fail_duration") * 2);
+  });
+
+  it("gives the single host's web replicas pools that fit in the database's connections", () => {
+    const compose = readRepoFile("deploy/compose.single-host.yml");
+    const replicas = Number(/RECX_WEB_REPLICAS:-(\d+)/.exec(compose)?.[1]);
+    const max = Number(/max_connections=(\d+)/.exec(compose)?.[1]);
+    const pool = Number(
+      /write database_url ".*connection_limit=(\d+)"/.exec(readRepoFile("deploy/single-host/make-secrets.sh"))?.[1],
+    );
+    expect(replicas).toBeGreaterThanOrEqual(2);
+    // The scheduler and the converter hold up to 5 each; the alert is at 80 %.
+    expect(replicas * pool + 10).toBeLessThanOrEqual(max * 0.8);
   });
 
   it("passes every secret a process reads as a file, not as a value", () => {

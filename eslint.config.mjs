@@ -18,6 +18,10 @@ const childProcessPaths = [
   { name: "node:child_process", message: CHILD_PROCESS_MESSAGE },
 ];
 
+const NEXT_LINK_MESSAGE =
+  'Use "@/components/link": next/link asks the server for every link on screen (packages/design/src/components/link.tsx).';
+const webPaths = [...childProcessPaths, { name: "next/link", message: NEXT_LINK_MESSAGE }];
+
 export default tseslint.config(
   {
     ignores: [
@@ -78,7 +82,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          paths: childProcessPaths,
+          paths: webPaths,
           patterns: [
             {
               group: ["monaco-editor", "monaco-editor/*"],
@@ -93,7 +97,7 @@ export default tseslint.config(
     // The single place Monaco is allowed.
     files: ["apps/web/src/components/editor/**/*.{ts,tsx}"],
     rules: {
-      "no-restricted-imports": ["error", { paths: childProcessPaths }],
+      "no-restricted-imports": ["error", { paths: webPaths }],
     },
   },
 

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { z } from "zod";
 import { Briefcase, CheckCircle2, Clock, XCircle } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, EmptyState } from "@recx/design";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { EyeOff, Medal, Sparkles } from "lucide-react";
 import { pluralize } from "@recx/design";
 import type { LeaderboardStanding } from "@/server/queries/leaderboard";
