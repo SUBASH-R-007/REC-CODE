@@ -13,24 +13,19 @@ import { COLLEGE_NAME } from "@/lib/brand/names";
  * before an exam. The two are not interchangeable and neither replaces
  * the other.
  *
- * **The white plaque is deliberate.** The artwork is one colour (REC
- * purple, with the torch in gold) on transparency, and this product has a
- * dark theme. Purple ink on a near-black surface fails contrast and looks
- * broken; recolouring the mark would mean inventing a variant of somebody
- * else's identity. So the mark always sits on white, which is the surface
- * it was drawn for. On a light page the plaque is invisible; on a dark
- * page, and on the sign-in page's purple panel, it reads as a small card.
- * `bg-white` rather than a theme token for exactly that reason: this one
- * surface must NOT follow the theme.
+ * **Two drawings, and nothing behind either.** The artwork is REC purple
+ * with the torch in gold, on transparency. Purple lettering cannot be read
+ * on a dark surface, so the mark once sat on a white plaque everywhere,
+ * which looked like a sticker on every dark page. Now
+ * `rec-college-logo-dark.png` is the same artwork with white lettering, for
+ * dark surfaces; the R and its torch keep their own colours, because the
+ * gold outline holds them off the background. The sign-in page's brand
+ * panel is purple in both themes, so it asks for that drawing by name.
  *
- * No border or ring around the plaque. With one, a light page showed the
- * mark sitting in a little box -- a second card inside the card. Without
- * it, the plaque disappears into a light page and only appears where it
- * has work to do.
- *
- * No `dark:` variant anywhere here, which is also the house style — this
- * design system flips tokens on `.dark` and components never branch on
- * the theme themselves.
+ * Elsewhere both images are in the markup and CSS shows one, so the sign-in
+ * page, which ships no script, follows the theme as well. `loading="lazy"`
+ * keeps the browser from fetching the hidden one. A hidden image is not
+ * announced either, so both carry the same `alt`.
  *
  * It lives in `components/brand/` rather than `components/shell/` because
  * the exam tree may use it: `tests/repo/exam-isolation.test.ts` refuses
@@ -45,24 +40,38 @@ import { COLLEGE_NAME } from "@/lib/brand/names";
  * reserved before the bytes arrive and nothing shifts.
  */
 
-const INTRINSIC = { width: 288, height: 93 } as const;
+const LIGHT = "/brand/rec-college-logo.png";
+const DARK = "/brand/rec-college-logo-dark.png";
+/** Both drawings' own pixels, trimmed to the ink so the mark lines up with its neighbours. */
+const INTRINSIC = { width: 230, height: 93 } as const;
+
+const ARTWORK = {
+  page: [
+    { src: LIGHT, shown: "dark:hidden" },
+    { src: DARK, shown: "hidden dark:block" },
+  ],
+  brand: [{ src: DARK, shown: "" }],
+} as const;
 
 /** Rendered heights. The width follows the aspect ratio. */
 const HEIGHT = {
-  sm: "h-5",
-  md: "h-7",
-  lg: "h-9",
+  sm: "h-9",
+  md: "h-11",
+  lg: "h-14",
 } as const;
 
 export function CollegeLogo({
   size = "md",
+  surface = "page",
   decorative = false,
   className,
 }: {
   readonly size?: keyof typeof HEIGHT;
+  /** What the mark sits on: the page, which follows the theme, or the purple brand panel, which does not. */
+  readonly surface?: keyof typeof ARTWORK;
   /**
    * True where the college's name is already written beside the mark, so
-   * a screen reader is not made to say it twice. The plaque is then
+   * a screen reader is not made to say it twice. The mark is then
    * announced as nothing at all, which is what a repeated logo is.
    */
   readonly decorative?: boolean;
@@ -74,11 +83,11 @@ export function CollegeLogo({
         /**
          * `w-fit` because `inline-flex` is not enough: in a flex column --
          * which the sign-in page's brand panel is -- the default
-         * `align-self: stretch` widened the plaque to the full panel and
-         * the mark sat in the corner of a white band across the bottom.
+         * `align-self: stretch` widened the mark's box to the full panel and
+         * the mark sat in the corner of a band across the bottom.
          * Caught by looking at the page rather than by any test.
          */
-        "inline-flex w-fit items-center rounded-lg bg-white px-2.5 py-1.5",
+        "inline-flex w-fit shrink-0 items-center py-1.5",
         className,
       )}
     >
@@ -88,18 +97,22 @@ export function CollegeLogo({
         Router, `unstable_runtimeJS: false`, with a size budget that
         asserts the served HTML carries NO script -- it would break the
         one page that must work before any JavaScript does. The artwork is
-        a 21 KB PNG at its display size, so there is nothing for an
+        a small PNG at its display size, so there is nothing for an
         optimiser to win here either.
       */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/brand/rec-college-logo.png"
-        alt={decorative ? "" : COLLEGE_NAME}
-        width={INTRINSIC.width}
-        height={INTRINSIC.height}
-        decoding="async"
-        className={cn("w-auto", HEIGHT[size])}
-      />
+      {ARTWORK[surface].map(({ src, shown }) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={src}
+          src={src}
+          alt={decorative ? "" : COLLEGE_NAME}
+          width={INTRINSIC.width}
+          height={INTRINSIC.height}
+          loading="lazy"
+          decoding="async"
+          className={cn("w-auto", HEIGHT[size], shown)}
+        />
+      ))}
     </span>
   );
 }

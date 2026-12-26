@@ -60,22 +60,27 @@ export function SidebarNav({ hidden = [] }: { hidden?: readonly string[] }) {
   );
 }
 
-/** Help and accessibility links at the foot of the sidebar. */
+/**
+ * Help links at the foot of the sidebar, as icons beside the college's
+ * mark so they take no row of their own. The label is the link's name for
+ * a screen reader and its tooltip for a pointer.
+ */
 export function SidebarFooterNav() {
   return (
     <nav aria-label="Help">
-      <ul className="flex flex-col gap-0.5">
+      <ul className="flex items-center gap-0.5">
         {SECONDARY_NAV.map((entry) => (
           <li key={entry.href}>
             <NavLink
               href={entry.href}
               match={entry.match}
-              className="flex min-h-9 items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
-              activeClassName="bg-primary-subtle font-semibold text-text"
+              title={entry.label}
+              className="flex h-10 w-10 items-center justify-center rounded-xl transition-colors"
+              activeClassName="bg-primary-subtle text-text ring-1 ring-primary"
               inactiveClassName="text-text-secondary hover:bg-primary-subtle hover:text-text"
             >
-              <NavIcon name={entry.icon} className="h-4 w-4 shrink-0" />
-              {entry.label}
+              <NavIcon name={entry.icon} className="h-5 w-5 shrink-0" />
+              <span className="sr-only">{entry.label}</span>
             </NavLink>
           </li>
         ))}

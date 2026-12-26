@@ -19,7 +19,7 @@ import { abs, findFiles, isTestPath, readRepoFile } from "./support/repo";
  *      and every page using it shifts as it loads. So the dimensions are
  *      asserted too, which is also the prompt to update them deliberately.
  *   3. **Somebody writes the path by hand** somewhere else, and then the
- *      white plaque, the alt text and the sizing are a copy that drifts.
+ *      two drawings, the alt text and the sizing are a copy that drifts.
  *
  * And the two places it must not appear:
  *
@@ -33,9 +33,11 @@ import { abs, findFiles, isTestPath, readRepoFile } from "./support/repo";
  */
 
 const ASSET = "apps/web/public/brand/rec-college-logo.png";
+/** The same artwork with white lettering, for the dark theme. */
+const DARK_ASSET = "apps/web/public/brand/rec-college-logo-dark.png";
 const COMPONENT = "apps/web/src/components/brand/college-logo.tsx";
 /** The artwork's own pixels, which the component writes as width/height. */
-const INTRINSIC = { width: 288, height: 93 };
+const INTRINSIC = { width: 230, height: 93 };
 
 /** Read a PNG's IHDR, which is always the first chunk. */
 function pngSize(rel: string): { width: number; height: number } {
@@ -47,19 +49,28 @@ function pngSize(rel: string): { width: number; height: number } {
 
 describe("the college mark", () => {
   it("is in the repository, as a PNG, and small enough to ship on a sign-in page", () => {
-    expect(existsSync(abs(ASSET)), `${ASSET} is missing`).toBe(true);
+    for (const asset of [ASSET, DARK_ASSET]) expect(existsSync(abs(asset)), `${asset} is missing`).toBe(true);
     // 60 KB is generous for a wordmark and still catches somebody dropping
     // in a 2 MB export: this loads on the one page that must work on the
     // worst connection a student owns.
-    expect(statSync(abs(ASSET)).size).toBeLessThan(60 * 1024);
+    for (const asset of [ASSET, DARK_ASSET]) expect(statSync(abs(asset)).size).toBeLessThan(60 * 1024);
   });
 
   it("has the dimensions the component reserves space for", () => {
-    const actual = pngSize(ASSET);
-    expect(actual).toEqual(INTRINSIC);
+    for (const asset of [ASSET, DARK_ASSET]) expect(pngSize(asset)).toEqual(INTRINSIC);
+    expect(readRepoFile(COMPONENT)).toContain(`{ width: ${INTRINSIC.width}, height: ${INTRINSIC.height} }`);
+  });
+
+  it("follows the theme, with nothing drawn behind it", () => {
     const source = readRepoFile(COMPONENT);
-    expect(source).toContain(`width: ${INTRINSIC.width}`);
-    expect(source).toContain(`height: ${INTRINSIC.height}`);
+    expect(source).toContain('{ src: LIGHT, shown: "dark:hidden" }');
+    expect(source).toContain('{ src: DARK, shown: "hidden dark:block" }');
+    expect(source).not.toMatch(/\bbg-/);
+  });
+
+  it("uses the white lettering on the sign-in page's panel, which is purple in both themes", () => {
+    expect(readRepoFile(COMPONENT)).toContain('brand: [{ src: DARK, shown: "" }]');
+    expect(readRepoFile("apps/web/src/pages/login.tsx")).toContain('<CollegeLogo size="lg" surface="brand" decorative />');
   });
 
   it("is referenced by exactly one file, which is the component", () => {
