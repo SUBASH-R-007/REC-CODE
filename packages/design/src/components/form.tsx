@@ -1,8 +1,8 @@
 import { forwardRef } from "react";
 import { cn } from "../utils";
 
-const fieldClasses =
-  "w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-text placeholder:text-muted transition-colors focus:border-primary disabled:opacity-60";
+// Styled in utilities.css, in the components layer, so `className` overrides it.
+const fieldClasses = "field-control";
 
 export const Input = forwardRef<
   HTMLInputElement,
@@ -18,7 +18,7 @@ export const Textarea = forwardRef<
   return (
     <textarea
       ref={ref}
-      className={cn(fieldClasses, "min-h-24 resize-y", className)}
+      className={cn(fieldClasses, className)}
       {...props}
     />
   );
@@ -29,7 +29,7 @@ export const Select = forwardRef<
   React.SelectHTMLAttributes<HTMLSelectElement>
 >(function Select({ className, children, ...props }, ref) {
   return (
-    <select ref={ref} className={cn(fieldClasses, "pr-8", className)} {...props}>
+    <select ref={ref} className={cn(fieldClasses, className)} {...props}>
       {children}
     </select>
   );

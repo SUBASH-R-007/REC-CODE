@@ -201,14 +201,15 @@ export function SectionEditor({
             <ol className="divide-y divide-border">
               {section.items.map((item, ii) => (
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                  <span className="min-w-0">
+                  {/* A long title wraps inside its own space; the controls drop below only when 10rem is not left for it. */}
+                  <span className="min-w-0 grow basis-40">
                     <span className="font-mono text-xs text-text-secondary">{item.displayCode}</span>{" "}
                     <span className="font-medium">{item.title}</span>
                     {item.status !== "PUBLISHED" ? (
                       <span className="ml-2 text-xs text-warning">({item.status.toLowerCase()}; hidden from students)</span>
                     ) : null}
                   </span>
-                  <span className="flex flex-wrap items-center gap-1">
+                  <span className="ml-auto flex shrink-0 items-center gap-1">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -234,7 +235,7 @@ export function SectionEditor({
                         </label>
                         <Select
                           id={`${id}-mv-${item.id}`}
-                          className="h-8 w-40 py-1 text-xs"
+                          className="h-8 w-28 py-1 text-xs sm:w-40"
                           disabled={disabled || pending}
                           value=""
                           onChange={(e) => {
