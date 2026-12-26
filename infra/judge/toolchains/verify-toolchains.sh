@@ -12,6 +12,8 @@
 #   - every /opt/toolchains/<id> is root-owned with no writable path;
 #   - Java: the AppCDS archive maps inside a box (-Xshare:on), and the CPU
 #     time with and without it;
+#   - Java: javac's archive maps inside a box too, and the class files it
+#     writes are the ones plain javac writes, byte for byte;
 #   - Go: the binary is static (CGO_ENABLED=0), and install-go.sh's
 #     cache-free build (bin/recx-go-build) as an extra row "go123*" — a
 #     PROPOSED compile argv, reported but never counted as the catalog's
@@ -122,6 +124,18 @@ keys.forEach((key, i) => {
     const variant = (flag: string) => rt.run.argv.map((a: string) => (a === "-Xshare:auto" ? flag : a));
     if (!rt.run.argv.includes("-Xshare:auto")) throw new Error("java21 run argv has no -Xshare:auto to vary");
     out.push(arr("RUN_java21_cds_on", run(variant("-Xshare:on"))), arr("RUN_java21_cds_off", run(variant("-Xshare:off"))));
+    // The compiler's own archive: "on" refuses to start unless it maps;
+    // "plain" is javac with none of the options that make it start faster.
+    const javac: string[] = rt.compile.argv;
+    if (!javac.includes("-J-Xshare:auto")) throw new Error("java21 compile argv has no -J-Xshare:auto to vary");
+    const compileWith = (argv: readonly string[]) => buildIsolateArgv({
+      action: "run", boxId: compileBox, metaFile: meta(compileBox), syntheticEtc, toolchainIds, env: rt.env,
+      limits: compileLimits(rt), stdin: null, stdout: "compile.stdout", stderr: "compile.stderr", argv,
+    });
+    out.push(
+      arr("COMPILE_java21_cds_on", compileWith(javac.map((a) => (a === "-J-Xshare:auto" ? "-J-Xshare:on" : a)))),
+      arr("COMPILE_java21_plain", compileWith(javac.filter((a) => !/^-J-(XX:TieredStopAtLevel|XX:SharedArchiveFile|Xshare|Xlog)/.test(a)))),
+    );
   }
   if (key === "go123") {
     // install-go.sh's cache-free build (prebuilt standard library): reported
@@ -406,6 +420,24 @@ verify_language() {
           fi
           box_cleanup "${!boxr_name}"
         done
+        # javac's archive must map too, and must not change what javac writes.
+        for variant in cds_on plain; do
+          box_cleanup "${!boxc_name}"
+          box_init "${!boxc_name}" || { result="FAIL"; break; }
+          vdir="$BOX_DIR"
+          put "$vdir" "${!src_name}" 0644 "$work/src/$key"
+          exec_box "COMPILE_java21_$variant" "${!boxc_name}" "$vdir" compile.stdout compile.stderr
+          if [[ $EXIT -ne 0 || -n "$STATUS" ]]; then
+            result="FAIL"; note="javac ${variant}: compile failed"
+            echo "  java21 (javac ${variant}): FAILED"; describe_failure "$vdir" compile.stdout compile.stderr
+          else
+            note="${note:+$note; }javac ${variant} ${TIME_MS} ms"
+            (cd "$vdir" && sha256sum ./*.class) > "$work/classes.$variant"
+          fi
+        done
+        if [[ "$result" == "PASS" ]] && ! cmp -s "$work/classes.cds_on" "$work/classes.plain"; then
+          result="FAIL"; note="javac writes different class files with its archive"
+        fi
       fi
     fi
     box_cleanup "${!boxc_name}"

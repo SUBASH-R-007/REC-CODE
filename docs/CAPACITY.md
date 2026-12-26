@@ -108,24 +108,39 @@ students can sit one at a time.
 
 ## 4. How lanes shape the arithmetic
 
-The worker's slot allocator (`docs/JUDGE.md` §3) caps each lane **per node**,
-so slots on a node that serves every queue are not all available to one
-lane:
+The worker's slot allocator (`docs/JUDGE.md` §3) gives each lane a share **per
+node**. The share binds while another lane has work; a graded lane borrows
+slots nobody else wants:
 
 | Lane | Share of a 5-slot node that serves all five queues |
 |---|---|
-| ASSESSMENT | at most 3 slots (60 %) |
-| CONTEST | at most 2 slots (50 %) |
+| ASSESSMENT | 3 slots (60 %); 3 when alone too, since RUN keeps its 2 |
+| CONTEST | 2 slots (50 %); 3 when alone |
 | RUN | 2 slots hard-reserved, always |
 | PRACTICE | at least 2 slots while it has work (25 % floor, rounded up) |
 | REJUDGE / validation | at most 1 slot (20 %), none while the assessment backlog exceeds 50 |
+
+**The college's judge, 16 slots.** Until 2026-12-26 the shares were flat caps,
+so half the judge stood idle through a contest's rush, and RUN, ahead of
+CONTEST by priority, could take every slot. The same policy code replayed
+with one-second jobs that all arrive at once (a model, not a load test):
+
+| All at once | Before | Now |
+|---|---|---|
+| 1,000 contest submissions | 8 slots, last verdict after 125 s | 14 slots, 72 s |
+| 1,000 exam submissions | 9 slots, 112 s | 14 slots, 72 s |
+| 500 contest submissions + 1,000 Runs | contest waits for every Run: 125 s; Runs 63 s | 8 and 8: contest 63 s; Runs 94 s |
+| 500 exam submissions + 500 Runs | exam 56 s; Runs 63 s | the same |
+
+The third row is the price of the change: in a contest where everybody presses
+Run together, Runs now share the judge instead of having it first.
 
 A lane that is a node's **only** allowed lane is uncapped. Two consequences
 for planning:
 
 * **During a graded sitting, dedicate hosts to it.** A host started with
   `RECX_QUEUES=judge-assessment` gives all 5 slots to the assessment; the
-  same host serving everything gives it 3. The ~21-slot figure in §3 assumes
+  same host serving everything keeps 2 for RUN, and gives it 3. The ~21-slot figure in §3 assumes
   dedicated hosts; on mixed hosts the same sitting needs ~35 slots. Keep one
   mixed host so Runs and practice stay responsive.
 * **Only nodes that pass the sensitive-lane gates count** for ASSESSMENT and
@@ -211,7 +226,7 @@ toolchains.
 | C17 | 55–327 ms / 128–546 ms | 0–7 ms | ~0.5 MB |
 | C++17 (precompiled header) | 295–1,475 ms / 626–2,134 ms | 0–3 ms | ~0.5 MB |
 | C++20 (precompiled header) | 642–1,047 ms / 616–1,616 ms | 1 ms | ~0.5 MB |
-| Java 21 (AppCDS, `-Xshare:auto`) | 884–1,150 ms / 592–732 ms | 77–90 ms (`-Xshare:on` 73–77 ms, `-Xshare:off` 92–130 ms) | 18–27 MB |
+| Java 21 (AppCDS, `-Xshare:auto`; compile before javac had its own archive, which halves it: `docs/JUDGE.md` §6) | 884–1,150 ms / 592–732 ms | 77–90 ms (`-Xshare:on` 73–77 ms, `-Xshare:off` 92–130 ms) | 18–27 MB |
 | Python 3.12 (syntax check; numpy imported) | 10–15 ms / 10–30 ms | 112 ms with `OPENBLAS_NUM_THREADS=1` (crashes without it, `docs/JUDGE.md` §7) | 34 MB |
 | PyPy 3.10 | — | 50–74 ms | 19–68 MB |
 | Node.js 22 (`--check`) | 35–46 ms / 139–168 ms | 21–31 ms | 8–10 MB |

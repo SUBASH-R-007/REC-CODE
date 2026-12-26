@@ -156,12 +156,11 @@ describe("pickLane — guarantees under a saturating mix", () => {
     expect(busy.REJUDGE).toBeLessThanOrEqual(Math.floor(0.2 * 20));
   });
 
-  it("ASSESSMENT stays at or below 60 % even when it is the only high-priority lane with work", () => {
-    const { busy, invariantsHeld } = fillFromEmpty(10, [...JUDGE_LANES], ["ASSESSMENT"]);
+  it("ASSESSMENT stays at or below 60 % while another lane has work for the rest", () => {
+    const { busy, invariantsHeld } = fillFromEmpty(10, [...JUDGE_LANES], ["ASSESSMENT", "RUN"]);
     expect(invariantsHeld).toBe(true);
-    expect(busy.ASSESSMENT).toBeLessThanOrEqual(6);
-    // The rest of the node stays free for RUN's reservation; nothing else had work.
-    expect(sum(busy) - busy.ASSESSMENT).toBe(0);
+    expect(busy.ASSESSMENT).toBe(6);
+    expect(busy.RUN).toBe(4);
   });
 
   it("gives CONTEST its share when assessment has drained and RUN is not flooding", () => {
@@ -171,6 +170,73 @@ describe("pickLane — guarantees under a saturating mix", () => {
     expect(busy.PRACTICE).toBeGreaterThanOrEqual(3);
     // RUN has no work here, so its reserved slots stay free rather than going to a lower lane.
     expect(sum(busy)).toBe(10 - 2);
+  });
+});
+
+/** The college's server has one judge node of 16 slots; before 2026-12-26 a contest got 8 of them. */
+describe("pickLane — idle slots and a flood of Runs (16 slots)", () => {
+  const ALL = [...JUDGE_LANES];
+
+  it.each(["ASSESSMENT", "CONTEST"] as const)("%s alone uses every slot but RUN's two", (lane) => {
+    const { busy, invariantsHeld } = fillFromEmpty(16, ALL, [lane]);
+    expect(invariantsHeld).toBe(true);
+    expect(busy).toEqual({ ...zero(), [lane]: 14 });
+  });
+
+  it("shares with Runs: CONTEST gets its half before RUN goes past its reservation", () => {
+    const { busy } = fillFromEmpty(16, ALL, ["CONTEST", "RUN"]);
+    expect(busy).toEqual({ ...zero(), CONTEST: 8, RUN: 8 });
+  });
+
+  it("still answers a Run at once: RUN's reservation is filled before CONTEST", () => {
+    const s = state({ slots: 16, allowedLanes: ALL, busy: { ...zero(), CONTEST: 3, RUN: 1 }, waiting: { ...zero(), CONTEST: 9, RUN: 9 } });
+    expect(pickLane(s)).toBe("RUN");
+    expect(pickLane({ ...s, busy: { ...s.busy, RUN: 2 } })).toBe("CONTEST");
+  });
+
+  it("ASSESSMENT still comes before both", () => {
+    const { busy } = fillFromEmpty(16, ALL, ["ASSESSMENT", "CONTEST", "RUN"]);
+    expect(busy).toEqual({ ...zero(), ASSESSMENT: 9, RUN: 2, CONTEST: 5 });
+  });
+
+  it("does not borrow PRACTICE's floor while practice has work or had it in the last 2 s", () => {
+    expect(fillFromEmpty(16, ALL, ["CONTEST", "PRACTICE"]).busy).toEqual({ ...zero(), CONTEST: 8, PRACTICE: 6 });
+    const s = { slots: 16, allowedLanes: ALL, busy: { ...zero(), CONTEST: 12 }, waiting: { ...zero(), CONTEST: 9 }, now: 1_000_000 };
+    expect(pickLane(state({ ...s, lastActiveAt: { ...zero(), PRACTICE: 999_000 } }))).toBeNull();
+    expect(pickLane(state({ ...s, lastActiveAt: { ...zero(), PRACTICE: 990_000 } }))).toBe("CONTEST");
+  });
+
+  it("hands borrowed slots back as jobs end, to whichever lane is inside its share", () => {
+    // CONTEST borrowed up to 14; practice arrives; the next freed slots are practice's.
+    const busy = { ...zero(), CONTEST: 14 };
+    const waiting = { ...zero(), CONTEST: 99, PRACTICE: 99 };
+    for (let freed = 0; freed < 6; freed++) {
+      busy.CONTEST -= 1;
+      const lane = pickLane(state({ slots: 16, allowedLanes: ALL, busy, waiting }));
+      expect(lane).toBe("PRACTICE");
+      busy[lane!] += 1;
+    }
+    expect(busy).toEqual({ ...zero(), CONTEST: 8, PRACTICE: 6 });
+  });
+
+  it("REJUDGE does not borrow, and stays paused behind an assessment backlog", () => {
+    expect(fillFromEmpty(16, ALL, ["REJUDGE"], 0).busy.REJUDGE).toBe(3);
+    expect(fillFromEmpty(16, ALL, ["REJUDGE"], 51).busy.REJUDGE).toBe(0);
+  });
+
+  it("never idles a slot some lane may use, and never breaks a reservation, for any mix and size", () => {
+    for (const slots of [1, 2, 3, 4, 5, 8, 16, 20]) {
+      for (let mask = 1; mask < 32; mask++) {
+        const lanes = ALL.filter((_, i) => mask & (1 << i));
+        const { busy, invariantsHeld } = fillFromEmpty(slots, ALL, lanes);
+        expect(invariantsHeld, `${slots} slots, ${lanes.join("+")}`).toBe(true);
+        const reserve = runReservedSlots(slots, true, true);
+        const urgent = lanes.some((l) => l !== "REJUDGE" && l !== "RUN");
+        const expected = lanes.includes("RUN") ? slots : urgent ? slots - reserve : Math.min(slots - reserve, Math.floor(0.2 * slots));
+        expect(sum(busy), `${slots} slots, ${lanes.join("+")}`).toBe(expected);
+        if (lanes.includes("PRACTICE")) expect(busy.PRACTICE).toBeGreaterThanOrEqual(Math.min(Math.ceil(0.25 * slots), slots - reserve));
+      }
+    }
   });
 });
 

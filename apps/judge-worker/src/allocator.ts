@@ -27,8 +27,16 @@ import type { SlotPool } from "./slots";
  * unit-tested exhaustively, including starvation. LANE_ALLOCATION (@recx/shared):
  *  - RUN keeps HARD-reserved slots (2, or 1 on a node with < 3 slots) that no
  *    other lane may consume, so the editor's Run button is always responsive;
- *  - ASSESSMENT may use up to 60 % of slots, CONTEST up to 50 %, REJUDGE up to
- *    20 % (and 0 while the assessment queue depth exceeds 50);
+ *  - ASSESSMENT's share is 60 % of slots and CONTEST's 50 %. A share binds
+ *    while another lane has work that could use the slot; when none has, the
+ *    lane borrows it. As flat caps they left 8 of 16 slots idle through a
+ *    contest's rush (docs/CAPACITY.md §4). A borrowed slot is given back when
+ *    its job ends, never taken away;
+ *  - RUN gives way to CONTEST beyond its own reservation while CONTEST is
+ *    under its share. By LANE_PRIORITY alone enough Runs held every
+ *    contest submission back;
+ *  - REJUDGE may use up to 20 % (and 0 while the assessment queue depth
+ *    exceeds 50), idle slots or not: it is never urgent;
  *  - PRACTICE has a 25 % floor — a SOFT reservation kept while practice has
  *    waiting jobs or was active within the last 2 s, so practice is never
  *    starved to zero but an idle floor does not waste capacity;
@@ -64,7 +72,10 @@ export interface LaneBudget {
   runReserved: number;
   /** PRACTICE floor (soft reservation), in slots. */
   practiceFloor: number;
-  /** Upper bound on in-flight jobs per lane; RUN and PRACTICE are uncapped (Infinity). */
+  /**
+   * In-flight jobs per lane while other lanes have work; RUN and PRACTICE are
+   * uncapped. A lane that borrows idle slots (LANE_ALLOCATION) may pass it.
+   */
   cap: Readonly<Record<JudgeLane, number>>;
 }
 
@@ -122,6 +133,12 @@ export function laneBudget(
   };
 }
 
+function borrowsIdleSlots(lane: JudgeLane): boolean {
+  return lane === "ASSESSMENT" || lane === "CONTEST" || lane === "REJUDGE"
+    ? LANE_ALLOCATION[lane].borrowsIdleSlots
+    : false;
+}
+
 function sum(busy: LaneBusy): number {
   return JUDGE_LANES.reduce((total, lane) => total + busy[lane], 0);
 }
@@ -130,6 +147,11 @@ function sum(busy: LaneBusy): number {
  * The one scheduling decision: which lane to pull next, or null when no lane
  * may be pulled right now (no free slot, no allowed lane with waiting work, or
  * every candidate is capped or blocked by a reservation). Pure and total.
+ *
+ * Lanes inside their share are offered the slot first. Only when none of them
+ * can take it does a lane past its share get it (LANE_ALLOCATION
+ * borrowsIdleSlots), so borrowing never costs another lane a slot it could
+ * have used now. RUN's reservation and PRACTICE's floor are not borrowed.
  */
 export function pickLane(state: AllocatorPolicyState): JudgeLane | null {
   const { slots, busy, waiting, lastActiveAt, now } = state;
@@ -148,9 +170,9 @@ export function pickLane(state: AllocatorPolicyState): JudgeLane | null {
       (lastActiveAt.PRACTICE > 0 && now - lastActiveAt.PRACTICE < LANE_ALLOCATION.softReservationIdleMs));
   const practiceReserved = practiceActive ? Math.max(0, budget.practiceFloor - busy.PRACTICE) : 0;
 
-  const eligible = (lane: JudgeLane): boolean => {
+  /** Has work, and taking the slot leaves the reservations whole. */
+  const fits = (lane: JudgeLane): boolean => {
     if (!allowed.has(lane) || waiting[lane] <= 0) return false;
-    if (busy[lane] >= budget.cap[lane]) return false;
     // Pulling a non-RUN lane must leave RUN's reservation free.
     if (lane !== "RUN" && nonRunBusy + 1 > slots - budget.runReserved) return false;
     // Pulling a non-PRACTICE lane must leave the practice floor reachable.
@@ -158,8 +180,12 @@ export function pickLane(state: AllocatorPolicyState): JudgeLane | null {
     return true;
   };
 
-  const candidates = JUDGE_LANES.filter(eligible);
-  if (candidates.length === 0) return null;
+  const byPriority = (lanes: readonly JudgeLane[]): JudgeLane | null =>
+    lanes.length === 0 ? null : lanes.reduce((best, lane) => (LANE_PRIORITY[lane] < LANE_PRIORITY[best] ? lane : best));
+
+  const fitting = JUDGE_LANES.filter(fits);
+  const candidates = fitting.filter((lane) => busy[lane] < budget.cap[lane]);
+  if (candidates.length === 0) return byPriority(fitting.filter(borrowsIdleSlots));
 
   // Practice below its floor is pulled first — the reservation keeps slots free
   // for it, and this is what actually fills them, so practice reaches ≥ 25 %
@@ -168,7 +194,11 @@ export function pickLane(state: AllocatorPolicyState): JudgeLane | null {
   const practiceBelowFloor = candidates.includes("PRACTICE") && busy.PRACTICE < budget.practiceFloor;
   if (practiceBelowFloor) return "PRACTICE";
 
-  return candidates.reduce((best, lane) => (LANE_PRIORITY[lane] < LANE_PRIORITY[best] ? lane : best));
+  // A candidate CONTEST is under its share, so it goes before a RUN that
+  // already has the slots reserved for it.
+  const best = byPriority(candidates);
+  if (best === "RUN" && busy.RUN >= budget.runReserved && candidates.includes("CONTEST")) return "CONTEST";
+  return best;
 }
 
 // ── Runtime allocator ───────────────────────────────────────────────────────

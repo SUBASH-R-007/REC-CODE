@@ -127,14 +127,22 @@ never holds a job it has no slot for.
 
 | Lane | Rule (`LANE_ALLOCATION`) | Sensitive? |
 |---|---|---|
-| ASSESSMENT | at most 60 % of the node's slots | yes |
-| CONTEST | at most 50 % | yes |
+| ASSESSMENT | a **60 % share** of the node's slots while another lane has work; the idle ones too when none has | yes |
+| CONTEST | a **50 % share** on the same terms, and served before RUN goes past its reservation until it has it | yes |
 | RUN | **2 hard-reserved slots** (1 on a node with < 3 slots, and never a node's last slot while it serves other lanes) that no other lane may use — the editor's Run button stays responsive during a contest | no |
 | PRACTICE | a **25 % floor** (rounded up): a soft reservation held while practice has waiting jobs or was active in the last 2 s, so practice is never starved to zero | no |
 | REJUDGE | at most 20 % (0 on nodes with < 5 slots), and **0 while the assessment backlog exceeds 50 jobs**; validation jobs ride this lane | no |
 
-Caps are `floor(share × slots)`; a lane that is the node's only allowed lane
-is uncapped, so a single-purpose node never wastes capacity. Soft
+Shares are `floor(share × slots)`. **A share divides slots that are wanted; it
+does not leave slots empty.** A free slot goes first to a lane inside its
+share. Only when no such lane can take it does ASSESSMENT or CONTEST borrow it,
+and RUN's reservation and PRACTICE's floor are never borrowed. A borrowed slot
+is not taken back: it returns when its job ends, about a second later. On the
+college's 16-slot judge a contest or a sitting on its own therefore uses 14
+slots (it was 8 and 9 until 2026-12-26), and beside a flood of Runs a contest
+gets 8 and Run 8, where by priority alone Run took all 16
+(`docs/CAPACITY.md` §4). REJUDGE never borrows. A lane that is the node's only
+allowed lane is uncapped. Soft
 reservations (everything except RUN's) release after 2 s idle
 (`softReservationIdleMs`). BullMQ priorities (`LANE_PRIORITY`) are kept only
 as a tiebreak inside one queue.
@@ -369,6 +377,15 @@ A super-admin may grant a per-user `JudgeQuotaOverride` (audited
   program path outside the job's own `/opt/toolchains/<id>` directories.
   Interpreted languages get a syntax check that maps to CE exactly like a
   C++ typo (Python `compile()`, Node `--check`); PyPy has no compile step.
+* **Java starts its compiler from an archive.** Most of a Java compile is
+  javac's own start, so its JVM maps javac's classes from
+  `lib/recx-javac.jsa` (`install-javac-cds.sh`) and skips the optimising JIT:
+  698 ms of CPU became 361 ms for hello-world inside a box (2026-12-26). It is
+  a compile-time option only. Every class file and every compile error is byte
+  for byte what plain javac gives (48 programs compared, 33 of them broken on
+  purpose; `verify-toolchains.sh` compares the class files on each host), the
+  run command is untouched, and with the archive missing or unreadable
+  `-Xshare:auto` compiles without it.
 * **Sanitised output.** Diagnostics pass through `sanitizeToolOutput()`
   before they leave the judge host: `/opt/toolchains/<id>` becomes
   `<toolchain>`, `/box/` is stripped, every other absolute host path becomes
@@ -416,13 +433,15 @@ half-installed directory must never appear — and record their source in
 **An upgrade is a new directory plus a new `LanguageConfig` row** (the new
 row becomes `isCurrent`; the old one is kept). It is never an in-place change,
 so a 2026 submission rejudges byte-identically in 2029 on the toolchain it was
-judged with.
+judged with. The two files that only make a compiler start faster (GCC's
+precompiled header, javac's archive) are added to the directory they serve:
+they do not change what it writes.
 
 | Language | Toolchain (`/opt/toolchains/…`) | Source and verification | Catalog |
 |---|---|---|---|
 | C17, C++17, C++20 | `gcc-13.2.0` (`-O2 -static`, static glibc from the host) + precompiled `<bits/stdc++.h>` for `-std=c++17`/`-std=c++20 -O2` | GNU tarball, GPG (`build-gcc.sh`, `build-gcc-pch.sh`) | C++20 enabled; C17, C++17 off |
 | Python 3.12 | `cpython-3.12.6` + numpy 1.26.4 | python.org tarball, GPG (`build-cpython.sh`) | enabled |
-| Java 21 | `temurin-21.0.4+7` + AppCDS archive `lib/recx-appcds.jsa` | Adoptium tarball + its `.sha256.txt` (`install-temurin.sh`) | off |
+| Java 21 | `temurin-21.0.4+7` + AppCDS archive `lib/recx-appcds.jsa` + javac's archive `lib/recx-javac.jsa` | Adoptium tarball + its `.sha256.txt` (`install-temurin.sh`, `install-javac-cds.sh`) | off |
 | Kotlin 2.0 | `kotlin-2.0.21` (runs on the Temurin JDK) | JetBrains GitHub release zip + its `.sha256` (`install-kotlin.sh`) | off |
 | PyPy 3.10 | `pypy-7.3.17` (stdlib byte-compiled at install) | downloads.python.org + pypy.org/checksums.html (`install-pypy.sh`) | off |
 | JavaScript | `node-22.11.0` (npm/npx/corepack removed) | nodejs.org tarball + `SHASUMS256.txt` (`install-node.sh`) | off |
@@ -475,8 +494,9 @@ network to send it to.
 for every catalog language **inside isolate**, with the catalog's exact argv
 and environment and the worker's own `buildIsolateArgv` / `compileLimits` /
 `runLimits` (boxes 800–899), checks every toolchain directory is root-owned
-with nothing writable, that the Java AppCDS archive maps inside a box
-(`-Xshare:on`), that the Go binary is static, and that a testlib checker
+with nothing writable, that the Java AppCDS archive and javac's own archive map
+inside a box (`-Xshare:on`) and javac writes the same class files with and
+without its one, that the Go binary is static, and that a testlib checker
 built with the worker's checker argv returns the expected exit codes.
 cloud-init runs it before a new host's closing reboot, and CI runs it in the
 judge-integration job. Findings of the first run (2026-10-10):

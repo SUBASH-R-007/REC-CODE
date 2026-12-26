@@ -101,10 +101,13 @@ export function queueNameFor(engine: JudgeEngine, lane: JudgeLane): string {
 /**
  * Worker-side weighted slot allocation (BullMQ priority alone provably starves
  * the low lane). Shares are fractions of the node's slots:
- *  - ASSESSMENT may use up to 60 %;
+ *  - ASSESSMENT's share is 60 % while another lane has work it could be doing
+ *    instead, and every slot the reservations below leave when none has;
  *  - RUN keeps at least 2 HARD-reserved slots so the editor's Run button is
  *    never slow during a contest;
- *  - CONTEST may use up to 50 %;
+ *  - CONTEST's share is 50 % on the same terms, and it comes before RUN's
+ *    extra slots until it has it: a hall pressing Run cannot hold up a
+ *    contest's submissions;
  *  - PRACTICE has a 25 % floor (never starved to zero);
  *  - REJUDGE may use at most 20 %, dropping to 0 while the assessment backlog
  *    exceeds 50 jobs.
@@ -112,11 +115,11 @@ export function queueNameFor(engine: JudgeEngine, lane: JudgeLane): string {
  * idle lane never wastes capacity.
  */
 export const LANE_ALLOCATION = {
-  ASSESSMENT: { maxShare: 0.6 },
+  ASSESSMENT: { maxShare: 0.6, borrowsIdleSlots: true },
   RUN: { hardReservedSlots: 2 },
-  CONTEST: { maxShare: 0.5 },
+  CONTEST: { maxShare: 0.5, borrowsIdleSlots: true },
   PRACTICE: { minShare: 0.25 },
-  REJUDGE: { maxShare: 0.2, pauseWhenAssessmentDepthAbove: 50 },
+  REJUDGE: { maxShare: 0.2, borrowsIdleSlots: false, pauseWhenAssessmentDepthAbove: 50 },
   softReservationIdleMs: 2_000,
 } as const;
 

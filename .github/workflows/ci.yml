@@ -371,7 +371,7 @@ jobs:
       # the order they are named in here.
       - name: Install vendor toolchains (cache miss; checksum-verified)
         if: steps.vendor.outputs.cache-hit != 'true'
-        run: sudo bash infra/judge/toolchains/build-all.sh temurin kotlin pypy node go rust dotnet testlib
+        run: sudo bash infra/judge/toolchains/build-all.sh temurin javac-cds kotlin pypy node go rust dotnet testlib
 
       - name: Save vendor toolchains
         if: steps.vendor.outputs.cache-hit != 'true'

@@ -8,19 +8,21 @@
 #
 # Built from GPG-verified sources: gcc (C17, C++17, C++20) + its precompiled
 # <bits/stdc++.h>, cpython (+ numpy). Installed from checksum-verified vendor
-# releases: temurin (Java 21, and the JVM for Kotlin), kotlin, pypy, node, go,
-# rust (which links through gcc), the .NET SDK (C#), and the testlib checker
+# releases: temurin (Java 21, and the JVM for Kotlin) + an archive that makes
+# javac start faster (javac-cds), kotlin, pypy, node, go, rust (which links through gcc), the .NET SDK (C#), and the testlib checker
 # library. Then: verify-toolchains.sh.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 
-# Order matters: gcc-pch needs gcc; kotlin needs temurin; rust links through gcc.
-STEPS=(cpython gcc gcc-pch temurin kotlin pypy node go rust dotnet testlib)
+# Order matters: gcc-pch needs gcc; javac-cds and kotlin need
+# temurin; rust links through gcc.
+STEPS=(cpython gcc gcc-pch temurin javac-cds kotlin pypy node go rust dotnet testlib)
 declare -A SCRIPT=(
   [cpython]=build-cpython.sh
   [gcc]=build-gcc.sh
   [gcc-pch]=build-gcc-pch.sh
   [temurin]=install-temurin.sh
+  [javac-cds]=install-javac-cds.sh
   [kotlin]=install-kotlin.sh
   [pypy]=install-pypy.sh
   [node]=install-node.sh
