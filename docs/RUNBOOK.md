@@ -2834,6 +2834,102 @@ was announced), `contest.archived`, `contest.unarchived`.
 An ended board is ranked for 15 more minutes, so the answers judged after
 the end move it.
 
+### 2.40 Signing in with Google (December 2026)
+
+People can sign in with their college Google account. The account is found by
+the email on their record; a sign-in never creates or changes one. A
+super-admin chooses **Password**, **Password or Google** or **Google only**
+on `/super/settings/policy`. Password is the default.
+
+**What it needs first: a name for the site.** Google refuses to send people
+back to a bare IP address or to plain http (localhost excepted). The site must
+be reached as, for example, `https://code.rajalakshmi.edu.in`. With a bare
+address the settings screen says so and Google stays unavailable.
+
+**Deploying the version that adds it.** Its migration
+(`20261229100000_google_sign_in`) must run before any new web container
+starts. It fails, changing nothing, if two accounts' emails differ only by
+capitals, so look first; this should return no rows:
+
+```sql
+SELECT lower(email), count(*) FROM "User" GROUP BY 1 HAVING count(*) > 1;
+```
+
+Leave the choice on *Password* until every web container is the new version.
+
+**1. Create the client**, in the Google Cloud console, signed in with a
+college account:
+
+1. Create a project. Under *Google Auth Platform → Audience*, choose
+   **Internal**, so only the college's own accounts can use it at all.
+2. Under *Clients*, create an **OAuth client ID** of type **Web application**.
+3. Add one *Authorised redirect URI*, exactly
+   `https://<the site's name>/api/auth/google/callback`. The settings screen
+   shows the address this server uses.
+4. Keep the client ID and the client secret. No API has to be enabled: the
+   app asks only for `openid profile email`.
+
+**2. Put them on the server.** In `/etc/recx/single-host.env`:
+
+```
+RECX_APP_URL=https://<the site's name>
+RECX_GOOGLE_CLIENT_ID=...
+RECX_GOOGLE_DOMAINS=rajalakshmi.edu.in
+```
+
+Write the secret to `/etc/recx/secrets/google_client_secret` (same owner and
+mode as the files beside it), uncomment the Google lines in
+`deploy/compose.single-host.yml`, and `up -d`. The app refuses to start on
+part of the set. Never put the secret in the repository or in a message.
+
+**3. Check the emails.** An email now decides whose account opens, so a wrong
+one gives the account to somebody else. Read through the staff and
+super-admin emails at least.
+
+**4. Switch it on.** Choose *Password or Google*, then sign in once with
+Google in a private window. *Google only* can be chosen after somebody has
+done that in the last 30 days: it proves Google's side is right too.
+
+**What "Google only" does.** Passwords stop working for everyone except
+super-admins, who sign in under "Super-admin sign-in" on the same page. That
+is the way back in if Google, the name or the secret breaks. Nobody signed in
+is signed out, except anybody still on a password their department set. REC
+Learning sign-in is closed too.
+
+* **Emails on other domains.** The settings screen counts the people whose
+  email is not on an accepted domain. Correct their emails by importing the
+  roster; that signs the student out and is audited. Adding `gmail.com` to
+  `RECX_GOOGLE_DOMAINS` lets them in as they are.
+* **Safe Exam Browser** opens nothing but this site, so Google's page cannot
+  load in it. *Google only* is refused while a paper or problem uses it, and
+  while *Google only* is on nothing can be put into it. REC Exam Browser is
+  handed its session and works.
+* **First passwords.** Somebody still holding the password their department
+  set must choose their own, except under *Google only*, where that password
+  opens nothing. If passwords are allowed again, they are asked then.
+
+**What a person can be told.**
+
+| On `/login` | What happened | What to do |
+| --- | --- | --- |
+| `google-off` | Google is not set up, or the choice is *Password*. | Nothing. |
+| `google-unavailable` | Google could not be reached from the server. | Check its internet access. |
+| `google-cancelled` | They closed Google's page. | Start again. |
+| `google-expired` | More than ten minutes, or the cookies were gone. | Start again. |
+| `google-failed` | Google refused, or its answer did not verify. | Read the app log. A code that would not exchange is usually a wrong secret or redirect address. |
+| `google-wrong-account` | A personal account, or one from another organisation. | Choose the college account. |
+| `google-not-enrolled` | No record has that email. | Correct the email on the student's record. |
+| `google-inactive` | The account may not sign in. | `/admin/students` shows why. |
+| `password-off` | A password was tried under *Google only*. | Use Google. |
+
+**Reading the log.** A Google sign-in is `auth.login` with
+`metadata.via = "google"`. A changed choice is
+`settings.sign_in_method_changed`, with the choice before and after.
+
+**Turning it off.** Choose *Password*. If nobody can reach the screen, remove
+the Google lines from the compose file and `up -d`: without them the app
+always accepts passwords, whatever was chosen.
+
 ## 3. Gate log
 
 Each phase closes only when the gate (§1.6) is green on Windows and Linux.

@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { passwordSignInOpen } from "@recx/shared";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { requestIpHash } from "@/lib/ip";
@@ -9,6 +10,7 @@ import { secondFactorDemanded } from "@/lib/auth/second-factor";
 import { findAccount, SIGN_IN_STATUSES } from "@/lib/auth/sign-in";
 import type { ChangePasswordFailure } from "@/lib/auth/change-password-errors";
 import { chargeSignInBudget } from "@/lib/auth/sign-in-budget";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 
 /**
  * Change a password from the sign-in page: roll number or email, the
@@ -73,13 +75,15 @@ export async function changePasswordWithCurrent(input: ChangePasswordInput): Pro
   if (input.next !== input.confirm) return { ok: false, failure: "mismatch" };
   if (input.next === input.current) return { ok: false, failure: "same" };
 
-  const [account, ipHash] = await Promise.all([findAccount(identifier), requestIpHash()]);
+  const [account, ipHash, method] = await Promise.all([findAccount(identifier), requestIpHash(), signInMethod()]);
 
   const budget = await chargeSignInBudget(account?.id ?? sha256(identifier.toLowerCase()), ipHash);
   if (budget.refusedForMinutes !== null) return { ok: false, failure: "rate-limited" };
 
   const valid = await verifyPassword(input.current, account?.passwordHash ?? (await dummyPasswordHash()));
-  if (!account || !account.passwordHash || !valid) {
+  // "Google only" closes this door exactly as it closes sign-in: a right
+  // password and a wrong one answer alike, or this page would check guesses.
+  if (!account || !account.passwordHash || !valid || !passwordSignInOpen(method, account.role)) {
     if (account) {
       await audit({
         actorId: null,
@@ -92,7 +96,7 @@ export async function changePasswordWithCurrent(input: ChangePasswordInput): Pro
         ipHash,
       });
     }
-    return { ok: false, failure: "credentials" };
+    return { ok: false, failure: method === "GOOGLE" ? "password-off" : "credentials" };
   }
 
   // From here the caller holds the current password, so the account's

@@ -50,6 +50,14 @@ const ALLOWED = new Map<string, string>([
     // sign-in page.
     "redirects the browser to the LMS authorization endpoint (another origin by definition)",
   ],
+  [
+    "apps/web/src/app/api/auth/google/start/route.ts",
+    // December 2026. Google's authorization endpoint, or this deployment's
+    // own registered address when the visitor came in on another one. Both
+    // come from settings and never from the request, and nothing posts a
+    // form to it.
+    "redirects the browser to Google, or to the address registered with it",
+  ],
 ]);
 
 const ABSOLUTE_REDIRECT = /\bNextResponse\s*\.\s*redirect\s*\(/g;
@@ -118,7 +126,7 @@ describe("redirects out of a route handler", () => {
     expect(outside).toEqual([]);
   });
 
-  it("the one allowed exception is the LMS authorization redirect, and nothing else in that file", () => {
+  it("the allowed exceptions are the two provider redirects, one in each file", () => {
     /**
      * Phase 16i. `ALLOWED` exempts a FILE, not a line, so the exemption is
      * checked here: the start route may build exactly ONE absolute
@@ -127,12 +135,14 @@ describe("redirects out of a route handler", () => {
      * absolute `/login` redirect added later -- which is the defect this
      * whole file exists to refuse.
      */
-    const file = "apps/web/src/app/api/auth/oidc/start/route.ts";
-    expect([...ALLOWED.keys()]).toEqual([file]);
-    expect(absoluteRedirects(file, readRepoFile(file))).toHaveLength(1);
-    // And the callback, which is NOT exempt, has none at all.
-    const callback = "apps/web/src/app/api/auth/oidc/callback/route.ts";
-    expect(absoluteRedirects(callback, readRepoFile(callback))).toEqual([]);
+    const start = (provider: string) => `apps/web/src/app/api/auth/${provider}/start/route.ts`;
+    expect([...ALLOWED.keys()]).toEqual([start("oidc"), start("google")]);
+    for (const provider of ["oidc", "google"]) {
+      expect(absoluteRedirects(start(provider), readRepoFile(start(provider)))).toHaveLength(1);
+      // And the callback, which is NOT exempt, has none at all.
+      const callback = `apps/web/src/app/api/auth/${provider}/callback/route.ts`;
+      expect(absoluteRedirects(callback, readRepoFile(callback))).toEqual([]);
+    }
   });
 
   it("and the route the readiness form posts to uses the shared helper", () => {

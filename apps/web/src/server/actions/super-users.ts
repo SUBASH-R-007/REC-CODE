@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AccountStatus, Role } from "@recx/db";
 import { BULK_STATUS_DIRECT_MAX, BULK_STATUS_MAX } from "@recx/shared";
 import { planStatusChange, STATUS_LABEL } from "@/lib/accounts/status";
-import { countActiveSuperAdminsLocked } from "@/lib/accounts/super-admins";
+import { assertSuperAdminWithPassword, countActiveSuperAdminsLocked } from "@/lib/accounts/super-admins";
 import { audit, auditMany, type AuditInput } from "@/lib/audit";
 import { requireSuperAdmin } from "@/lib/auth/guards";
 import { closeImpersonationsOf } from "@/lib/auth/impersonation";
@@ -139,6 +139,7 @@ async function applyStatus(
       // All or nothing: throwing rolls the whole transaction back.
       throw new ValidationError(`Nothing was changed. ${refused.slice(0, 5).join("; ")}${refused.length > 5 ? " …" : ""}`);
     }
+    if (users.some((u) => u.role === "SUPER_ADMIN")) await assertSuperAdminWithPassword(tx);
     if (endSessions.length > 0) await tx.session.deleteMany({ where: { userId: { in: endSessions } } });
     return { entries, endSessions };
   });

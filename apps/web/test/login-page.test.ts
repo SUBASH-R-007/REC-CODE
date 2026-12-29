@@ -11,11 +11,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   live: vi.fn(async (_token: string | undefined) => false),
   lms: vi.fn(() => false),
+  method: vi.fn(async (): Promise<"PASSWORD" | "BOTH" | "GOOGLE"> => "PASSWORD"),
 }));
 vi.mock("@/lib/pages-server", () => ({
   hasLiveSession: h.live,
   brandForPages: vi.fn(),
   offersLmsSignIn: h.lms,
+  offeredSignInMethod: h.method,
 }));
 
 const React = await import("react");
@@ -27,7 +29,7 @@ const LoginPage = page.default;
 
 type Props = Parameters<typeof LoginPage>[0];
 const render = (props: Props) => renderToStaticMarkup(createElement(LoginPage, props));
-const NONE: Props = { error: null, notice: null, identifier: "", invalid: [], focus: null, lms: false };
+const NONE: Props = { error: null, notice: null, identifier: "", invalid: [], focus: null, method: "PASSWORD", lms: false };
 
 /** The opening tag of the input with this id. */
 function input(html: string, id: string): string {
@@ -41,6 +43,8 @@ beforeEach(() => {
   h.live.mockResolvedValue(false);
   h.lms.mockReset();
   h.lms.mockReturnValue(false);
+  h.method.mockReset();
+  h.method.mockResolvedValue("PASSWORD");
 });
 
 describe("login page markup", () => {
@@ -69,7 +73,7 @@ describe("login page markup", () => {
   });
 
   it("a credential failure: the alert, both fields invalid and described by it, focus on the password", () => {
-    const html = render({ error: "Roll number/email or password is incorrect.", notice: null, identifier: "2116231001001", invalid: ["identifier", "password"], focus: "password", lms: false });
+    const html = render({ error: "Roll number/email or password is incorrect.", notice: null, identifier: "2116231001001", invalid: ["identifier", "password"], focus: "password", method: "PASSWORD", lms: false });
     expect(html).toMatch(/<p id="login-error" role="alert"[^>]*>Roll number\/email or password is incorrect\.<\/p>/);
     for (const id of ["identifier", "password"]) {
       expect(input(html, id)).toContain('aria-invalid="true"');
@@ -82,7 +86,7 @@ describe("login page markup", () => {
   });
 
   it("a field error marks only that field invalid; both fields still point at the message", () => {
-    const html = render({ error: "Enter your password.", notice: null, identifier: "2116231001001", invalid: ["password"], focus: "password", lms: false });
+    const html = render({ error: "Enter your password.", notice: null, identifier: "2116231001001", invalid: ["password"], focus: "password", method: "PASSWORD", lms: false });
     expect(input(html, "password")).toContain('aria-invalid="true"');
     expect(input(html, "identifier")).not.toContain("aria-invalid");
     expect(input(html, "identifier")).toContain('aria-describedby="login-error"');
@@ -90,7 +94,7 @@ describe("login page markup", () => {
   });
 
   it("the echoed identifier is escaped", () => {
-    const html = render({ error: "Enter your password.", notice: null, identifier: '"><script>alert(1)</script>', invalid: ["password"], focus: "password", lms: false });
+    const html = render({ error: "Enter your password.", notice: null, identifier: '"><script>alert(1)</script>', invalid: ["password"], focus: "password", method: "PASSWORD", lms: false });
     expect(html).not.toContain("<script>");
     expect(input(html, "identifier")).toContain('value="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"');
   });
@@ -135,6 +139,84 @@ describe("login page: the REC Learning link", () => {
   });
 });
 
+/** December 2026: what each of the super-admin's three choices draws. */
+describe("login page: Google", () => {
+  const START = "/api/auth/google/start";
+  const details = (html: string) => html.match(/<details[^>]*>/)?.[0] ?? null;
+
+  it("PASSWORD: no Google link anywhere", () => {
+    expect(render(NONE)).not.toMatch(/google/i);
+  });
+
+  it("BOTH: a plain GET link first, then the password form, with no script", () => {
+    const html = render({ ...NONE, method: "BOTH" });
+    expect(html).toContain(`<a href="${START}" rel="nofollow"`);
+    expect(html).toContain("Sign in with Google");
+    expect(html.indexOf(START)).toBeLessThan(html.indexOf('action="/api/auth/login"'));
+    expect(details(html)).toBeNull();
+    expect(html).toContain("/change-password");
+    expect(html).not.toContain("<script");
+  });
+
+  it("GOOGLE: the password form is folded away for super-admins, and the password help is gone", () => {
+    const html = render({ ...NONE, method: "GOOGLE" });
+    expect(html).toContain(`<a href="${START}"`);
+    expect(details(html)).not.toBeNull();
+    expect(details(html)).not.toContain("open");
+    expect(html).toContain("Super-admin sign-in");
+    expect(html).toContain('action="/api/auth/login"');
+    expect(html).not.toContain("/change-password");
+    expect(html).not.toContain("temporary password");
+  });
+
+  it("GOOGLE: a message about the password form opens it", () => {
+    const html = render({ ...NONE, method: "GOOGLE", error: "Enter your password.", invalid: ["password"], focus: "password" });
+    expect(details(html)).toContain("open");
+    expect(html.indexOf("<details")).toBeLessThan(html.indexOf('role="alert"'));
+  });
+
+  it("a Google message is drawn once, above both ways in, and points at no field", () => {
+    const html = render({ ...NONE, method: "BOTH", error: "You did not finish.", atTop: true });
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
+    expect(html.indexOf('role="alert"')).toBeLessThan(html.indexOf(START));
+    expect(html).not.toContain("aria-describedby");
+  });
+
+  it("carries the exam page to the Google link, encoded", () => {
+    const html = render({ ...NONE, method: "BOTH", returnTo: "/assessments/midsem/readiness" });
+    expect(html).toContain(`href="${START}?next=%2Fassessments%2Fmidsem%2Freadiness"`);
+  });
+
+  const props = async (query: Record<string, string>, cookies: Record<string, string> = {}) => {
+    const result = await page.getServerSideProps({
+      req: { cookies },
+      res: { setHeader: () => undefined },
+      query,
+    } as unknown as Parameters<typeof page.getServerSideProps>[0]);
+    return (result as { props: Props }).props;
+  };
+
+  it("server props: Google's refusals go to the top; the form's own stay in it", async () => {
+    h.method.mockResolvedValue("GOOGLE");
+    h.lms.mockReturnValue(true);
+    expect(await props({ error: "google-wrong-account" })).toMatchObject({
+      method: "GOOGLE",
+      lms: false, // "Google only" closes the REC Learning door too
+      atTop: true,
+      invalid: [],
+      focus: null,
+    });
+    expect(await props({ error: "password-off" }, { recx_login_id: "2116" })).toMatchObject({
+      invalid: ["identifier", "password"],
+      identifier: "2116",
+    });
+    expect(await props({ error: "password-off" }, { recx_login_id: "2116" })).not.toHaveProperty("atTop");
+    // Too many attempts: whichever door it came from.
+    expect(await props({ error: "rate-limited" })).toMatchObject({ atTop: true });
+    expect(await props({ error: "rate-limited" }, { recx_login_id: "2116" })).not.toHaveProperty("atTop");
+  });
+});
+
 describe("login getServerSideProps", () => {
   function context(cookies: Record<string, string>, query: Record<string, string | string[]>) {
     const headers: Record<string, string> = {};
@@ -158,7 +240,7 @@ describe("login getServerSideProps", () => {
         identifier: "2116231001001",
         invalid: ["identifier", "password"],
         focus: "password",
-        lms: false,
+        method: "PASSWORD", lms: false,
       },
     });
     expect(headers["cache-control"]).toBe("private, no-store");
@@ -168,7 +250,7 @@ describe("login getServerSideProps", () => {
   it("an unknown code or a message in the URL renders the plain form", async () => {
     for (const error of ["<b>you have been hacked</b>", "toString", "Roll number/email or password is incorrect."]) {
       const { ctx } = context({ recx_login_id: "someone" }, { error });
-      expect(await page.getServerSideProps(ctx)).toEqual({ props: { error: null, notice: null, identifier: "", invalid: [], focus: null, lms: false } });
+      expect(await page.getServerSideProps(ctx)).toEqual({ props: { error: null, notice: null, identifier: "", invalid: [], focus: null, method: "PASSWORD", lms: false } });
     }
   });
 
@@ -209,7 +291,7 @@ describe("login getServerSideProps", () => {
     h.live.mockRejectedValue(new Error("database down"));
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { ctx } = context({ recx_session: "token" }, {});
-    expect(await page.getServerSideProps(ctx)).toEqual({ props: { error: null, notice: null, identifier: "", invalid: [], focus: null, lms: false } });
+    expect(await page.getServerSideProps(ctx)).toEqual({ props: { error: null, notice: null, identifier: "", invalid: [], focus: null, method: "PASSWORD", lms: false } });
     logged.mockRestore();
   });
 

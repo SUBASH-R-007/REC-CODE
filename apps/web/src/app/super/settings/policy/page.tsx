@@ -12,6 +12,8 @@ import { ConsentContactForm } from "@/components/super/consent-contact-form";
 import { SecondFactorPolicyForm } from "@/components/super/second-factor-policy-form";
 import { LoginLockoutForm } from "@/components/super/login-lockout-form";
 import { LOGIN_LOCKOUT_SETTING_KEY } from "@/lib/auth/login-lockout";
+import { SignInMethodForm } from "@/components/super/sign-in-method-form";
+import { signInMethodOverview } from "@/server/queries/super-sign-in-method";
 import { LegalHoldForm } from "@/components/super/legal-hold-form";
 import { formatIst, Notice, PageHeader } from "@/components/super/ui";
 import { XpRulesForm } from "@/components/super/xp-rules-form";
@@ -21,7 +23,7 @@ export const metadata: Metadata = { title: "Policy · Super-admin" };
 /** XP rules (editable), retention schedule (read-only) and the legal hold. */
 export default async function SuperPolicyPage() {
   await requireSuperAdminPage();
-  const [xpRow, retention, contact, secondFactorRequired, adminsWithoutFactor, lockoutRow] = await Promise.all([
+  const [xpRow, retention, contact, secondFactorRequired, adminsWithoutFactor, lockoutRow, signIn] = await Promise.all([
     db.platformSetting.findUnique({ where: { key: XP_SETTING_KEY }, select: { value: true, updatedAt: true } }),
     readRetention(),
     consentContact(),
@@ -37,6 +39,7 @@ export default async function SuperPolicyPage() {
     }),
     // Read directly rather than through the sign-in path's few-second cache.
     db.platformSetting.findUnique({ where: { key: LOGIN_LOCKOUT_SETTING_KEY }, select: { value: true } }),
+    signInMethodOverview(),
   ]);
   const loginLockout = lockoutRow?.value !== "false";
   const override = xpRow ? xpRulesOverrideSchema.safeParse(xpRow.value) : null;
@@ -65,6 +68,13 @@ export default async function SuperPolicyPage() {
             </Notice>
           )}
           <ConsentContactForm current={contact} />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="How people sign in" subtitle="A password, a college Google account, or both." />
+        <CardBody>
+          <SignInMethodForm {...signIn} />
         </CardBody>
       </Card>
 

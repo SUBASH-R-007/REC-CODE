@@ -26,6 +26,23 @@ export const OIDC_VERIFIER_COOKIE = "recx_oidc_verifier";
 /** Every one of them, for a callback that spends all three on arrival. */
 export const OIDC_COOKIES = [OIDC_STATE_COOKIE, OIDC_NONCE_COOKIE, OIDC_VERIFIER_COOKIE] as const;
 
+/**
+ * The same three for Google (December 2026), under their own names and path
+ * so that a sign-in started with one provider can never be finished by the
+ * other, and a fourth: the exam page to go back to, when there is one.
+ */
+export const GOOGLE_STATE_COOKIE = "recx_google_state";
+export const GOOGLE_NONCE_COOKIE = "recx_google_nonce";
+export const GOOGLE_VERIFIER_COOKIE = "recx_google_verifier";
+export const GOOGLE_RETURN_COOKIE = "recx_google_return";
+export const GOOGLE_COOKIES = [
+  GOOGLE_STATE_COOKIE,
+  GOOGLE_NONCE_COOKIE,
+  GOOGLE_VERIFIER_COOKIE,
+  GOOGLE_RETURN_COOKIE,
+] as const;
+export const GOOGLE_COOKIE_PATH = "/api/auth/google";
+
 /** How long a sign-in has to come back. Longer than that, start again. */
 export const OIDC_COOKIE_SECONDS = 600;
 

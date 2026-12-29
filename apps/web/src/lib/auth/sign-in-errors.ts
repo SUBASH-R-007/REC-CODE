@@ -36,6 +36,19 @@ export const SIGN_IN_MESSAGES = {
    * who was half-way through signing in.
    */
   "second-factor-expired": "That sign-in took too long, or had too many tries. Start again.",
+  /** The super-admin has closed the password form (December 2026). One sentence for every outcome. */
+  "password-off":
+    "That did not work. Signing in with a password is only for super-admins at the moment. Everyone else signs in with Google.",
+  "google-off": "Signing in with Google is not switched on. Use your roll number or college email and your password.",
+  "google-unavailable": "Google could not be reached just now. Try again in a moment.",
+  "google-cancelled": "You did not finish signing in with Google. Start again when you are ready.",
+  "google-expired": "That sign-in took too long. Start again.",
+  "google-failed": "That sign-in could not be completed. Start again, and tell your department if it keeps happening.",
+  "google-wrong-account":
+    "That is not your college Google account. Try again and choose your college account, not a personal one.",
+  "google-not-enrolled":
+    "There is no REC Code account for that Google address. Ask your department to check the email on your student record.",
+  "google-inactive": "Your REC Code account is not active. Please contact your department coordinator.",
   "lms-inactive":
     "Your REC Code account is not active. Ask your department, who can see why and can put it back.",
 } as const;

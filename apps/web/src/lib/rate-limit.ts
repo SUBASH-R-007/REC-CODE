@@ -45,6 +45,14 @@ export const LOGIN_RATE_LIMITS = {
 } as const satisfies Record<string, RateLimitRule>;
 
 /**
+ * Google sign-ins that came back and did not succeed, per address. It only
+ * stops a script making the server call Google without end: there is no
+ * password here to guess. Very wide, because a whole campus can share one
+ * address: one machine must not be able to close Google sign-in for all of it.
+ */
+export const GOOGLE_SIGN_IN_RATE_LIMIT = { limit: 2_000, windowMs: FIVE_MINUTES } as const satisfies RateLimitRule;
+
+/**
  * Wrong second-factor codes per account, across challenges. A correct
  * password opens a new five-try challenge and gives the sign-in budget
  * back, so without this bucket a known password would buy unlimited code

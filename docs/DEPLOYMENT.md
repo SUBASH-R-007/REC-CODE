@@ -373,6 +373,8 @@ does not switch archiving on.
   LMS sign-in is on.
 * **LMS sign-in (OIDC):** `docs/RUNBOOK.md` §2.21 — three values from REC
   Learning, as secret files plus environment lines in the compose file.
+* **Google sign-in:** `docs/RUNBOOK.md` §2.40. It needs the site to have a
+  name and https; Google refuses a bare IP address.
 * **Mail:** set `RECX_MAIL_TRANSPORT=smtp`, write the relay URL to
   `/etc/recx/secrets/smtp_url`, uncomment the three `smtp_url` /
   `SMTP_URL_FILE` lines in `deploy/compose.single-host.yml`, and

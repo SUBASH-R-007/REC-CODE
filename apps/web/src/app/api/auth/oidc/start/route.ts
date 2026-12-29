@@ -10,6 +10,7 @@ import {
   OIDC_VERIFIER_COOKIE,
 } from "@/lib/auth/oidc-cookies";
 import { isProduction } from "@/lib/env";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 import { discover, lmsSignInConfig, newOpaqueValue, newPkce } from "@/lib/auth/oidc";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +40,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
   const config = lmsSignInConfig();
-  if (!config) {
+  if (!config || (await signInMethod()) === "GOOGLE") {
     // Not an error page: the button is not drawn when this is off, so
     // reaching here means a bookmark or a guess.
     return seeOther("/login?error=lms-off");

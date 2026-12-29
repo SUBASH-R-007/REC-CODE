@@ -247,3 +247,43 @@ describe("a secret handed over as a file", () => {
     expect(() => env()).toThrow(/DATABASE_URL_FILE/);
   });
 });
+
+/** December 2026: Google sign-in, all three settings or none. */
+describe("Google sign-in is configured whole or not at all", () => {
+  const GOOGLE = {
+    GOOGLE_OIDC_CLIENT_ID: "recx.apps.example.invalid",
+    // A value this test invents.
+    GOOGLE_OIDC_CLIENT_SECRET: "a-client-secret-for-a-test",
+    GOOGLE_OIDC_DOMAINS: "rajalakshmi.edu.in, gmail.com",
+  } as const;
+
+  it("accepts all three, and none", async () => {
+    const { env } = await loadEnv({ ...MINIMUM, ...GOOGLE });
+    expect(env().GOOGLE_OIDC_CLIENT_ID).toBe(GOOGLE.GOOGLE_OIDC_CLIENT_ID);
+    const { env: none } = await loadEnv({ ...MINIMUM });
+    expect(none().GOOGLE_OIDC_CLIENT_ID).toBeUndefined();
+  });
+
+  it("reads blanks as unset, which is what a compose file's empty default passes", async () => {
+    const { env } = await loadEnv({
+      ...MINIMUM,
+      GOOGLE_OIDC_CLIENT_ID: "",
+      GOOGLE_OIDC_CLIENT_SECRET: " ",
+      GOOGLE_OIDC_DOMAINS: "",
+      GOOGLE_OIDC_ISSUER: "",
+    });
+    expect(env().GOOGLE_OIDC_CLIENT_SECRET).toBeUndefined();
+  });
+
+  it.each(Object.keys(GOOGLE))("refuses a set missing %s", async (missing) => {
+    const partial = { ...MINIMUM, ...GOOGLE } as Record<string, string>;
+    delete partial[missing];
+    const { env } = await loadEnv(partial);
+    expect(() => env()).toThrow(/GOOGLE_OIDC_CLIENT_ID, GOOGLE_OIDC_CLIENT_SECRET and GOOGLE_OIDC_DOMAINS/);
+  });
+
+  it.each(["not a domain", "*", "*.edu.in", "@rajalakshmi.edu.in", "in"])("refuses the domain %j", async (domains) => {
+    const { env } = await loadEnv({ ...MINIMUM, ...GOOGLE, GOOGLE_OIDC_DOMAINS: domains });
+    expect(() => env()).toThrow(/GOOGLE_OIDC_DOMAINS/);
+  });
+});

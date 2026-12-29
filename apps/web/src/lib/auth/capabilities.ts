@@ -147,6 +147,8 @@ export const SUPER_ADMIN_CAPABILITIES: readonly Capability<SuperAdminCapabilityK
       // Trial-run request: the wrong-password lock, on by default. Off
       // keeps the per-address flood guard; SECURITY-audited both ways.
       "super-settings#setLoginLockout",
+      // December 2026: password, Google or both. SECURITY-audited.
+      "super-settings#setSignInMethod",
       "super-flags#setFeatureFlag",
       "super-branding#saveBrandTheme",
       // Phase 8b. The inactivity thresholds are settings, not constants —
@@ -1634,6 +1636,14 @@ export const PUBLIC_ROUTES: readonly RouteRef[] = Object.freeze([
    */
   "app/api/auth/oidc/start/route.ts#GET",
   "app/api/auth/oidc/callback/route.ts#GET",
+  /**
+   * December 2026: the same two halves for Google, public for the same
+   * reason and guarded in the same order. Two checks are added: the token's
+   * email must be verified AND the account must belong to the college's own
+   * Workspace, and the super-admin's switch is read by both routes.
+   */
+  "app/api/auth/google/start/route.ts#GET",
+  "app/api/auth/google/callback/route.ts#GET",
   /**
    * Phase 16j: finishing a sign-in with a second factor. Unauthenticated
    * for the same reason `/api/auth/login` is -- the person using it has no

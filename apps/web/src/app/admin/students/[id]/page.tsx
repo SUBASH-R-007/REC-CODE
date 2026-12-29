@@ -22,7 +22,9 @@ import {
 } from "@/components/admin/admin-ui";
 import { SignOutEverywhereButton } from "@/components/admin/students/sign-out-button";
 import { TemporaryPasswordButton } from "@/components/admin/students/temporary-password-button";
+import { passwordSignInOpen } from "@recx/shared";
 import { PASSWORD_MIN_LENGTH } from "@/lib/auth/password";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 
 export const metadata: Metadata = { title: "Student" };
 
@@ -39,11 +41,13 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
   const { user, scope } = await requireAdminScopePage();
   const { id } = await params;
   const student = await requireScopedStudentPage(scope, id);
-  const [detail, cohortsOf, cohortOptions] = await Promise.all([
+  const [detail, cohortsOf, cohortOptions, method] = await Promise.all([
     getStudentDetail(student),
     namedCohortsOfStudent(scope, student.scopedId),
     listNamedCohortOptions(),
+    signInMethod(),
   ]);
+  const passwords = passwordSignInOpen(method, "STUDENT");
   const name = `${student.firstName} ${student.lastName}`;
   const stats = detail.stats;
 
@@ -62,7 +66,10 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
         }
         actions={
           <div className="flex flex-wrap gap-2">
-            <TemporaryPasswordButton userId={student.scopedId} name={name} minLength={PASSWORD_MIN_LENGTH} />
+            {/* With "Google only" a password opens nothing, so there is none to set. */}
+            {passwords && (
+              <TemporaryPasswordButton userId={student.scopedId} name={name} minLength={PASSWORD_MIN_LENGTH} />
+            )}
             <SignOutEverywhereButton userId={student.scopedId} name={name} />
           </div>
         }

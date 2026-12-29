@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma, type AccountStatus, type Role } from "@recx/db";
 import { planRoleChange } from "@/lib/accounts/status";
-import { countActiveSuperAdminsLocked } from "@/lib/accounts/super-admins";
+import { assertSuperAdminWithPassword, countActiveSuperAdminsLocked } from "@/lib/accounts/super-admins";
 import { audit } from "@/lib/audit";
 import { requireSuperAdmin } from "@/lib/auth/guards";
 import { closeImpersonationsOf } from "@/lib/auth/impersonation";
@@ -49,6 +49,7 @@ export async function setUserRole(input: SetUserRoleInput): Promise<ActionResult
       const plan = planRoleChange(parsed.role, { actorId: actor.id, target, activeSuperAdmins });
       if (!plan.ok) throw new ValidationError(plan.reason);
       await tx.user.update({ where: { id: target.id }, data: { role: parsed.role } });
+      if (target.role === "SUPER_ADMIN") await assertSuperAdminWithPassword(tx);
       let scopesRevoked = 0;
       if (plan.dropsScopes) {
         const revoked = await tx.adminScope.updateMany({

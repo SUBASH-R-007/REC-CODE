@@ -593,6 +593,7 @@ model User {
   lmsUserId          String?       @unique
   /// Roll number. The join key with the LMS roster.
   collegeId          String        @unique
+  /// Also unique ignoring capitals: User_email_lower_key, in SQL only.
   email              String        @unique
   firstName          String
   lastName           String
@@ -733,6 +734,15 @@ model User {
 
 /// Server-side session rows (an admin can force-logout mid-assessment; a JWT
 /// cannot). The cookie holds the raw token; only its sha256 is stored.
+enum SessionDoor {
+  PASSWORD
+  LMS
+  GOOGLE
+  /// Issued to a REC Exam Browser window, from a session that had already
+  /// passed every guard.
+  EXAM_BROWSER
+}
+
 model Session {
   id         String   @id @default(cuid())
   tokenHash  String   @unique
@@ -751,6 +761,9 @@ model Session {
   /// this column existed, turned a two-hour session into a fourteen-day one
   /// on its very first request.
   renewable  Boolean  @default(true)
+  /// Which door this session came through. Null: older than the column, or
+  /// finished with an authenticator code. See lib/auth/session.ts.
+  signedInBy SessionDoor?
 
   /// Set on the SUPER_ADMIN's own session while it views as another user
   /// (read-only). The foreign key is SetNull, but an ImpersonationSession row

@@ -14,6 +14,9 @@ export const CHANGE_PASSWORD_MESSAGES = {
    * to find out who has an account here, exactly as sign-in would be.
    */
   credentials: "That roll number or email and current password do not match. Check both and try again.",
+  /** With "Google only": one answer for everybody, right password or wrong (lib/auth/sign-in.ts). */
+  "password-off":
+    "That did not work. Passwords are only for super-admins at the moment. Everyone else signs in with Google and does not need one.",
   mismatch: "The two new passwords do not match.",
   weak: "Choose a longer new password: at least 10 characters, with a letter and a number.",
   same: "Choose a new password that is different from your current one.",

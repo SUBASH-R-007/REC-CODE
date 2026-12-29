@@ -116,6 +116,13 @@ async function takenHandles(tx: DbTx, bases: readonly string[]): Promise<Set<str
   return taken;
 }
 
+/** A student whose email an import changed: a different person may now sign in with Google. */
+export interface EmailChange {
+  readonly userId: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 /**
  * Apply a plan inside the commit transaction. Creates copy the LMS identity
  * (role STUDENT, status ACTIVE, no password: such an account cannot sign in
@@ -143,9 +150,10 @@ export async function applyRosterPlan(
   scope: StudentScope,
   now: Date,
   options: ApplyRosterOptions = {},
-): Promise<{ results: RosterResult[]; moves: CohortMove[] }> {
+): Promise<{ results: RosterResult[]; moves: CohortMove[]; emails: EmailChange[] }> {
   const results: RosterResult[] = [];
   const moves: CohortMove[] = [];
+  const emails: EmailChange[] = [];
 
   // Creates.
   const creates = plan.lines.flatMap((l) => (l.outcome.kind === "CREATE" ? [{ line: l.line, row: l.outcome.row }] : []));
@@ -218,12 +226,26 @@ export async function applyRosterPlan(
       };
       if (!sameCohort(from, after)) moves.push({ userId: o.userId, from: cohortText(from), to: cohortText(after) });
     }
+    const email = o.changes.find((c) => c.field === "email");
+    if (email) emails.push({ userId: o.userId, from: String(email.from), to: String(email.to) });
     results.push({
       line: l.line,
       outcome: "UPDATE",
       userId: o.userId,
       changedFields: o.changes.map((c) => c.field),
       linked: o.link,
+    });
+  }
+
+  // An email is who may sign in with Google, so a new one ends the sessions of
+  // whoever held the old one. A REC Exam Browser window is left alone: it
+  // cannot sign in again, and it closes with its paper.
+  if (emails.length > 0) {
+    await tx.session.deleteMany({
+      where: {
+        user: scopedStudentWhere(scope, { id: { in: emails.map((e) => e.userId) } }),
+        OR: [{ signedInBy: null }, { signedInBy: { not: "EXAM_BROWSER" } }],
+      },
     });
   }
 
@@ -249,5 +271,5 @@ export async function applyRosterPlan(
     else if (o.kind === "REJECTED") results.push({ line: l.line, outcome: "REJECTED", reason: o.reason });
   }
   results.sort((a, b) => a.line - b.line);
-  return { results, moves };
+  return { results, moves, emails };
 }

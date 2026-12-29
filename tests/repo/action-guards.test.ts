@@ -95,6 +95,11 @@ const ROUTE_EXEMPT_PREFIXES = [
    */
   "apps/web/src/app/api/auth/oidc/",
   /**
+   * December 2026: the same two halves for Google, which also require a
+   * verified email on an account the college's own Workspace manages.
+   */
+  "apps/web/src/app/api/auth/google/",
+  /**
    * Field vitals (Phase 10d). It authenticates nothing because there is
    * nothing to attribute: the body is three fields, the metric and route
    * must each be one of a closed list, the value is bucketed before it is

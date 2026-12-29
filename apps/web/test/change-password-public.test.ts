@@ -22,12 +22,14 @@ interface FakeAccount {
   status: "ACTIVE" | "SOFT_RESTRICTED" | "SUSPENDED";
   passwordHash: string | null;
   mustChangePassword: boolean;
+  role?: string;
 }
 
 const h = vi.hoisted(() => ({
   accounts: new Map<string, FakeAccount>(),
   enrolled: new Set<string>(),
   limited: false,
+  method: "PASSWORD",
   buckets: [] as string[],
   updates: [] as { where: { id: string }; data: Record<string, unknown> }[],
   audits: [] as Record<string, unknown>[],
@@ -39,6 +41,7 @@ vi.mock("@/lib/auth/sign-in", () => ({
   findAccount: async (identifier: string) => h.accounts.get(identifier.toLowerCase()) ?? null,
   SIGN_IN_STATUSES: new Set(["ACTIVE", "SOFT_RESTRICTED"]),
 }));
+vi.mock("@/lib/auth/sign-in-method", () => ({ signInMethod: async () => h.method }));
 vi.mock("@/lib/db", () => ({
   db: {
     user: {
@@ -97,6 +100,7 @@ beforeEach(() => {
   h.accounts.clear();
   h.enrolled.clear();
   h.limited = false;
+  h.method = "PASSWORD";
   h.buckets.length = 0;
   h.updates.length = 0;
   h.audits.length = 0;
@@ -215,5 +219,28 @@ describe("the request itself", () => {
     expect(changePasswordErrorMessage("<script>")).toBeNull();
     expect(changePasswordErrorMessage("__proto__")).toBeNull();
     expect(changePasswordErrorMessage(undefined)).toBeNull();
+  });
+});
+
+/** December 2026: "Google only" closes this door as it closes sign-in. */
+describe("with Google only", () => {
+  it("a right password, a wrong one and an unknown account answer alike, and nothing changes", async () => {
+    h.method = "GOOGLE";
+    const answers = [
+      await post(good),
+      await post({ ...good, current: "not-the-password-1" }),
+      await post({ ...good, identifier: "nobody" }),
+    ].map(location);
+    expect(new Set(answers)).toEqual(new Set(["/change-password?error=password-off"]));
+    expect(h.verified).toHaveLength(3); // the same work each time, so timing says nothing
+    expect(h.updates).toEqual([]);
+    expect(h.destroyed).toEqual([]);
+  });
+
+  it("a super-admin still can", async () => {
+    h.method = "GOOGLE";
+    h.accounts.get("2116231001001")!.role = "SUPER_ADMIN";
+    await post(good);
+    expect(h.updates).toHaveLength(1);
   });
 });
