@@ -201,7 +201,7 @@ export async function commitRosterImport(input: CommitRosterImportInput): Promis
           },
         });
         if (closed.count !== 1) throw new ConflictError("This import was already committed or discarded.");
-        return { counts: plan.counts, resultsSha256, moves: applied.moves };
+        return { counts: plan.counts, resultsSha256, moves: applied.moves, emails: applied.emails };
       },
       { timeout: 60_000, maxWait: 10_000 },
     );
@@ -221,6 +221,18 @@ export async function commitRosterImport(input: CommitRosterImportInput): Promis
       },
       ipHash,
     });
+    for (const change of outcome.emails) {
+      await audit({
+        actorId: user.id,
+        action: "student.email.changed",
+        entityType: "User",
+        entityId: change.userId,
+        targetUserId: change.userId,
+        sensitivity: "SECURITY",
+        metadata: { from: change.from, to: change.to, importId: parsed.importId },
+        ipHash,
+      });
+    }
     for (const move of outcome.moves) {
       await audit({
         actorId: user.id,
@@ -367,7 +379,7 @@ export async function addStudent(
       const applied = await applyRosterPlan(tx, plan, scope, now, { initialPasswordHash });
       const result = applied.results[0];
       if (!result?.userId) throw new ConflictError("The student was not saved — try again.");
-      return { kind: outcome.kind, userId: result.userId, changedFields: result.changedFields ?? [], moves: applied.moves };
+      return { kind: outcome.kind, userId: result.userId, changedFields: result.changedFields ?? [], moves: applied.moves, emails: applied.emails };
     });
 
     if (done.kind === "PREVIEW") return done.preview;
@@ -391,6 +403,18 @@ export async function addStudent(
       },
       ipHash,
     });
+    for (const change of done.emails) {
+      await audit({
+        actorId: user.id,
+        action: "student.email.changed",
+        entityType: "User",
+        entityId: change.userId,
+        targetUserId: change.userId,
+        sensitivity: "SECURITY",
+        metadata: { from: change.from, to: change.to, source: "manual" },
+        ipHash,
+      });
+    }
     for (const move of done.moves) {
       await audit({
         actorId: user.id,

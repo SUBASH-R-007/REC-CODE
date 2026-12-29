@@ -403,6 +403,9 @@ describe("route handlers are bound and guarded", () => {
      */
     "app/api/auth/oidc/start/route.ts#GET",
     "app/api/auth/oidc/callback/route.ts#GET",
+    // December 2026: the same pair for Google.
+    "app/api/auth/google/start/route.ts#GET",
+    "app/api/auth/google/callback/route.ts#GET",
     /**
      * The .seb file: a GET that answers WITHOUT a session when it carries
      * the readiness page's signed token, because Safe Exam Browser fetches

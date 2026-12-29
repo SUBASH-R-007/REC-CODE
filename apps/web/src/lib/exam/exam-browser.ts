@@ -271,6 +271,7 @@ export async function exchangeLaunchToken(token: string): Promise<ExchangeResult
          * to extend itself.
          */
         renewable: false,
+        signedInBy: "EXAM_BROWSER",
       },
       select: { id: true },
     });

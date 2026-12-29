@@ -1081,6 +1081,11 @@ appear anywhere in a `pages/` import graph. The constants come in by subpath
 zod: Phase 16c measured a 41.6 KB regression from exactly that mistake in a
 client component, and `pnpm size` is the only thing that caught it.
 
+Google sign-in (December 2026) is a third door built the same way: a plain
+`<a>` to `GET /api/auth/google/start`, drawn from the super-admin's setting.
+With "Google only" the password form is folded into a `<details>`, which
+needs no script, because super-admins keep their passwords.
+
 ## Local development topology
 
 Windows hosts run `apps/web` natively; Linux-only pieces (isolate, the real

@@ -3,7 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Prisma } from "@recx/db";
-import { CONSENT_SETTING_KEY, RETENTION_SETTING_KEY, parseSebKey, retentionSettingSchema, sebSettingKey } from "@recx/shared";
+import {
+  CONSENT_SETTING_KEY,
+  parseSebKey,
+  parseSignInMethod,
+  RETENTION_SETTING_KEY,
+  retentionSettingSchema,
+  sebSettingKey,
+  SIGN_IN_METHOD_SETTING_KEY,
+  SIGN_IN_METHODS,
+  type SignInMethod,
+} from "@recx/shared";
 import { audit } from "@/lib/audit";
 import { requireSuperAdmin } from "@/lib/auth/guards";
 import { db } from "@/lib/db";
@@ -221,6 +231,81 @@ export async function setLoginLockout(input: unknown): Promise<ActionResult<{ en
     revalidatePath("/super/settings/policy");
     return { enabled };
   }, "setLoginLockout");
+}
+
+/**
+ * How people sign in: a password, Google, or both (December 2026).
+ *
+ * SECURITY-audited, with what it was before. Four refusals, all so that
+ * this switch cannot lock anybody out:
+ *
+ *   * Google cannot be chosen until it is set up on the server;
+ *   * "Google only" cannot be chosen until somebody has signed in with
+ *     Google here in the last month. Settings that look right can still be
+ *     wrong at Google's end, and a real sign-in is the only proof;
+ *   * nor by a super-admin with no password, which would be no way back in;
+ *   * nor while a paper or a problem needs Safe Exam Browser, which cannot
+ *     open Google's page.
+ *
+ * Super-admins keep their passwords whatever is chosen, and nobody who is
+ * signed in is signed out, except a session still on a department's password.
+ */
+export async function setSignInMethod(input: unknown): Promise<ActionResult<{ method: SignInMethod }>> {
+  return runAction(async () => {
+    const actor = await requireSuperAdmin();
+    const { googleSetupState } = await import("@/lib/auth/google");
+    const { googleSignInProven } = await import("@/server/queries/super-sign-in-method");
+    const { method } = z.object({ method: z.enum(SIGN_IN_METHODS) }).strict().parse(input);
+    if (method !== "PASSWORD" && googleSetupState() !== "ready") {
+      throw new ValidationError("Google is not set up on this server yet. See docs/RUNBOOK.md §2.40.");
+    }
+    if (method === "GOOGLE" && actor.passwordHash === null) {
+      throw new ValidationError(
+        "Your own account has no password, so you could not get back in if Google stopped working. Ask a super-admin who has one to make this change.",
+      );
+    }
+    if (method === "GOOGLE" && !(await googleSignInProven())) {
+      throw new ValidationError(
+        "Nobody has signed in with Google here yet. Choose “Password or Google” first, sign in once with Google, then come back.",
+      );
+    }
+    if (method === "GOOGLE") {
+      const { safeExamBrowserInUse } = await import("@/lib/auth/sign-in-method");
+      const { papers, problems } = await safeExamBrowserInUse();
+      if (papers + problems > 0) {
+        throw new ValidationError(
+          `Google does not open in Safe Exam Browser, and it is in use (upcoming or open papers: ${papers}, problems: ${problems}). Move them to REC Exam Browser first.`,
+        );
+      }
+    }
+    const previous = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"setting:" + SIGN_IN_METHOD_SETTING_KEY}))`;
+      const row = await tx.platformSetting.findUnique({
+        where: { key: SIGN_IN_METHOD_SETTING_KEY },
+        select: { value: true },
+      });
+      await tx.platformSetting.upsert({
+        where: { key: SIGN_IN_METHOD_SETTING_KEY },
+        create: { key: SIGN_IN_METHOD_SETTING_KEY, value: method, updatedById: actor.id },
+        update: { value: method, updatedById: actor.id },
+      });
+      // A sign-in waiting for its authenticator code came through a door that
+      // may just have closed. It starts again.
+      await tx.secondFactorChallenge.deleteMany({ where: { user: { role: { not: "SUPER_ADMIN" } } } });
+      return parseSignInMethod(row?.value);
+    });
+    await audit({
+      actorId: actor.id,
+      action: "settings.sign_in_method_changed",
+      entityType: "PlatformSetting",
+      entityId: SIGN_IN_METHOD_SETTING_KEY,
+      sensitivity: "SECURITY",
+      metadata: { from: previous, to: method },
+      ipHash: await requestIpHash(),
+    });
+    revalidatePath("/super/settings/policy");
+    return { method };
+  }, "setSignInMethod");
 }
 
 export async function setCollegeSebKeys(

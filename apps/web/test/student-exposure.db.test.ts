@@ -1232,6 +1232,15 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       call: call(() => studentRequest(`/api/auth/oidc/callback?state=${tag}&code=${tag}`)),
       status: [303],
     },
+    // December 2026: the same pair for Google, which is not set up here.
+    "api/auth/google/start/route.ts#GET": {
+      call: call(() => studentRequest("/api/auth/google/start")),
+      status: [303],
+    },
+    "api/auth/google/callback/route.ts#GET": {
+      call: call(() => studentRequest(`/api/auth/google/callback?state=${tag}&code=${tag}`)),
+      status: [303],
+    },
     /**
      * Phase 16j. Unauthenticated, like the login route above it: the person
      * using it has no session and will not have one until it succeeds. With

@@ -1,7 +1,7 @@
 import "server-only";
 import type { AccountStatus, Role } from "@recx/db";
 import { planStatusChange } from "@/lib/accounts/status";
-import { countActiveSuperAdminsLocked } from "@/lib/accounts/super-admins";
+import { assertSuperAdminWithPassword, countActiveSuperAdminsLocked } from "@/lib/accounts/super-admins";
 import { auditMany, type AuditInput } from "@/lib/audit";
 import { closeImpersonationsOf } from "@/lib/auth/impersonation";
 import { db } from "@/lib/db";
@@ -64,6 +64,7 @@ export const executeBulkStatusChange: Executor<"BULK_STATUS_CHANGE"> = async (op
         const moved = await tx.user.updateMany({ where: { id: { in: ids }, status: from }, data: { status: toStatus } });
         changed += moved.count;
       }
+      if (users.some((u) => u.role === "SUPER_ADMIN")) await assertSuperAdminWithPassword(tx);
       if (endIds.length > 0) await tx.session.deleteMany({ where: { userId: { in: endIds } } });
       return { entries: audits, endSessionsOf: endIds };
     });

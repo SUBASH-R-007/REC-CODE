@@ -144,6 +144,14 @@ services:
       # RECX_CREDENTIALS_DIR/ai_api_key and uncomment this line and the two
       # matching `ai_api_key` lines below (docs/RUNBOOK.md §2.16).
       #   AI_API_KEY_FILE: /run/secrets/ai_api_key
+      # Google sign-in stays off without these (docs/RUNBOOK.md §2.40). Set
+      # the two RECX_GOOGLE_ names in single-host.env, put the client secret
+      # in RECX_CREDENTIALS_DIR/google_client_secret, and uncomment these
+      # three lines and the two matching `google_client_secret` entries below.
+      # All of them together: the app refuses to start on part of the set.
+      #   GOOGLE_OIDC_CLIENT_ID: ${RECX_GOOGLE_CLIENT_ID:?the OAuth client ID}
+      #   GOOGLE_OIDC_DOMAINS: ${RECX_GOOGLE_DOMAINS:?e.g. rajalakshmi.edu.in}
+      #   GOOGLE_OIDC_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
     volumes:
       # Every replica shares one store; the image's `node` user (uid 1000)
       # owns it (docs/DEPLOYMENT.md §5).
@@ -159,6 +167,7 @@ services:
       - metrics_token
       - totp_encryption_key
       #  - ai_api_key
+      #  - google_client_secret
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -368,3 +377,5 @@ secrets:
   #    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/smtp_url
   #  ai_api_key:
   #    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/ai_api_key
+  #  google_client_secret:
+  #    file: ${RECX_CREDENTIALS_DIR:-/etc/recx/secrets}/google_client_secret

@@ -12,7 +12,8 @@ import {
 import { env } from "@/lib/env";
 
 /**
- * The half of LMS sign-in that fetches and verifies (Phase 16i).
+ * The half of LMS sign-in that fetches and verifies (Phase 16i). Google
+ * sign-in uses the same functions with its own settings (`lib/auth/google.ts`).
  *
  * The pure half — the authorize URL, the discovery shape and every claim
  * check — is `@recx/shared`'s `oidc.ts`, and the reasoning for the flow is
@@ -29,15 +30,18 @@ import { env } from "@/lib/env";
  * each a test.
  */
 
-export interface LmsSignInConfig {
+/** One provider this app is a client of: REC Learning, or Google (`lib/auth/google.ts`). */
+export interface OidcClientConfig {
   readonly issuer: string;
+  /** Other spellings of the same issuer the provider documents. */
+  readonly issuerAliases?: readonly string[];
   readonly clientId: string;
   readonly clientSecret: string;
   readonly redirectUri: string;
 }
 
 /** The configuration, or null when LMS sign-in is not switched on. */
-export function lmsSignInConfig(): LmsSignInConfig | null {
+export function lmsSignInConfig(): OidcClientConfig | null {
   const e = env();
   // The same predicate the sign-in page draws its button from.
   if (!lmsSignInOffered(e) || !e.LMS_OIDC_ISSUER || !e.LMS_OIDC_CLIENT_ID || !e.LMS_OIDC_CLIENT_SECRET) return null;
@@ -65,12 +69,16 @@ export function newOpaqueValue(): string {
  *
  * Short, because a key rotation at the provider must not lock students out
  * for longer than a coffee break, and a cache miss is one request.
+ *
+ * Keyed by issuer and by JWKS address: with two providers, one slot would
+ * hand Google's endpoints to a REC Learning sign-in. Both keys come from the
+ * deployment's own settings, so neither map can grow.
  */
 const CACHE_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 5_000;
 
-let discoveryCache: { at: number; value: OidcDiscovery } | null = null;
-let jwksCache: { at: number; uri: string; keys: JsonWebKey[] } | null = null;
+const discoveryCache = new Map<string, { at: number; value: OidcDiscovery }>();
+const jwksCache = new Map<string, { at: number; keys: JsonWebKey[] }>();
 
 async function fetchJson(url: string): Promise<unknown> {
   if (!isAllowedEndpoint(url)) throw new Error("oidc: endpoint is not https");
@@ -83,27 +91,29 @@ async function fetchJson(url: string): Promise<unknown> {
   return response.json();
 }
 
-export async function discover(config: LmsSignInConfig, now = Date.now()): Promise<OidcDiscovery> {
-  if (discoveryCache && now - discoveryCache.at < CACHE_MS) return discoveryCache.value;
+export async function discover(config: OidcClientConfig, now = Date.now()): Promise<OidcDiscovery> {
+  const cached = discoveryCache.get(config.issuer);
+  if (cached && now - cached.at < CACHE_MS) return cached.value;
   const url = `${config.issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
   const parsed = readDiscovery(await fetchJson(url), config.issuer);
   if (!parsed.ok) throw new Error(`oidc: discovery is unusable (${parsed.problem})`);
-  discoveryCache = { at: now, value: parsed.discovery };
+  discoveryCache.set(config.issuer, { at: now, value: parsed.discovery });
   return parsed.discovery;
 }
 
 async function jwks(uri: string, now = Date.now()): Promise<JsonWebKey[]> {
-  if (jwksCache && jwksCache.uri === uri && now - jwksCache.at < CACHE_MS) return jwksCache.keys;
+  const cached = jwksCache.get(uri);
+  if (cached && now - cached.at < CACHE_MS) return cached.keys;
   const body = (await fetchJson(uri)) as { keys?: unknown };
   const keys = Array.isArray(body.keys) ? (body.keys as JsonWebKey[]) : [];
-  jwksCache = { at: now, uri, keys };
+  jwksCache.set(uri, { at: now, keys });
   return keys;
 }
 
 /** For tests, which stand up a provider of their own on loopback. */
 export function resetOidcCaches(): void {
-  discoveryCache = null;
-  jwksCache = null;
+  discoveryCache.clear();
+  jwksCache.clear();
 }
 
 interface JwtParts {
@@ -147,7 +157,7 @@ export type IdTokenProblem =
  */
 export async function verifyIdToken(
   token: string,
-  input: { config: LmsSignInConfig; nonce: string; nowSeconds?: number },
+  input: { config: OidcClientConfig; nonce: string; nowSeconds?: number },
 ): Promise<{ ok: true; claims: IdTokenClaims & { sub: string } } | { ok: false; problem: IdTokenProblem }> {
   const parts = decode(token);
   if (!parts) return { ok: false, problem: "malformed" };
@@ -178,6 +188,7 @@ export async function verifyIdToken(
   const problem = idTokenClaimProblem({
     claims: parts.claims,
     issuer: input.config.issuer,
+    issuerAliases: input.config.issuerAliases,
     clientId: input.config.clientId,
     nonce: input.nonce,
     nowSeconds: input.nowSeconds ?? Math.floor(Date.now() / 1000),
@@ -191,7 +202,7 @@ export async function verifyIdToken(
  * channel and never near the browser.
  */
 export async function exchangeCode(input: {
-  config: LmsSignInConfig;
+  config: OidcClientConfig;
   code: string;
   codeVerifier: string;
 }): Promise<{ idToken: string } | null> {

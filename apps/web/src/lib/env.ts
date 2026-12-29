@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { aiAllowedEndpoints, isAllowedEndpoint } from "@recx/shared";
+import { aiAllowedEndpoints, GOOGLE_ISSUER, isAllowedEndpoint, parseGoogleDomains } from "@recx/shared";
 import { hydrateFileBackedSecrets } from "@recx/shared/env-file";
 import { decodeSecretBoxKey } from "@/lib/crypto/secret-box";
 
@@ -9,6 +9,12 @@ import { decodeSecretBoxKey } from "@/lib/crypto/secret-box";
  * can run without a live database, and parsed once so every request sees the
  * same configuration.
  */
+/** An optional string where "" means "not set". */
+const blankIsUnset = z
+  .string()
+  .optional()
+  .transform((value) => value?.trim() || undefined);
+
 const shape = {
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_URL: z.string().url().default("http://localhost:3000"),
@@ -145,6 +151,27 @@ const shape = {
   LMS_OIDC_CLIENT_ID: z.string().trim().min(1).optional(),
   LMS_OIDC_CLIENT_SECRET: z.string().trim().min(1).optional(),
   /**
+   * Signing in with Google (December 2026, docs/RUNBOOK.md §2.40). The
+   * client ID, its secret and the domains whose accounts may sign in: all
+   * three or none, like the set above. Setting them opens nothing by itself:
+   * the super-admin chooses on /super/settings/policy.
+   *
+   * Blank counts as unset, so a compose file can pass an empty default.
+   */
+  GOOGLE_OIDC_CLIENT_ID: blankIsUnset,
+  GOOGLE_OIDC_CLIENT_SECRET: blankIsUnset,
+  GOOGLE_OIDC_DOMAINS: blankIsUnset.refine((value) => value === undefined || parseGoogleDomains(value) !== null, {
+    message: "GOOGLE_OIDC_DOMAINS must be one domain, or several separated by commas, e.g. rajalakshmi.edu.in",
+  }),
+  /**
+   * Development and tests only: a provider on loopback standing in for
+   * Google. Refused in production, where it would let whoever sets it decide
+   * who everybody is.
+   */
+  GOOGLE_OIDC_ISSUER: blankIsUnset.refine((value) => value === undefined || isAllowedEndpoint(value), {
+    message: "GOOGLE_OIDC_ISSUER must be an https URL (http is allowed only on localhost).",
+  }),
+  /**
    * Phase 16j: the key a stored TOTP secret is encrypted under
    * (`docs/SECURITY.md` §2, `docs/RUNBOOK.md` §2.22).
    *
@@ -224,6 +251,27 @@ const schema = z.object(shape).superRefine((value, ctx) => {
       path: ["LMS_OIDC_ISSUER"],
       message:
         "LMS sign-in needs LMS_OIDC_ISSUER, LMS_OIDC_CLIENT_ID and LMS_OIDC_CLIENT_SECRET together, or none of them.",
+    });
+  }
+  const google = [value.GOOGLE_OIDC_CLIENT_ID, value.GOOGLE_OIDC_CLIENT_SECRET, value.GOOGLE_OIDC_DOMAINS];
+  const googleSet = google.filter((entry) => entry !== undefined).length;
+  if (googleSet > 0 && googleSet < google.length) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["GOOGLE_OIDC_CLIENT_ID"],
+      message:
+        "Google sign-in needs GOOGLE_OIDC_CLIENT_ID, GOOGLE_OIDC_CLIENT_SECRET and GOOGLE_OIDC_DOMAINS together, or none of them.",
+    });
+  }
+  if (
+    value.NODE_ENV === "production" &&
+    value.GOOGLE_OIDC_ISSUER !== undefined &&
+    value.GOOGLE_OIDC_ISSUER !== GOOGLE_ISSUER
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["GOOGLE_OIDC_ISSUER"],
+      message: "GOOGLE_OIDC_ISSUER is for development only; remove it in production.",
     });
   }
   if (value.NODE_ENV === "production" && value.EXAM_BROWSER_SECRET.startsWith("dev-only-")) {

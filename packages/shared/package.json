@@ -12,6 +12,7 @@
     "./proctor-code": "./src/proctor-code.ts",
     "./debug-problem": "./src/debug-problem.ts",
     "./oidc": "./src/oidc.ts",
+    "./google-sign-in": "./src/google-sign-in.ts",
     "./exam-browser": "./src/exam-browser.ts",
     "./harness": "./src/harness/index.ts",
     "./authoring": "./src/authoring/index.ts",

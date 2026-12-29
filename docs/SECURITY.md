@@ -337,6 +337,63 @@ impersonated host handing over endpoints that would then receive a code and
 a client secret. Every endpoint must be https; plain http is admitted only
 on loopback, so that a test can serve a provider of its own.
 
+### Signing in with Google (December 2026)
+
+The same client as REC Learning's above, with Google's settings: code flow
+with PKCE, `state` and `nonce` in one-use httpOnly cookies, RS256 only, the
+signature before any claim, and no library. Its cookies have their own names
+and path, and discovery and keys are cached per issuer, so neither provider
+can finish the other's sign-in. Operationally: `docs/RUNBOOK.md` §2.40.
+`apps/web/test/google-sign-in.db.test.ts` runs it end to end, attacks
+included.
+
+**An email is identity only when Google vouches for it.** Accounts are
+matched on `User.email`, so three things must hold (`googleEmail` in
+`@recx/shared`): `email_verified` is exactly `true`; the address is on a
+domain the deployment lists; and the token's `hd` claim names one too. `hd`
+exists only for accounts the college's Workspace manages. Without that check
+a personal Google account made with a college address would pass. The `hd` in
+the request is only a hint to Google's account chooser. The address must be
+plain ASCII, and the match is exact apart from capitals. A unique index on
+`lower(email)` means it can never find two accounts.
+
+**What matching on email accepts.** Whoever holds the college mailbox holds
+the account. If the college gives an old address to a new person, the old
+record must have its email changed or be archived first. Only a roster
+import or an added student writes a student's email, within the importer's
+scope and audited, and it refuses staff accounts; students cannot edit their
+own. An admin who can change a student's email could already set that
+student's password. Like that, a changed email ends the student's sessions
+(except an open REC Exam Browser window) and is a SECURITY audit row of its
+own, `student.email.changed`, with the old and new address.
+
+**The switch is enforced at the doors, not on the page.** Sign-in, both ways
+of changing a password, and both providers' routes each read it from the
+database, uncached. Moving it also cancels sign-ins waiting for an
+authenticator code, except super-admins'. A failed read fails the sign-in. Under "Google only" a
+right password, a wrong one and an unknown account get one answer after the
+same work, so the form cannot be used to check passwords. Only a super-admin
+can change it, audited at SECURITY.
+
+**It cannot lock the college out.** Super-admins keep their passwords (and
+their second factor). "Google only" is refused until a real Google sign-in
+has succeeded here, while Safe Exam Browser is in use, and to a super-admin
+whose own account has no password. While it is on, the last active
+super-admin with a password cannot be demoted or disabled. With Google not
+set up on the server, every choice means passwords.
+
+**`mustChangePassword` is still enforced after a Google sign-in**, because the
+password a department handed out would still open the account. Under "Google
+only" it opens nothing, so a Google session is excused, and a session that
+came from that password (`Session.signedInBy`) is ended: its holder may only
+have known a shared password. If passwords are allowed again, somebody in the
+middle of a paper finishes it before they are asked. A REC Exam Browser window
+is never asked, since the session that opened it had passed the check.
+
+**The secret** is a file on the server. It is never in the database, on a
+screen, in a log or sent to a browser. The settings screen shows only the
+address to register.
+
 ### A second factor for privileged accounts (TOTP, Phase 16j)
 
 `docs/ROADMAP.md` §3.1 was the entry: a single password stood in front of
@@ -506,7 +563,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | Capability | Tier | STUDENT | TA_MENTOR | ADMIN | PLACEMENT_OFFICER | SUPER_ADMIN | Bound to |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | --- |
 | `roles.manage` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
-| `settings.write` | super-admin | - | - | - | - | yes | 18 actions, 7 pages |
+| `settings.write` | super-admin | - | - | - | - | yes | 19 actions, 7 pages |
 | `accounts.status` | super-admin | - | - | - | - | yes | 3 actions, 1 page |
 | `problems.lifecycle` | super-admin | - | - | - | - | yes | 8 actions |
 | `ratings.manage` | super-admin | - | - | - | - | yes | 1 action |
@@ -582,7 +639,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `account.leave` | self-service | yes | yes | yes | yes | yes | 3 actions |
 | `profile.export` | self-service | yes | yes | yes | yes | yes | 2 actions |
 
-Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/change-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`, `app/api/problems/seb-config/[slug]/route.ts#GET`.
+Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/change-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/google/start/route.ts#GET`, `app/api/auth/google/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`, `app/api/problems/seb-config/[slug]/route.ts#GET`.
 <!-- capability-matrix:end -->
 
 ## 5. Browser hardening

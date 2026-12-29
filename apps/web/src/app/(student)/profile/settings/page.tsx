@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@recx/design";
+import { passwordSignInOpen } from "@recx/shared";
 import { requireUser } from "@/lib/auth/guards";
 import { PASSWORD_MIN_LENGTH } from "@/lib/auth/password";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 import { profileSettingsOf } from "@/server/queries/profile";
 import { ChangePasswordForm } from "@/components/profile/change-password-form";
 import { SettingsForm } from "@/components/profile/settings-form";
@@ -13,6 +15,7 @@ export const metadata: Metadata = { title: "Profile settings" };
 export default async function ProfileSettingsPage() {
   const user = await requireUser();
   const settings = profileSettingsOf(user);
+  const passwords = passwordSignInOpen(await signInMethod(), user.role);
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -58,7 +61,13 @@ export default async function ProfileSettingsPage() {
       <Card className="mt-6">
         <CardHeader title="Password" />
         <CardBody>
-          <ChangePasswordForm minLength={PASSWORD_MIN_LENGTH} />
+          {passwords ? (
+            <ChangePasswordForm minLength={PASSWORD_MIN_LENGTH} />
+          ) : (
+            <p className="text-sm text-text-secondary">
+              You sign in with your college Google account, so there is no password to change here.
+            </p>
+          )}
         </CardBody>
       </Card>
     </div>

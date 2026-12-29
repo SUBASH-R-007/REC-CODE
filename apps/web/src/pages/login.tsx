@@ -2,6 +2,7 @@ import type { GetServerSideProps, PageConfig } from "next";
 import Head from "next/head";
 import { CircleCheck, CodeXml, GraduationCap, LogIn } from "lucide-react";
 import { Button, Field, Input } from "@recx/design";
+import { GOOGLE_BUTTON_LABEL, GOOGLE_START_PATH, type SignInMethod } from "@recx/shared/google-sign-in";
 import { OIDC_BUTTON_LABEL, OIDC_START_PATH } from "@recx/shared/oidc";
 import { COLLEGE_NAME, PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand/names";
 import { LOGIN_IDENTIFIER_COOKIE } from "@/lib/auth/login-cookie";
@@ -9,7 +10,7 @@ import { RETURN_PARAM, safeReturnPath } from "@/lib/auth/return-path";
 import { PASSWORD_SET_NOTICE } from "@/lib/auth/reset-errors";
 import { signInErrorMessage } from "@/lib/auth/sign-in-errors";
 import { SESSION_COOKIE } from "@/lib/auth/session-token";
-import { hasLiveSession, offersLmsSignIn } from "@/lib/pages-server";
+import { hasLiveSession, offeredSignInMethod, offersLmsSignIn } from "@/lib/pages-server";
 import { CollegeLogo } from "@/components/brand/college-logo";
 import { Wordmark } from "@/components/shell/wordmark";
 
@@ -33,9 +34,17 @@ const HIGHLIGHTS = [
 
 const ERROR_ID = "login-error";
 
+const SUBTITLES: Record<SignInMethod, string> = {
+  PASSWORD: "Sign in with your roll number or college email.",
+  BOTH: "Use your college Google account, or your roll number and password.",
+  GOOGLE: "Sign in with your college Google account.",
+};
+
 type FieldName = "identifier" | "password";
 type Props = {
   error: string | null;
+  /** Draw the message above every way in, not inside the password form: it is not about that form. */
+  atTop?: boolean;
   /** Shown after /reset-password set one (`?reset=1`): a success, not a failure. */
   notice: string | null;
   identifier: string;
@@ -43,6 +52,11 @@ type Props = {
   invalid: FieldName[];
   /** Where focus starts after a failure: the field to fix. */
   focus: FieldName | null;
+  /**
+   * What the super-admin has left open (December 2026). With GOOGLE the
+   * password form is only for super-admins and is folded away.
+   */
+  method: SignInMethod;
   /**
    * Is LMS sign-in configured (Phase 16i)? Drawn from `process.env` per
    * request, so switching it on is a restart rather than a release — and
@@ -58,10 +72,21 @@ type Props = {
   returnTo?: string | null;
 };
 
+const OR = (
+  <div className="my-6 flex items-center gap-3" aria-hidden>
+    <span className="h-px flex-1 bg-border" />
+    <span className="text-xs font-medium uppercase tracking-wide text-muted">or</span>
+    <span className="h-px flex-1 bg-border" />
+  </div>
+);
+
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 function fieldsFor(code: string, identifier: string): Pick<Props, "invalid" | "focus"> {
   if (code.startsWith("identifier-")) return { invalid: ["identifier"], focus: "identifier" };
+  // Google's refusals are about no field here, and nor is "passwords are off".
+  if (code.startsWith("google-")) return { invalid: [], focus: null };
+  if (code === "password-off") return { invalid: ["identifier", "password"], focus: "identifier" };
   if (code.startsWith("password-")) return { invalid: ["password"], focus: "password" };
   if (code === "credentials") return { invalid: ["identifier", "password"], focus: identifier ? "password" : "identifier" };
   return { invalid: [], focus: identifier ? "password" : "identifier" };
@@ -94,20 +119,81 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({ req, res, 
   const notice = first(query.reset) === "1" ? PASSWORD_SET_NOTICE : null;
   const code = first(query.error);
   const error = signInErrorMessage(code, first(query.retry), first(query.ref));
-  const lms = offersLmsSignIn();
+  const method = await offeredSignInMethod();
+  // "Google only" closes the REC Learning door too.
+  const lms = method !== "GOOGLE" && offersLmsSignIn();
   if (!error || !code) {
     return {
-      props: { error: null, notice, identifier: "", invalid: [], focus: notice ? "identifier" : null, lms, ...back },
+      props: { error: null, notice, identifier: "", invalid: [], focus: notice ? "identifier" : null, method, lms, ...back },
     };
   }
   const typed = (carried ?? "").slice(0, 254);
-  return { props: { error, notice, identifier: typed, ...fieldsFor(code, typed), lms, ...back } };
+  const fields = fieldsFor(code, typed);
+  // With "Google only", a message belongs to the folded form only when that
+  // form was used: it names a field, or left its identifier behind.
+  const atTop =
+    code.startsWith("google-") || (method === "GOOGLE" && carried === undefined && fields.invalid.length === 0);
+  if (atTop) fields.focus = null;
+  return { props: { error, ...(atTop ? { atTop } : {}), notice, identifier: typed, ...fields, method, lms, ...back } };
 };
 
-export default function LoginPage({ error, notice, identifier, invalid, focus, lms, returnTo }: Props) {
+export default function LoginPage({ error, atTop, notice, identifier, invalid, focus, method, lms, returnTo }: Props) {
+  const google = method !== "PASSWORD";
   // Every field points at the message; the ones it is about are marked invalid.
   const describe = (field: FieldName) =>
-    error ? { "aria-describedby": ERROR_ID, ...(invalid.includes(field) ? { "aria-invalid": true } : {}) } : {};
+    error && !atTop ? { "aria-describedby": ERROR_ID, ...(invalid.includes(field) ? { "aria-invalid": true } : {}) } : {};
+
+  const alert = error ? (
+    <p
+      id={ERROR_ID}
+      role="alert"
+      className="rounded-xl border border-danger/25 bg-danger-subtle px-3.5 py-2.5 text-sm text-danger"
+    >
+      {error}
+    </p>
+  ) : null;
+  const passwordForm = (
+    <form method="post" action="/api/auth/login" className="mt-6 space-y-4">
+      {returnTo ? <input type="hidden" name={RETURN_PARAM} value={returnTo} /> : null}
+      <Field label="Roll number or college email" htmlFor="identifier">
+        <Input
+          id="identifier"
+          name="identifier"
+          defaultValue={identifier}
+          type="text"
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          required
+          maxLength={254}
+          placeholder="Roll number or you@rajalakshmi.edu.in"
+          autoFocus={focus === "identifier"}
+          {...describe("identifier")}
+        />
+      </Field>
+      <Field label="Password" htmlFor="password">
+        <Input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          maxLength={1024}
+          placeholder="Your password"
+          autoFocus={focus === "password"}
+          {...describe("password")}
+        />
+      </Field>
+
+      {atTop ? null : alert}
+
+      <Button type="submit" className="w-full" size="lg">
+        <LogIn className="h-4 w-4" aria-hidden />
+        Sign in
+      </Button>
+    </form>
+  );
 
   return (
     <>
@@ -171,7 +257,7 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
 
             <div className="rounded-2xl border border-border bg-surface p-6 shadow-card sm:p-8">
               <h1 className="font-display text-2xl font-bold tracking-tight">Welcome back</h1>
-              <p className="mt-1 text-sm text-text-secondary">Sign in with your roll number or college email.</p>
+              <p className="mt-1 text-sm text-text-secondary">{SUBTITLES[method]}</p>
               {notice && (
                 <p
                   role="status"
@@ -180,54 +266,35 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
                   {notice}
                 </p>
               )}
-              <form method="post" action="/api/auth/login" className="mt-6 space-y-4">
-                {returnTo ? <input type="hidden" name={RETURN_PARAM} value={returnTo} /> : null}
-                <Field label="Roll number or college email" htmlFor="identifier">
-                  <Input
-                    id="identifier"
-                    name="identifier"
-                    defaultValue={identifier}
-                    type="text"
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    required
-                    maxLength={254}
-                    placeholder="Roll number or you@rajalakshmi.edu.in"
-                    autoFocus={focus === "identifier"}
-                    {...describe("identifier")}
-                  />
-                </Field>
-                <Field label="Password" htmlFor="password">
-                  <Input
-                    id="password"
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    maxLength={1024}
-                    placeholder="Your password"
-                    autoFocus={focus === "password"}
-                    {...describe("password")}
-                  />
-                </Field>
-
-                {error && (
-                  <p
-                    id={ERROR_ID}
-                    role="alert"
-                    className="rounded-xl border border-danger/25 bg-danger-subtle px-3.5 py-2.5 text-sm text-danger"
-                  >
-                    {error}
-                  </p>
-                )}
-
-                <Button type="submit" className="w-full" size="lg">
-                  <LogIn className="h-4 w-4" aria-hidden />
-                  Sign in
-                </Button>
-              </form>
+              {atTop && alert ? <div className="mt-4">{alert}</div> : null}
+              {google && (
+                <a
+                  href={returnTo ? `${GOOGLE_START_PATH}?${RETURN_PARAM}=${encodeURIComponent(returnTo)}` : GOOGLE_START_PATH}
+                  rel="nofollow"
+                  /* By hand for the reason given at the REC Learning link below. */
+                  className="mt-6 inline-flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-border-strong bg-surface px-5 text-base font-medium text-text transition-colors select-none hover:border-primary/40 hover:bg-primary-subtle"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- next/image needs script; this page has none */}
+                  <img src="/brand/google-g.svg" alt="" width={18} height={18} />
+                  {GOOGLE_BUTTON_LABEL}
+                </a>
+              )}
+              {method === "GOOGLE" ? (
+                /*
+                 * A super-admin's password still works, as the way back in if
+                 * Google breaks. Folded away with <details>, which needs no
+                 * script, and open when the message is about this form.
+                 */
+                <details className="mt-6 border-t border-border pt-4" open={error !== null && !atTop}>
+                  <summary className="cursor-pointer text-center text-xs text-muted">Super-admin sign-in</summary>
+                  {passwordForm}
+                </details>
+              ) : (
+                <>
+                  {google && OR}
+                  {passwordForm}
+                </>
+              )}
               {/*
                 Phase 16i. SPEC §1 makes the LMS the identity source of
                 record, and the roster import has created accounts with no
@@ -245,11 +312,7 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
               */}
               {lms && (
                 <>
-                  <div className="my-6 flex items-center gap-3" aria-hidden>
-                    <span className="h-px flex-1 bg-border" />
-                    <span className="text-xs font-medium uppercase tracking-wide text-muted">or</span>
-                    <span className="h-px flex-1 bg-border" />
-                  </div>
+                  {OR}
                   <a
                     href={OIDC_START_PATH}
                     rel="nofollow"
@@ -266,34 +329,38 @@ export default function LoginPage({ error, notice, identifier, invalid, focus, l
                   </p>
                 </>
               )}
-              {/*
-                A plain anchor, not next/link: this page ships no JavaScript
-                (unstable_runtimeJS: false) and a router that cannot run is
-                not worth the markup.
-              */}
-              {/*
-                2026-12-01. This was "Forgot your password?", an emailed
-                one-time link. This deployment sends no mail, so it is now a
-                change made with the current password; a forgotten one is
-                reset by the department (a temporary password).
-              */}
-              <p className="mt-6 text-center text-sm">
-                <a href="/change-password" className="font-medium text-primary underline-offset-2 hover:underline">
-                  Change your password
-                </a>
-              </p>
-              <p className="mt-2 text-center text-xs text-muted">
-                Forgotten it? Ask your department coordinator to set a temporary password.
-              </p>
-              {/*
-                Phase 11f. A department may create accounts with a password it
-                hands out, and the holder is made to replace it before they
-                can reach anything — so the first sign-in needs one sentence
-                here rather than a support call.
-              */}
-              <p className="mt-2 text-center text-xs text-muted">
-                First time? Use the password your department gave you.
-              </p>
+              {method !== "GOOGLE" && (
+                <>
+                  {/*
+                    A plain anchor, not next/link: this page ships no JavaScript
+                    (unstable_runtimeJS: false) and a router that cannot run is
+                    not worth the markup.
+                  */}
+                  {/*
+                    2026-12-01. This was "Forgot your password?", an emailed
+                    one-time link. This deployment sends no mail, so it is now a
+                    change made with the current password; a forgotten one is
+                    reset by the department (a temporary password).
+                  */}
+                  <p className="mt-6 text-center text-sm">
+                    <a href="/change-password" className="font-medium text-primary underline-offset-2 hover:underline">
+                      Change your password
+                    </a>
+                  </p>
+                  <p className="mt-2 text-center text-xs text-muted">
+                    Forgotten it? Ask your department coordinator to set a temporary password.
+                  </p>
+                  {/*
+                    Phase 11f. A department may create accounts with a password it
+                    hands out, and the holder is made to replace it before they
+                    can reach anything — so the first sign-in needs one sentence
+                    here rather than a support call.
+                  */}
+                  <p className="mt-2 text-center text-xs text-muted">
+                    First time? Use the password your department gave you.
+                  </p>
+                </>
+              )}
             </div>
 
             <p className="mt-6 text-center text-xs text-muted">

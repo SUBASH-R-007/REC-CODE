@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 import { z } from "zod";
 import type { User } from "@recx/db";
-import { SECOND_FACTOR_PATHS } from "@recx/shared";
+import { passwordSignInOpen, SECOND_FACTOR_PATHS } from "@recx/shared";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { requestIpHash } from "@/lib/ip";
@@ -13,6 +13,7 @@ import { homeForRole, INITIAL_PASSWORD_PATH } from "@/lib/auth/guards";
 import type { SignInFailure } from "@/lib/auth/sign-in-errors";
 import { openChallenge, secondFactorBudgetSpent, secondFactorDemanded } from "@/lib/auth/second-factor";
 import { chargeSignInBudget } from "@/lib/auth/sign-in-budget";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 
 /**
  * Sign in with a roll number or college email and a password — the body of
@@ -86,7 +87,12 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
   }
   const { identifier, password } = parsed.data;
 
-  const [account, ipHash, headerStore] = await Promise.all([findAccount(identifier), requestIpHash(), headers()]);
+  const [account, ipHash, headerStore, method] = await Promise.all([
+    findAccount(identifier),
+    requestIpHash(),
+    headers(),
+    signInMethod(),
+  ]);
 
   // The sign-in budget (lib/auth/sign-in-budget.ts), keyed by the user id
   // when it exists, else the hashed identifier — so a known and an unknown
@@ -100,7 +106,15 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
   // unknown or password-less (LMS-SSO-only) accounts — so response timing
   // does not reveal whether an account exists.
   const valid = await verifyPassword(password, account?.passwordHash ?? (await dummyPasswordHash()));
-  if (!account || !account.passwordHash || !valid) {
+  /**
+   * With "Google only", a password opens super-admin accounts and nothing
+   * else. Every other outcome is one answer, `password-off`, after the same
+   * work and at the same cost to the budget: a right password for a student,
+   * a wrong one, and an account that does not exist. Otherwise this form
+   * would still tell a stranger which passwords are right.
+   */
+  const open = passwordSignInOpen(method, account?.role);
+  if (!account || !account.passwordHash || !valid || !open) {
     if (account) {
       await audit({
         actorId: null,
@@ -109,10 +123,11 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
         entityId: account.id,
         targetUserId: account.id,
         sensitivity: "SECURITY",
+        ...(open ? {} : { metadata: { reason: "password-off" } }),
         ipHash,
       });
     }
-    return { ok: false, failure: "credentials" };
+    return { ok: false, failure: method === "GOOGLE" ? "password-off" : "credentials" };
   }
 
   // The account state is disclosed only to a caller who proved they hold
@@ -156,7 +171,7 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
 
   // Rotate: drop any session this browser already carried, then mint a new one.
   await destroySession();
-  await createSession(account.id, headerStore.get("user-agent"));
+  await createSession(account.id, headerStore.get("user-agent"), "PASSWORD");
   await db.user.update({ where: { id: account.id }, data: { lastLoginAt: new Date() } });
   await audit({
     actorId: account.id,
@@ -193,26 +208,52 @@ export async function signIn(input: { identifier: unknown; password: unknown }):
  * sending them to choose a local password would be asking for the
  * credential this exists to replace.
  */
-export async function signInWithLmsSubject(subject: string): Promise<
+export async function signInWithLmsSubject(subject: string): Promise<ProviderSignInResult> {
+  const account = await db.user.findUnique({
+    where: { lmsUserId: subject },
+    select: { id: true, role: true, status: true },
+  });
+  // Not audited against a user, because there is no user; the subject is
+  // not recorded either, since it is an identifier from another system
+  // for somebody this one does not know.
+  if (!account) return { ok: false, failure: "not-enrolled" };
+  return finishProviderSignIn(account, "lms");
+}
+
+/**
+ * Sign in the holder of an email address Google has vouched for (December
+ * 2026). `googleEmail` (`@recx/shared`) decides what "vouched for" means,
+ * and has already run.
+ *
+ * The address is matched to `User.email` ignoring capitals, and exactly
+ * otherwise. Raw SQL because Prisma's case-insensitive match is ILIKE, where
+ * `_` means "any character": `a_b@` would find `acb@`. A unique index on
+ * lower(email) makes two matches impossible; asking for two and refusing
+ * keeps that true here even if the index were ever dropped.
+ *
+ * As with REC Learning, the roster decides and nothing here creates or
+ * changes an account.
+ */
+export async function signInWithGoogleEmail(email: string): Promise<ProviderSignInResult> {
+  const matches = await db.$queryRaw<Pick<User, "id" | "role" | "status">[]>`
+    SELECT id, role::text AS role, status::text AS status
+    FROM "User" WHERE lower(email) = ${email.toLowerCase()} LIMIT 2`;
+  const account = matches[0];
+  if (!account || matches.length !== 1) return { ok: false, failure: "not-enrolled" };
+  return finishProviderSignIn(account, "google");
+}
+
+export type ProviderSignInResult =
   | { ok: true; home: string }
   | { ok: true; secondFactor: true; home: string }
-  | { ok: false; failure: "not-enrolled" | "inactive" | "rate-limited" }
-> {
-  const [account, ipHash, headerStore] = await Promise.all([
-    db.user.findUnique({
-      where: { lmsUserId: subject },
-      select: { id: true, role: true, status: true },
-    }),
-    requestIpHash(),
-    headers(),
-  ]);
+  | { ok: false; failure: "not-enrolled" | "inactive" | "rate-limited" };
 
-  if (!account) {
-    // Not audited against a user, because there is no user; the subject is
-    // not recorded either, since it is an identifier from another system
-    // for somebody this one does not know.
-    return { ok: false, failure: "not-enrolled" };
-  }
+/** From "a provider proved who this is" to a session: the same steps for both providers. */
+async function finishProviderSignIn(
+  account: Pick<User, "id" | "role" | "status">,
+  via: "lms" | "google",
+): Promise<ProviderSignInResult> {
+  const [ipHash, headerStore] = await Promise.all([requestIpHash(), headers()]);
   if (!SIGN_IN_STATUSES.has(account.status)) {
     await audit({
       actorId: null,
@@ -221,14 +262,14 @@ export async function signInWithLmsSubject(subject: string): Promise<
       entityId: account.id,
       targetUserId: account.id,
       sensitivity: "SECURITY",
-      metadata: { via: "lms" },
+      metadata: { via },
       ipHash,
     });
     return { ok: false, failure: "inactive" };
   }
 
   /**
-   * The LMS proves who somebody is to the LMS; it is one factor. An account
+   * A provider proves who somebody is to the provider; it is one factor. An account
    * with a confirmed second factor is asked for its code here exactly as on
    * the password door (an LMS-linked student later promoted to admin keeps
    * the lmsUserId), so no session exists until the code verifies.
@@ -242,7 +283,7 @@ export async function signInWithLmsSubject(subject: string): Promise<
       entityId: account.id,
       targetUserId: account.id,
       sensitivity: "SECURITY",
-      metadata: { via: "lms" },
+      metadata: { via },
       ipHash,
     });
     await openChallenge(account.id);
@@ -250,16 +291,16 @@ export async function signInWithLmsSubject(subject: string): Promise<
   }
 
   await destroySession();
-  await createSession(account.id, headerStore.get("user-agent"));
+  await createSession(account.id, headerStore.get("user-agent"), via === "google" ? "GOOGLE" : "LMS");
   await db.user.update({ where: { id: account.id }, data: { lastLoginAt: new Date() } });
   await audit({
     actorId: account.id,
     action: "auth.login",
     entityType: "User",
     entityId: account.id,
-    // Which door, so a reader of the log can tell an LMS sign-in from a
-    // password one without inferring it from what is missing.
-    metadata: { via: "lms" },
+    // Which door, so a reader of the log can tell a provider's sign-in from
+    // a password one without inferring it from what is missing.
+    metadata: { via },
     ipHash,
   });
   return { ok: true, home: homeForRole(account.role) };

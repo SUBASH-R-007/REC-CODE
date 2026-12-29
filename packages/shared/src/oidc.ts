@@ -114,6 +114,12 @@ export interface AuthorizeInput {
   readonly state: string;
   readonly nonce: string;
   readonly codeChallenge: string;
+  /**
+   * Google only: which domain's accounts to offer first. A hint for the
+   * account chooser and nothing more -- the browser can change it, so the
+   * token's own `hd` claim is what is checked (`google-sign-in.ts`).
+   */
+  readonly hostedDomain?: string | undefined;
 }
 
 /** Where to send the browser. Built here so a test can read it without a network. */
@@ -130,6 +136,7 @@ export function authorizeUrl(input: AuthorizeInput): string {
   // The LMS and this app are the same institution's; a silent re-auth would
   // make "sign out" mean nothing, so the provider is asked to ask.
   url.searchParams.set("prompt", "select_account");
+  if (input.hostedDomain) url.searchParams.set("hd", input.hostedDomain);
   return url.toString();
 }
 
@@ -141,6 +148,9 @@ export interface IdTokenClaims {
   readonly iat?: unknown;
   readonly nonce?: unknown;
   readonly email?: unknown;
+  readonly email_verified?: unknown;
+  /** Google: the Workspace domain the account belongs to. */
+  readonly hd?: unknown;
 }
 
 export type ClaimProblem =
@@ -163,12 +173,16 @@ export type ClaimProblem =
 export function idTokenClaimProblem(input: {
   readonly claims: IdTokenClaims;
   readonly issuer: string;
+  /** Other spellings of the SAME issuer the provider documents. */
+  readonly issuerAliases?: readonly string[] | undefined;
   readonly clientId: string;
   readonly nonce: string;
   readonly nowSeconds: number;
 }): ClaimProblem | null {
   const { claims, issuer, clientId, nonce, nowSeconds } = input;
-  if (typeof claims.iss !== "string" || trimSlash(claims.iss) !== trimSlash(issuer)) return "issuer-mismatch";
+  if (typeof claims.iss !== "string") return "issuer-mismatch";
+  const issuers = [issuer, ...(input.issuerAliases ?? [])].map(trimSlash);
+  if (!issuers.includes(trimSlash(claims.iss))) return "issuer-mismatch";
   if (typeof claims.sub !== "string" || claims.sub.length === 0) return "subject-missing";
 
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];

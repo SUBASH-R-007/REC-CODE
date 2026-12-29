@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { seeOther } from "@/lib/http/form-body";
 import { exchangeCode, lmsSignInConfig, verifyIdToken } from "@/lib/auth/oidc";
 import { signInWithLmsSubject } from "@/lib/auth/sign-in";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 import {
   OIDC_COOKIES,
   OIDC_COOKIE_PATH,
@@ -52,7 +53,8 @@ export async function GET(request: Request): Promise<Response> {
     jar.set(name, "", { httpOnly: true, sameSite: "lax", path: OIDC_COOKIE_PATH, maxAge: 0 });
   }
 
-  if (!config) return home("/login?error=lms-off");
+  // "Google only" closes this door as well as the password form.
+  if (!config || (await signInMethod()) === "GOOGLE") return home("/login?error=lms-off");
 
   const url = new URL(request.url);
   // A provider that refused says so in the query string; it is logged by

@@ -2,12 +2,14 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { cache } from "react";
-import type { User } from "@recx/db";
+import type { SessionDoor, User } from "@recx/db";
+import { passwordSignInOpen } from "@recx/shared";
 import { db } from "@/lib/db";
 import { isProduction } from "@/lib/env";
 import { isFeatureEnabled } from "@/lib/flags";
 import { requestIpHash } from "@/lib/ip";
 import { closeImpersonation, closeImpersonationsOf } from "@/lib/auth/impersonation";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 import { SESSION_DAYS, sessionRefresh } from "@/lib/auth/session-refresh";
 import { SESSION_COOKIE, hashSessionToken, liveSession } from "@/lib/auth/session-token";
 
@@ -25,8 +27,11 @@ function cookieOptions(expires: Date) {
   };
 }
 
-/** Create a DB-backed session. The cookie carries the raw token; the DB only its sha256. */
-export async function createSession(userId: string, userAgent?: string | null) {
+/**
+ * Create a DB-backed session. The cookie carries the raw token; the DB only
+ * its sha256. `door` is how the person signed in, when the caller knows.
+ */
+export async function createSession(userId: string, userAgent?: string | null, door?: SessionDoor) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   await db.session.create({
@@ -36,6 +41,7 @@ export async function createSession(userId: string, userAgent?: string | null) {
       expiresAt,
       userAgent: userAgent?.slice(0, 255) ?? null,
       ipHash: await requestIpHash(),
+      signedInBy: door ?? null,
     },
   });
   (await cookies()).set(SESSION_COOKIE, token, cookieOptions(expiresAt));
@@ -181,9 +187,48 @@ async function resolveImpersonation(
   };
 }
 
+/**
+ * What an account still holding the password its department gave it means for
+ * this session.
+ *
+ *   "owes"   they must choose their own before anything else, whichever door
+ *            they came through: that password still opens the account, and a
+ *            whole class may know it.
+ *   "free"   nothing to do. With "Google only" the password opens nothing.
+ *            Nor is a REC Exam Browser window ever asked: it was handed its
+ *            session by one that had passed this check. And somebody who
+ *            signed in with Google and is in the middle of a paper finishes
+ *            it first, so moving the switch back cannot stop them handing in.
+ *   "closed" with "Google only", the session came from the password (or from
+ *            before doors were recorded). Whoever holds it may only have known
+ *            a shared password, so it ends here. Left alone, it could still
+ *            choose a new password and take the account over.
+ *
+ * Super-admins' passwords go on working, so they always owe.
+ */
+async function firstPasswordState(session: {
+  signedInBy: SessionDoor | null;
+  user: User;
+}): Promise<"free" | "owes" | "closed"> {
+  if (!session.user.mustChangePassword || session.signedInBy === "EXAM_BROWSER") return "free";
+  const google = session.signedInBy === "GOOGLE";
+  if (!passwordSignInOpen(await signInMethod(), session.user.role)) return google ? "free" : "closed";
+  if (!google) return "owes";
+  const sitting = await db.assessmentAttempt.findFirst({
+    where: { userId: session.user.id, status: { in: ["IN_PROGRESS", "DISCONNECTED"] } },
+    select: { id: true },
+  });
+  return sitting ? "free" : "owes";
+}
+
 /** Resolve the current user from the session cookie. Cached per request. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await currentSession();
   if (!session) return null;
-  return resolveImpersonation(session, session.user);
+  const state = await firstPasswordState(session);
+  if (state === "closed") {
+    await db.session.deleteMany({ where: { id: session.id } });
+    return null;
+  }
+  return resolveImpersonation(session, { ...session.user, mustChangePassword: state === "owes" });
 });

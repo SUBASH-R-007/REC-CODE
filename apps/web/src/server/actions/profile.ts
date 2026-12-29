@@ -1,11 +1,12 @@
 "use server";
-import type { EditorKeymap } from "@recx/shared";
+import { passwordSignInOpen, type EditorKeymap } from "@recx/shared";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { Prisma, ProfileVisibility } from "@recx/db";
 import { homeForRole, requireActionUser, requireActionUserSettingInitialPassword } from "@/lib/auth/guards";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 import { hashPassword, passwordIssues, verifyPassword } from "@/lib/auth/password";
 import { createSession, destroyAllSessions } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
@@ -145,6 +146,11 @@ export async function changeMyPassword(
 ): Promise<ActionResult<{ changed: true }>> {
   return runAction(async () => {
     const user = await requireActionUser();
+    // Before the current password is looked at: with "Google only" this must
+    // not say whether it was right, and there is nothing to change.
+    if (!passwordSignInOpen(await signInMethod(), user.role)) {
+      throw new ValidationError("You sign in with your college Google account, so there is no password to change.");
+    }
     const input = passwordSchema.parse({
       current: String(formData.get("current") ?? ""),
       next: String(formData.get("next") ?? ""),

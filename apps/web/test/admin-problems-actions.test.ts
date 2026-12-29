@@ -21,7 +21,11 @@ const h = vi.hoisted(() => {
    * thrown, and `touched` still records it, so the refusal assertions
    * below (which check that NOTHING was touched) are unchanged for every
    * caller the guard sends away.
+   *
+   * Publishing also counts whether the draft is locked to Safe Exam Browser,
+   * which cannot open Google's page.
    */
+  const seb = { count: vi.fn(async () => 0) };
   const policy = {
     findUnique: async () => null,
   };
@@ -31,15 +35,25 @@ const h = vi.hoisted(() => {
       get(_t, prop) {
         touched.push(String(prop));
         if (prop === "platformSetting") return policy;
+        if (prop === "problem") return new Proxy(seb, {
+          get(target, method) {
+            if (method === "count") return target.count;
+            throw new Error(`DbTouched: problem.${String(method)}`);
+          },
+        });
         throw new Error(`DbTouched: ${String(prop)}`);
       },
     },
   );
-  return { user, touched, db, audit: vi.fn(), enqueue: vi.fn() };
+  return { user, touched, db, seb, audit: vi.fn(), enqueue: vi.fn(), sebRefused: vi.fn(async () => undefined) };
 });
 
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: async () => h.user.current }));
 vi.mock("@/lib/db", () => ({ db: h.db }));
+vi.mock("@/lib/auth/sign-in-method", async (orig) => ({
+  ...(await orig<typeof import("@/lib/auth/sign-in-method")>()),
+  assertSafeExamBrowserCanSignIn: h.sebRefused,
+}));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 vi.mock("@/lib/ip", () => ({ requestIpHash: async () => "iphash" }));
 vi.mock("@/lib/judge/queue", () => ({ enqueueJudge: h.enqueue }));
@@ -60,6 +74,7 @@ vi.mock("@/lib/judge/validation", async (orig) => {
   return { ...real, publishVersion: vi.fn(), startValidation: vi.fn(), advanceValidation: vi.fn(), redispatchQueuedRuns: vi.fn() };
 });
 
+const { ValidationError } = await import("@/lib/errors");
 const problems = await import("@/server/actions/admin-problems");
 const content = await import("@/server/actions/admin-problem-content");
 const validation = await import("@/lib/judge/validation");
@@ -274,6 +289,17 @@ describe("allowed paths", () => {
     vi.mocked(validation.publishVersion).mockResolvedValueOnce({ ok: false, reason: "BLOCKED", blockers: ["first reason", "second reason"] });
     const blocked = (await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7 })) as { ok: false; error: string };
     expect(blocked.error).toBe("Publishing is blocked: first reason (+1 more — see the validation report)");
+  });
+
+  it("a draft locked to Safe Exam Browser is not published while only Google signs people in", async () => {
+    h.user.current = { id: "admin-2", role: "ADMIN" };
+    h.seb.count.mockResolvedValueOnce(1);
+    h.sebRefused.mockRejectedValueOnce(new ValidationError("Safe Exam Browser cannot open Google."));
+    expect(await problems.publishProblemVersion({ versionId: "v1", expectedProblemVersion: 7 })).toEqual({
+      ok: false,
+      error: "Safe Exam Browser cannot open Google.",
+    });
+    expect(validation.publishVersion).not.toHaveBeenCalled();
   });
 
   it('"Publish now" (skipReview) needs the originality attestation and reaches the library only when asked for', async () => {

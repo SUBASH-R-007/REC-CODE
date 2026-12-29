@@ -246,6 +246,40 @@ describe.skipIf(!ENABLED)("adding one student against recx_test", () => {
     expect(same).toMatchObject({ ok: false, error: expect.stringMatching(/exactly these details/) });
   }, 60_000);
 
+  it("a changed email signs the student out and is audited on its own: it decides who may use Google", async () => {
+    const first = row("mail");
+    const made = await add(first);
+    if (!made.ok) throw new Error(made.error);
+    for (const signedInBy of ["PASSWORD", null, "EXAM_BROWSER"] as const) {
+      await db.session.create({
+        data: {
+          userId: made.userId,
+          tokenHash: `${tag}-${signedInBy}`,
+          expiresAt: new Date(Date.now() + 3_600_000),
+          signedInBy,
+        },
+      });
+    }
+    const update = async (fields: Record<string, string>) => {
+      const shown = await add(fields);
+      if (shown.ok || !shown.preview) throw new Error("expected a preview");
+      expect((await add({ ...fields, confirmPlan: shown.preview.planSha256 })).ok).toBe(true);
+    };
+    const sessions = async () =>
+      (await db.session.findMany({ where: { userId: made.userId }, select: { signedInBy: true } })).map((s) => s.signedInBy);
+
+    await update({ ...first, lastName: "Renamed" });
+    expect(await sessions()).toHaveLength(3); // another detail signs nobody out
+
+    const email = `${tag}-other@rajalakshmi.edu.invalid`;
+    await update({ ...first, lastName: "Renamed", email });
+    // The exam browser's window cannot sign in again, so it is left to finish.
+    expect(await sessions()).toEqual(["EXAM_BROWSER"]);
+    const rows = await db.auditLog.findMany({ where: { targetUserId: made.userId, action: "student.email.changed" } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorId, sensitivity: "SECURITY", metadata: { from: first.email.toLowerCase(), to: email } });
+  }, 60_000);
+
   it("never updates a student outside the admin's scope, nor moves one out of it", async () => {
     const fields = row("scoped");
     expect((await add(fields)).ok).toBe(true);
