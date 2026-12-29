@@ -8,7 +8,8 @@
  *   - when a learning material counts as done, and how much time one
  *     heartbeat may credit;
  *   - how a quiz attempt is laid out and marked;
- *   - when a topic opens, and the course score and grade.
+ *   - when a topic opens, the course score and grade, and whether students
+ *     may see them yet.
  */
 
 // ── Limits ──────────────────────────────────────────────────────────────
@@ -388,6 +389,21 @@ export function courseGrade(score: number | null): string | null {
     if (score >= band.from) return band.grade;
   }
   return "U";
+}
+
+/**
+ * What a course does with letter grades.
+ *
+ *   OFF     it gives none; the score is only a score, and students see it;
+ *   HIDDEN  it gives them, and students have not been shown them. The score
+ *           is held back too: the scale is public, so it says the letter;
+ *   SHOWN   staff published them. They go on following the student's work.
+ */
+export type CourseGradeState = "OFF" | "HIDDEN" | "SHOWN";
+
+export function courseGradeState(course: { readonly gradesEnabled: boolean; readonly gradesPublishedAt: Date | null }): CourseGradeState {
+  if (!course.gradesEnabled) return "OFF";
+  return course.gradesPublishedAt === null ? "HIDDEN" : "SHOWN";
 }
 
 // ── Storage layout (shared by the web app and the converter) ────────────

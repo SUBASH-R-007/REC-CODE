@@ -17,7 +17,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  * required work left. Quiz attempts are limited, marked against the key and
  * reveal it only when they may; editing a question's options re-lays the
  * open attempts. Document progress is credited by heartbeats bounded by the
- * wall clock. The gradebook is the student's own standing, scoped.
+ * wall clock. The gradebook is the student's own standing, scoped. A student
+ * is given their score and grade only once staff publish the course's grades.
  */
 
 const ENABLED = process.env.RECX_DB_TESTS === "1";
@@ -613,6 +614,96 @@ describe.skipIf(!ENABLED)("problem visibility and courses, against recx_test", (
       });
     });
 
+    describe("publishing grades", () => {
+      const seen = async (who: Who) => (await m.student.courseForViewer(viewer(who), { id: courseId }))!;
+      const settings = (extra: { gradesEnabled?: boolean } = {}) => ({
+        courseId,
+        title: `${tag} Data Structures`,
+        description: "Lists, trees and graphs.",
+        sequential: true,
+        quizWeight: 70,
+        ...extra,
+      });
+      const bookGrade = async () => {
+        const scope = await m.scope.loadStudentScope({ id: u.admin.id, role: "ADMIN" });
+        return (await m.queries.courseGradebook(scope, courseId, new Date(), u.stuA.id))!.students[0]!;
+      };
+      const csvHeader = async () => {
+        const { GET } = await import("@/app/api/admin/courses/[courseId]/gradebook/route");
+        const response = await GET(new Request("http://localhost/x"), { params: Promise.resolve({ courseId }) });
+        expect(response.status).toBe(200);
+        return (await response.text()).split("\r\n")[1]!.split(",").map((cell) => cell.replaceAll('"', ""));
+      };
+
+      it("starts hidden: the student gets neither score nor grade, only progress; staff see both", async () => {
+        const mine = await seen("stuA");
+        expect(mine.course.grades).toBe("HIDDEN");
+        expect(mine.standing).toMatchObject({ score: null, grade: null });
+        expect(mine.standing.requiredDone).toBeGreaterThan(0);
+        expect((await m.student.enrolledCourses(u.stuA.id))[0]!.standing).toMatchObject({ score: null, grade: null });
+        // And through one item, which carries the standing too.
+        expect((await m.student.itemForViewer(viewer("stuA"), item.graded))!.standing).toMatchObject({ score: null, grade: null });
+        expect(await bookGrade()).toMatchObject({ score: 100, grade: "O" });
+      });
+
+      it("only staff publish them", async () => {
+        await as("stuA");
+        expect((await m.adminCourses.setCourseGradesPublished({ courseId, published: true })).ok).toBe(false);
+        expect((await seen("stuA")).course.grades).toBe("HIDDEN");
+      });
+
+      it("publishing shows them, hiding takes them back, and each change is audited once", async () => {
+        await as("admin");
+        state.audits.length = 0;
+        ok(await m.adminCourses.setCourseGradesPublished({ courseId, published: true }));
+        ok(await m.adminCourses.setCourseGradesPublished({ courseId, published: true }));
+        expect(audited("course.grades.published")).toHaveLength(1);
+        expect((await seen("stuA")).standing).toMatchObject({ score: 100, grade: "O" });
+        expect((await m.student.enrolledCourses(u.stuA.id))[0]!.standing).toMatchObject({ score: 100, grade: "O" });
+
+        ok(await m.adminCourses.setCourseGradesPublished({ courseId, published: false }));
+        expect(audited("course.grades.hidden")).toHaveLength(1);
+        expect((await seen("stuA")).standing).toMatchObject({ score: null, grade: null });
+      });
+
+      it("saving the other settings leaves published grades published", async () => {
+        await as("admin");
+        ok(await m.adminCourses.setCourseGradesPublished({ courseId, published: true }));
+        ok(await m.adminCourses.updateCourse(settings()));
+        ok(await m.adminCourses.updateCourse(settings({ gradesEnabled: true })));
+        expect((await seen("stuA")).course.grades).toBe("SHOWN");
+      });
+
+      it("a course without grades has none anywhere, and shows the score", async () => {
+        await as("admin");
+        expect(await csvHeader()).toContain("grade");
+        ok(await m.adminCourses.updateCourse(settings({ gradesEnabled: false })));
+        const mine = await seen("stuA");
+        expect(mine.course.grades).toBe("OFF");
+        expect(mine.standing).toMatchObject({ score: 100, grade: null });
+        expect(await bookGrade()).toMatchObject({ score: 100, grade: null });
+        const header = await csvHeader();
+        expect(header).toContain("score_percent");
+        expect(header).not.toContain("grade");
+
+        const refused = await m.adminCourses.setCourseGradesPublished({ courseId, published: true });
+        expect(refused).toEqual({ ok: false, error: expect.stringContaining("gives no grades") });
+        await expect(
+          m.db.course.update({ where: { id: courseId }, data: { gradesPublishedAt: new Date() } }),
+          "the database refuses it too",
+        ).rejects.toThrow(/Course_grades_published_check/);
+      });
+
+      it("turning grades back on starts hidden, even though they had been published", async () => {
+        await as("admin");
+        ok(await m.adminCourses.updateCourse(settings({ gradesEnabled: true })));
+        expect((await seen("stuA")).course.grades).toBe("HIDDEN");
+        expect((await seen("stuA")).standing).toMatchObject({ score: null, grade: null });
+        // Published from here on, for what follows.
+        ok(await m.adminCourses.setCourseGradesPublished({ courseId, published: true }));
+      });
+    });
+
     it("the gradebook is each student's own standing, and only the students in scope", async () => {
       // A super-admin enrols the outsider, whom the ADMIN cannot reach.
       await as("super");
@@ -784,11 +875,18 @@ describe.skipIf(!ENABLED)("problem visibility and courses, against recx_test", (
         expect(await shape(copyId)).toEqual(await shape(courseId));
         const copy = await m.db.course.findUniqueOrThrow({ where: { id: copyId }, include: { _count: { select: { enrollments: true } } } });
         expect(copy.status).toBe("DRAFT");
+        // The original's grades are published; its copy's are not.
+        expect(copy).toMatchObject({ gradesEnabled: true, gradesPublishedAt: null });
         expect(copy._count.enrollments).toBe(0);
         expect(await m.db.courseQuizAttempt.count({ where: { courseId: copyId } })).toBe(0);
         const copied = await m.db.courseMaterial.findFirstOrThrow({ where: { item: { courseId: copyId } }, select: { id: true } });
         expect(copied.id).not.toBe(material.id);
         expect(await readFile(m.storage.materialSourcePath(copied.id), "utf8")).toBe("notes");
+
+        // A course without grades is copied without them.
+        await m.db.course.update({ where: { id: copyId }, data: { gradesEnabled: false } });
+        const again = ok(await m.tools.duplicateCourse({ courseId: copyId, title: `${tag} No grades` })).id;
+        expect((await m.student.readCourseView(again))!.grades).toBe("OFF");
       });
 
       it("a topic copied into its own course starts hidden and leaves out a problem the course has", async () => {

@@ -1,10 +1,11 @@
-import { courseGrade, courseScore, lockedTopics, topicReleased } from "@recx/shared/courses";
+import { courseGrade, courseScore, lockedTopics, topicReleased, type CourseGradeState } from "@recx/shared/courses";
 
 /**
  * One student's standing in one course, from rows already read (December
  * 2026). Pure: the student pages read their own rows and the admin gradebook
  * reads its scoped rows, and both hand them here, so a student and their
- * admin always see the same numbers.
+ * admin always see the same numbers -- once staff have published the
+ * course's grades. Until then a student is given neither (`asStudentSees`).
  *
  * What counts:
  *   - only topics that are released now (shown, and past their date): a
@@ -41,6 +42,8 @@ export interface StructureTopic {
 export interface CourseStructure {
   readonly sequential: boolean;
   readonly quizWeight: number;
+  /** False: the course gives no letter grades. */
+  readonly gradesEnabled: boolean;
   /** In course order. */
   readonly topics: readonly StructureTopic[];
 }
@@ -118,9 +121,17 @@ export function standingOf(course: CourseStructure, rows: StudentRows, now: Date
     requiredTotal,
     completion: requiredTotal > 0 ? Math.round((requiredDone / requiredTotal) * 1000) / 10 : null,
     score,
-    grade: courseGrade(score),
+    grade: course.gradesEnabled ? courseGrade(score) : null,
     done,
     locked: lockedTopics(course.sequential, order),
     released,
   };
+}
+
+/**
+ * A standing as the student may see it. While the grades are hidden the score
+ * goes with the letter: the scale is on the page, so one gives the other away.
+ */
+export function asStudentSees(standing: StudentStanding, grades: CourseGradeState): StudentStanding {
+  return grades === "HIDDEN" ? { ...standing, score: null, grade: null } : standing;
 }

@@ -595,6 +595,7 @@ export const STAFF_CAPABILITIES = deepFreeze([
       "admin-courses#createCourse",
       "admin-courses#updateCourse",
       "admin-courses#setCourseStatus",
+      "admin-courses#setCourseGradesPublished",
       "admin-courses#deleteCourse",
       "admin-courses#addCourseTopic",
       "admin-courses#updateCourseTopic",

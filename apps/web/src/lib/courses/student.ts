@@ -1,8 +1,8 @@
 import "server-only";
 import type { CourseItemKind, CourseMaterialKind, CourseMaterialState, CourseQuizMode, Prisma, Role } from "@recx/db";
-import { topicReleased } from "@recx/shared/courses";
+import { courseGradeState, topicReleased, type CourseGradeState } from "@recx/shared/courses";
 import { db } from "@/lib/db";
-import { standingOf, type CourseStructure, type StudentRows, type StudentStanding } from "@/lib/courses/compute";
+import { asStudentSees, standingOf, type CourseStructure, type StudentRows, type StudentStanding } from "@/lib/courses/compute";
 
 /**
  * What a student may see of a course, and where they stand (December 2026).
@@ -14,6 +14,10 @@ import { standingOf, type CourseStructure, type StudentRows, type StudentStandin
  * stays locked until the required items before it are done. Staff (ADMIN,
  * SUPER_ADMIN) may open any course, draft included, as a preview: nothing
  * they do there is recorded.
+ *
+ * A score and grade are given out only once staff publish the course's
+ * grades. They are taken out here, not on the page, so no page can show them
+ * early; a staff preview is given what a student would be.
  *
  * Every read here is the viewer's own: their enrolment, their progress rows,
  * their quiz attempts, their solves.
@@ -62,6 +66,8 @@ const COURSE_SELECT = {
   status: true,
   sequential: true,
   quizWeight: true,
+  gradesEnabled: true,
+  gradesPublishedAt: true,
   topics: {
     orderBy: [{ position: "asc" as const }, { createdAt: "asc" as const }],
     select: {
@@ -127,6 +133,9 @@ export interface CourseView {
   readonly status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
   readonly sequential: boolean;
   readonly quizWeight: number;
+  /** Whether it gives letter grades, and whether students have been shown them. */
+  readonly grades: CourseGradeState;
+  readonly gradesPublishedAt: Date | null;
   readonly topics: readonly CourseTopicView[];
 }
 
@@ -145,6 +154,8 @@ function viewOf(row: CourseRow): CourseView {
     status: row.status,
     sequential: row.sequential,
     quizWeight: row.quizWeight,
+    grades: courseGradeState(row),
+    gradesPublishedAt: row.gradesPublishedAt,
     topics: row.topics.map((t) => ({
       id: t.id,
       title: t.title,
@@ -204,6 +215,7 @@ export function structureOf(course: CourseView): CourseStructure {
   return {
     sequential: course.sequential,
     quizWeight: course.quizWeight,
+    gradesEnabled: course.grades !== "OFF",
     topics: course.topics.map((t) => ({
       id: t.id,
       hidden: t.hidden,
@@ -298,7 +310,7 @@ export async function courseForViewer(viewer: Viewer, where: { slug: string } | 
   }
   const course = preview ? viewOf(row) : withoutHiddenItems(viewOf(row));
   const rows = await ownRows(viewer.id, course);
-  return { course, rows, standing: standingOf(structureOf(course), rows, now), preview };
+  return { course, rows, standing: asStudentSees(standingOf(structureOf(course), rows, now), course.grades), preview };
 }
 
 export interface ViewerItem extends ViewerCourse {
@@ -350,7 +362,7 @@ export async function enrolledCourses(userId: string, now = new Date()): Promise
     if (!row) continue;
     const course = withoutHiddenItems(viewOf(row));
     const rows = await ownRows(userId, course);
-    const standing = standingOf(structureOf(course), rows, now);
+    const standing = asStudentSees(standingOf(structureOf(course), rows, now), course.grades);
     out.push({
       slug: course.slug,
       title: course.title,

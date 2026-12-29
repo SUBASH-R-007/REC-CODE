@@ -50,7 +50,10 @@ export default async function CoursesPage() {
                       {course.title}
                     </Link>
                   </h2>
-                  {complete ? <Badge tone="success">Completed</Badge> : s.grade ? <Badge tone="primary">Grade {s.grade}</Badge> : null}
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                    {complete ? <Badge tone="success">Completed</Badge> : null}
+                    {s.grade ? <Badge tone="primary">Grade {s.grade}</Badge> : null}
+                  </div>
                 </div>
                 {course.description ? <p className="mt-2 line-clamp-3 text-sm text-text-secondary">{course.description}</p> : null}
                 <p className="mt-3 text-xs text-muted">

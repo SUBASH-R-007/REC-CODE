@@ -587,7 +587,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `students.temporaryPassword` | staff | - | - | yes | - | yes | 1 action, 1 page |
 | `roster.import` | staff | - | - | yes | - | yes | 4 actions, 3 pages |
 | `plans.manage` | staff | - | - | yes | - | yes | 18 actions, 6 pages |
-| `courses.manage` | staff | - | - | yes | - | yes | 36 actions, 2 routes, 5 pages |
+| `courses.manage` | staff | - | - | yes | - | yes | 37 actions, 2 routes, 5 pages |
 | `contests.manage` | staff | - | - | yes | - | yes | 12 actions, 3 pages |
 | `assessments.manage` | staff | - | - | yes | - | yes | 23 actions, 1 route, 6 pages |
 | `announcements.manage` | staff | - | - | yes | - | yes | 4 actions, 3 pages |

@@ -39,7 +39,8 @@ function itemMeta(item: CourseItemView): string {
  * One course: where the student stands, and its topics in order. A topic
  * shows once it is released; one with a future date says when it opens; a
  * hidden one is not shown at all. In a sequential course, a topic after an
- * unfinished one is shown locked.
+ * unfinished one is shown locked. The score and grade show once staff
+ * publish them (lib/courses/student.ts holds them back until then).
  */
 export default async function CoursePage({ params }: Params) {
   const user = await requireStudentSectionPage("courses");
@@ -73,14 +74,20 @@ export default async function CoursePage({ params }: Params) {
         {course.sequential ? <p className="mt-2 text-xs text-muted">Topics open in order: finish the required items of one to open the next.</p> : null}
       </header>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className={`grid gap-4 ${course.grades === "SHOWN" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <StatCard
           label="Progress"
           value={standing.completion === null ? "—" : `${standing.completion}%`}
           hint={`${standing.requiredDone} of ${standing.requiredTotal} required items`}
         />
-        <StatCard label="Score" value={standing.score === null ? "—" : `${standing.score}%`} hint="Graded quizzes and coding problems" />
-        <StatCard label="Grade" value={standing.grade ?? "—"} hint={standing.grade ? "On the topics open so far" : "Nothing graded yet"} />
+        {course.grades === "HIDDEN" ? (
+          <StatCard label="Score and grade" value="Not published yet" hint="They appear here once your department publishes them." />
+        ) : (
+          <StatCard label="Score" value={standing.score === null ? "—" : `${standing.score}%`} hint="Graded quizzes and coding problems" />
+        )}
+        {course.grades === "SHOWN" ? (
+          <StatCard label="Grade" value={standing.grade ?? "—"} hint={standing.grade ? "On the topics open so far" : "Nothing graded yet"} />
+        ) : null}
       </div>
       <ProgressBar
         value={standing.requiredDone}
@@ -172,20 +179,22 @@ export default async function CoursePage({ params }: Params) {
       </ol>
 
       <details className="rounded-xl border border-border bg-surface p-4 text-sm">
-        <summary className="cursor-pointer font-medium">How the score and grade work</summary>
+        <summary className="cursor-pointer font-medium">{course.grades === "OFF" ? "How the score works" : "How the score and grade work"}</summary>
         <div className="mt-3 space-y-2 text-text-secondary">
           <p>
             Your score counts the topics open so far. Graded quizzes count your best attempt; coding problems count once solved.
             {` Quizzes carry ${course.quizWeight}% of the score and coding problems ${100 - course.quizWeight}%`} (a course with only one of them uses that one
             alone). Practice quizzes, documents and videos count toward progress, not the score.
           </p>
-          <p>
-            Grade scale:{" "}
-            {COURSE_GRADE_BANDS.map((b, i, all) => {
-              const next = all[i - 1];
-              return `${b.grade} ${next ? `${b.from}–${next.from - 1}` : `${b.from}+`}`;
-            }).join(" · ")}
-          </p>
+          {course.grades === "OFF" ? null : (
+            <p>
+              Grade scale:{" "}
+              {COURSE_GRADE_BANDS.map((b, i, all) => {
+                const next = all[i - 1];
+                return `${b.grade} ${next ? `${b.from}–${next.from - 1}` : `${b.from}+`}`;
+              }).join(" · ")}
+            </p>
+          )}
         </div>
       </details>
     </div>

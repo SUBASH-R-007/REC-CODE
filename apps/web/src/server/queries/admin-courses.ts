@@ -1,6 +1,6 @@
 import "server-only";
 import type { AccountStatus, CourseMaterialKind, CourseMaterialState, CourseQuizMode, CourseStatus } from "@recx/db";
-import { answerCorrect, parseQuizLayout } from "@recx/shared/courses";
+import { answerCorrect, courseGradeState, parseQuizLayout, type CourseGradeState } from "@recx/shared/courses";
 import { db } from "@/lib/db";
 import { scopedStudentWhere, type StudentScope } from "@/lib/auth/scope";
 import { standingOf, type StudentRows } from "@/lib/courses/compute";
@@ -138,6 +138,7 @@ export interface AdminCourse {
   readonly status: CourseStatus;
   readonly sequential: boolean;
   readonly quizWeight: number;
+  readonly grades: CourseGradeState;
   readonly publishedAt: Date | null;
   readonly topics: readonly AdminCourseTopic[];
   /** Enrolled students in the actor's scope. */
@@ -156,6 +157,8 @@ export async function getAdminCourse(scope: StudentScope, courseId: string): Pro
       status: true,
       sequential: true,
       quizWeight: true,
+      gradesEnabled: true,
+      gradesPublishedAt: true,
       publishedAt: true,
       topics: {
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -208,6 +211,7 @@ export async function getAdminCourse(scope: StudentScope, courseId: string): Pro
   const enrolled = await db.courseEnrollment.count({ where: { courseId, user: scopedStudentWhere(scope) } });
   return {
     ...course,
+    grades: courseGradeState(course),
     enrolled,
     topics: course.topics.map((t) => ({
       ...t,

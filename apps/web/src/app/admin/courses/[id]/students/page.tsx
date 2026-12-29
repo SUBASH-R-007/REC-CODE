@@ -10,7 +10,8 @@ import { listNamedCohortOptions } from "@/server/queries/admin-cohorts";
 import { AccountStatusBadge, AdminPageHeader, TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDateTime } from "@/components/admin/admin-ui";
 import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import { BulkGradebookBar } from "@/components/admin/courses/bulk-courses";
-import { CourseStatusBadge } from "@/components/admin/courses/course-badges";
+import { CourseGradesBadge, CourseStatusBadge } from "@/components/admin/courses/course-badges";
+import { CourseGradesPanel } from "@/components/admin/courses/course-forms";
 import {
   CourseEnrollByListForm,
   CourseEnrollClassForm,
@@ -25,7 +26,7 @@ type Params = Promise<{ id: string }>;
 /**
  * A course's students in the viewer's scope: enrol them, and the gradebook --
  * progress, score and grade per student, how many finished each item, and the
- * same figures as a CSV.
+ * same figures as a CSV. Students are shown their score and grade from here.
  */
 export default async function AdminCourseStudentsPage({ params }: { params: Params }) {
   const { scope } = await requireAdminScopePage();
@@ -35,6 +36,7 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
   const [book, cohorts] = await Promise.all([courseGradebook(scope, id, now), listNamedCohortOptions()]);
   if (!book) notFound();
   const { course, students } = book;
+  const graded = course.grades !== "OFF";
   const counts = itemCompletionCounts(book);
   // What students can see now: open topics, without the items hidden one by one.
   const released = course.topics.filter((t) => topicReleased(t, now)).map((t) => ({ ...t, items: t.items.filter((i) => !i.hidden) }));
@@ -50,6 +52,7 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
             <CourseStatusBadge status={course.status} />
+            <CourseGradesBadge grades={course.grades} />
             <span>Figures count the topics open to students now, and only students in your scope.</span>
           </span>
         }
@@ -70,6 +73,17 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
         <StatCard label="Finished every required item" value={finished} />
         <StatCard label="Average score" value={average === null ? "—" : `${average}%`} hint={`${scored.length} with a score`} />
       </div>
+
+      <Card>
+        <CardHeader title="Grades for students" />
+        <CardBody>
+          <CourseGradesPanel
+            courseId={course.id}
+            grades={course.grades}
+            publishedLabel={course.gradesPublishedAt ? formatDateTime(course.gradesPublishedAt) : null}
+          />
+        </CardBody>
+      </Card>
 
       <SelectionProvider rows={students.map((s) => ({ id: s.userId, label: `${s.name} (${s.collegeId})` }))}>
         <BulkGradebookBar
@@ -103,9 +117,11 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
                     <th scope="col" className={`${TH} text-right`}>
                       Score
                     </th>
-                    <th scope="col" className={TH}>
-                      Grade
-                    </th>
+                    {graded ? (
+                      <th scope="col" className={TH}>
+                        Grade
+                      </th>
+                    ) : null}
                     <th scope="col" className={TH}>
                       Last active
                     </th>
@@ -144,7 +160,9 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
                         />
                       </td>
                       <td className={`${TD} text-right tabular-nums`}>{s.score === null ? "—" : `${s.score}%`}</td>
-                      <td className={TD}>{s.grade ? <Badge tone={s.grade === "U" ? "warning" : "primary"}>{s.grade}</Badge> : "—"}</td>
+                      {graded ? (
+                        <td className={TD}>{s.grade ? <Badge tone={s.grade === "U" ? "warning" : "primary"}>{s.grade}</Badge> : "—"}</td>
+                      ) : null}
                       <td className={`${TD} whitespace-nowrap`}>{s.lastActive ? formatDateTime(s.lastActive) : "Not started"}</td>
                       <td className={`${TD} text-right`}>
                         <CourseUnenrollButton courseId={course.id} userId={s.userId} label={s.name} />
