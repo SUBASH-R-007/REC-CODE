@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, Eye, Plus, Save, Trash2, Undo2 } from "lucide-react";
+import { Archive, Eye, EyeOff, Plus, Save, Trash2, Undo2 } from "lucide-react";
 import { Button, Field, Input, Textarea } from "@recx/design";
-import { COURSE_LIMITS } from "@recx/shared/courses";
-import { createCourse, deleteCourse, setCourseStatus, updateCourse } from "@/server/actions/admin-courses";
+import { COURSE_LIMITS, type CourseGradeState } from "@recx/shared/courses";
+import { createCourse, deleteCourse, setCourseGradesPublished, setCourseStatus, updateCourse } from "@/server/actions/admin-courses";
 import { useActionRunner } from "@/components/admin/problems/use-action";
 
 /**
@@ -67,21 +67,24 @@ export function CourseSettingsForm(props: {
   description: string;
   sequential: boolean;
   quizWeight: number;
+  grades: CourseGradeState;
 }) {
   const { run, pending, error } = useActionRunner();
   const [title, setTitle] = useState(props.title);
   const [description, setDescription] = useState(props.description);
   const [sequential, setSequential] = useState(props.sequential);
   const [quizWeight, setQuizWeight] = useState(String(props.quizWeight));
+  const [gradesEnabled, setGradesEnabled] = useState(props.grades !== "OFF");
   return (
     <form
       aria-label="Course settings"
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => updateCourse({ courseId: props.courseId, title, description, sequential, quizWeight: Number(quizWeight) }), {
-          success: "Saved.",
-        });
+        run(
+          () => updateCourse({ courseId: props.courseId, title, description, sequential, quizWeight: Number(quizWeight), gradesEnabled }),
+          { success: "Saved." },
+        );
       }}
     >
       <FormProblem error={error} />
@@ -120,6 +123,21 @@ export function CourseSettingsForm(props: {
           onChange={(e) => setQuizWeight(e.target.value.replace(/[^\d]/g, "").slice(0, 3))}
         />
       </Field>
+      <label className="flex items-start gap-3 rounded-xl border border-border px-3.5 py-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-subtle">
+        <input type="checkbox" checked={gradesEnabled} onChange={(e) => setGradesEnabled(e.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" />
+        <span>
+          <span className="block font-medium text-text">Give letter grades</span>
+          <span className="mt-0.5 block text-text-secondary">
+            Each student gets a letter (O to U) from their score. Students see their score and grade only after you publish them, under Students and
+            grades. Without grades, students see their score and no letter.
+          </span>
+          {props.grades === "SHOWN" && !gradesEnabled ? (
+            <span className="mt-1 block font-medium text-warning">
+              Students see their grades now. Saving takes them away, and turning grades on again starts with them hidden.
+            </span>
+          ) : null}
+        </span>
+      </label>
       <Button type="submit" disabled={pending}>
         <Save className="h-4 w-4" aria-hidden /> {pending ? "Saving…" : "Save settings"}
       </Button>
@@ -158,6 +176,42 @@ export function CourseStatusPanel({ courseId, status }: { courseId: string; stat
           </Button>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** Whether students see their score and grade, and the button that changes it. */
+export function CourseGradesPanel({ courseId, grades, publishedLabel }: { courseId: string; grades: CourseGradeState; publishedLabel: string | null }) {
+  const { run, pending, error } = useActionRunner();
+  if (grades === "OFF") {
+    return (
+      <p className="text-sm text-text-secondary">
+        This course gives no letter grades. Students see their score. Turn on “Give letter grades” in the course settings to use them.
+      </p>
+    );
+  }
+  const shown = grades === "SHOWN";
+  return (
+    <div className="space-y-3">
+      <FormProblem error={error} />
+      <p className="text-sm text-text-secondary">
+        {shown
+          ? `Published${publishedLabel ? ` ${publishedLabel}` : ""}: every enrolled student sees their own score and grade, which keep following their work.`
+          : "Hidden: students do not see their course score or grade. They still see their progress and their marks on each quiz."}
+      </p>
+      <Button
+        type="button"
+        variant={shown ? "outline" : "primary"}
+        disabled={pending}
+        onClick={() =>
+          run(() => setCourseGradesPublished({ courseId, published: !shown }), {
+            success: shown ? "Hidden: students no longer see their score and grade." : "Published: students can see their score and grade.",
+          })
+        }
+      >
+        {shown ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+        {shown ? "Hide grades" : "Publish grades"}
+      </Button>
     </div>
   );
 }

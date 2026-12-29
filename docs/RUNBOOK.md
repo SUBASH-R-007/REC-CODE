@@ -2773,6 +2773,22 @@ score, grade and last activity, item by item; **Download CSV** exports it
 (audited at SENSITIVE as `course.gradebook.exported`, before the file is
 built).
 
+**When students see their grade.** Not until staff press **Publish grades**
+on **Students and grades**. Until then they see their progress and their
+marks on each quiz, but neither the course score nor the letter (the scale is
+public, so the score would give the letter away); staff see both throughout.
+Publishing covers every enrolled student, whichever department they are in,
+and freezes nothing: the grade goes on following their work. **Hide grades**
+takes them back. Every course starts hidden, and so does a duplicate.
+
+Untick **Give letter grades** in the course settings for a course that has
+none: the letter goes from the gradebook, the CSV and the student's page, and
+students see the score. Turning grades on again starts with them hidden.
+
+The version that adds this (migration `20261229200000_course_grades`) hides
+the grades of courses already running until somebody publishes them. Migrate
+before starting the new web containers.
+
 **Quiz rules worth knowing.** A practice quiz shows the key after every
 attempt (if reveal is on). A graded quiz shows it only once no attempts are
 left. A timed attempt that runs out is submitted with what was saved. An
@@ -2800,7 +2816,8 @@ once its claim is 20 minutes old. Restarting the converter is always safe.
 
 **Audit.** All NORMAL on the Course unless noted: `course.created`,
 `course.updated`, `course.published`, `course.unpublished`,
-`course.archived`, `course.deleted`; `course.topic.added`, `.updated`,
+`course.archived`, `course.grades.published`, `course.grades.hidden`,
+`course.deleted`; `course.topic.added`, `.updated`,
 `.hidden`, `.shown`, `.moved`, `.deleted`; `course.item.added`,
 `.updated`, `.moved`, `.deleted`; `course.material.updated`,
 `.retried`; `course.quiz.updated`; `course.quiz.question.added`,

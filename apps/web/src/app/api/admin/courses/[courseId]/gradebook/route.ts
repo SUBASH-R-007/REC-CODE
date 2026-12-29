@@ -17,7 +17,8 @@ export const dynamic = "force-dynamic";
  * The same read as the page (courseGradebook), so an ADMIN with one
  * department exports one department; audited before the file is built; and
  * the first line names the course, who exported it and when, so a file found
- * later can say where it came from. Only released topics count, as on the
+ * later can say where it came from. A course that gives no grades has no
+ * grade column. Only released topics count, as on the
  * page and the student's own view.
  */
 export async function GET(_request: Request, context: { params: Promise<{ courseId: string }> }): Promise<Response> {
@@ -63,6 +64,7 @@ export async function GET(_request: Request, context: { params: Promise<{ course
     .flatMap((t) => t.items)
     .filter((i) => !i.hidden && i.quiz?.mode === "GRADED");
 
+  const graded = book.course.grades !== "OFF";
   const at = now.toISOString();
   const header = [
     "roll_number",
@@ -76,7 +78,7 @@ export async function GET(_request: Request, context: { params: Promise<{ course
     "required_total",
     "completion_percent",
     "score_percent",
-    "grade",
+    ...(graded ? ["grade"] : []),
     "last_active",
     ...gradedQuizzes.map((q) => `quiz: ${q.title}`),
   ];
@@ -96,7 +98,7 @@ export async function GET(_request: Request, context: { params: Promise<{ course
         s.requiredTotal,
         s.completion ?? "",
         s.score ?? "",
-        s.grade ?? "",
+        ...(graded ? [s.grade ?? ""] : []),
         s.lastActive?.toISOString() ?? "",
         ...gradedQuizzes.map((q) => s.quizBest.get(q.id) ?? ""),
       ]

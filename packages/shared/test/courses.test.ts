@@ -6,6 +6,7 @@ import {
   MATERIAL_POLICY,
   answerCorrect,
   courseGrade,
+  courseGradeState,
   courseScore,
   decideMaterialPing,
   fileExtension,
@@ -291,5 +292,16 @@ describe("course score and grade", () => {
     ];
     for (const [score, grade] of cases) expect(courseGrade(score), String(score)).toBe(grade);
     expect(COURSE_GRADE_BANDS.at(-1)).toEqual({ grade: "U", from: 0 });
+  });
+});
+
+describe("whether students see a course's grades", () => {
+  it("is off, hidden until published, or shown", () => {
+    const at = new Date("2026-12-29T00:00:00Z");
+    expect(courseGradeState({ gradesEnabled: true, gradesPublishedAt: null })).toBe("HIDDEN");
+    expect(courseGradeState({ gradesEnabled: true, gradesPublishedAt: at })).toBe("SHOWN");
+    expect(courseGradeState({ gradesEnabled: false, gradesPublishedAt: null })).toBe("OFF");
+    // The database refuses this one; off still wins.
+    expect(courseGradeState({ gradesEnabled: false, gradesPublishedAt: at })).toBe("OFF");
   });
 });

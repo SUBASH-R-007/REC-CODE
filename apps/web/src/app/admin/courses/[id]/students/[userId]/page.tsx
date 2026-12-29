@@ -23,6 +23,7 @@ export default async function AdminCourseStudentPage({ params }: { params: Param
   if (!detail) notFound();
   const { course, student, standing } = detail;
   const now = new Date();
+  const graded = course.grades !== "OFF";
 
   return (
     <div className="space-y-6">
@@ -35,10 +36,12 @@ export default async function AdminCourseStudentPage({ params }: { params: Param
           </span>
         }
       />
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className={`grid gap-4 ${graded ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
         <StatCard label="Progress" value={standing.completion === null ? "—" : `${standing.completion}%`} hint={`${standing.requiredDone} of ${standing.requiredTotal} required`} />
         <StatCard label="Score" value={standing.score === null ? "—" : `${standing.score}%`} />
-        <StatCard label="Grade" value={standing.grade ?? "—"} />
+        {graded ? (
+          <StatCard label="Grade" value={standing.grade ?? "—"} hint={course.grades === "HIDDEN" ? "The student does not see it yet" : undefined} />
+        ) : null}
         <StatCard label="Last active" value={<span className="text-base">{standing.lastActive ? formatDateTime(standing.lastActive) : "Not started"}</span>} />
       </div>
       {course.topics.map((t) => {

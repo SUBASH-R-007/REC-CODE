@@ -5547,6 +5547,11 @@ model Course {
   /// problems carry the rest. Re-spread when a course has only one kind
   /// (CHECK `Course_quiz_weight_check`).
   quizWeight  Int          @default(70)
+  /// Whether the course gives letter grades at all.
+  gradesEnabled     Boolean   @default(true)
+  /// When staff showed students their score and grade; null while hidden,
+  /// and always null without grades (CHECK `Course_grades_published_check`).
+  gradesPublishedAt DateTime?
   publishedAt DateTime?
   createdById String?
   updatedById String?

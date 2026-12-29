@@ -366,6 +366,7 @@ export async function duplicateCourse(input: z.input<typeof duplicateSchema>): P
         description: true,
         sequential: true,
         quizWeight: true,
+        gradesEnabled: true,
         topics: { orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: COPY_TOPIC_SELECT },
       },
     });
@@ -378,6 +379,8 @@ export async function duplicateCourse(input: z.input<typeof duplicateSchema>): P
             description: source.description,
             sequential: source.sequential,
             quizWeight: source.quizWeight,
+            // Not whether they are published: the copy's students are shown theirs separately.
+            gradesEnabled: source.gradesEnabled,
             slug: slugFor(data.title),
             createdById: user.id,
             updatedById: user.id,

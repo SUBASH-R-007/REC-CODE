@@ -43,6 +43,7 @@ import { MAX_MEMBERS_PER_ADD, parseMemberIdentifiers } from "@/lib/admin/named-c
  *   createCourse               course.created
  *   updateCourse               course.updated
  *   setCourseStatus            course.published / course.unpublished / course.archived
+ *   setCourseGradesPublished   course.grades.published / course.grades.hidden
  *   deleteCourse               course.deleted            (a draft nobody is enrolled in)
  *   addCourseTopic             course.topic.added
  *   updateCourseTopic          course.topic.updated      (title, summary, release date)
@@ -129,6 +130,8 @@ const updateSchema = z
     description: descriptionSchema,
     sequential: z.boolean(),
     quizWeight: z.coerce.number().int("Give the quiz weight as a whole number.").min(0, "0 to 100.").max(100, "0 to 100."),
+    /** Left out: as it is. */
+    gradesEnabled: z.boolean().optional(),
   })
   .strict();
 
@@ -140,7 +143,16 @@ export async function updateCourse(input: z.input<typeof updateSchema>): Promise
       const c = await lockCourse(tx, data.courseId);
       await tx.course.update({
         where: { id: c.id },
-        data: { title: data.title, description: data.description, sequential: data.sequential, quizWeight: data.quizWeight, updatedById: user.id },
+        data: {
+          title: data.title,
+          description: data.description,
+          sequential: data.sequential,
+          quizWeight: data.quizWeight,
+          gradesEnabled: data.gradesEnabled,
+          // Without grades there are none to show, and turning them on again starts hidden.
+          ...(data.gradesEnabled === false ? { gradesPublishedAt: null } : {}),
+          updatedById: user.id,
+        },
       });
       return c;
     });
@@ -149,6 +161,7 @@ export async function updateCourse(input: z.input<typeof updateSchema>): Promise
       title: data.title,
       sequential: data.sequential,
       quizWeight: data.quizWeight,
+      ...(data.gradesEnabled === undefined ? {} : { gradesEnabled: data.gradesEnabled }),
     });
     revalidateCourse(course);
     return { id: course.id };
@@ -192,6 +205,38 @@ export async function setCourseStatus(input: z.input<typeof statusSchema>): Prom
     revalidateCourse(out.course);
     return { status: data.status };
   }, "setCourseStatus");
+}
+
+const gradesPublishedSchema = z.object({ courseId: idSchema, published: z.boolean() }).strict();
+
+/**
+ * Show every enrolled student their score and grade, or hide them again.
+ * Nothing is frozen: once shown, they follow the student's work as the
+ * gradebook does.
+ */
+export async function setCourseGradesPublished(
+  input: z.input<typeof gradesPublishedSchema>,
+): Promise<ActionResult<{ published: boolean }>> {
+  return runAction(async () => {
+    const user = await requireActionRole(...STAFF);
+    const data = gradesPublishedSchema.parse(input);
+    const out = await db.$transaction(async (tx) => {
+      const c = await lockCourse(tx, data.courseId);
+      const row = await tx.course.findUniqueOrThrow({ where: { id: c.id }, select: { gradesEnabled: true, gradesPublishedAt: true } });
+      if (data.published && !row.gradesEnabled) throw new ValidationError("This course gives no grades. Turn them on in its settings first.");
+      if ((row.gradesPublishedAt !== null) === data.published) return { course: c, changed: false };
+      await tx.course.update({
+        where: { id: c.id },
+        data: { gradesPublishedAt: data.published ? new Date() : null, updatedById: user.id },
+      });
+      return { course: c, changed: true };
+    });
+    if (out.changed) {
+      await record(user.id, data.published ? "course.grades.published" : "course.grades.hidden", out.course.id, { slug: out.course.slug });
+    }
+    revalidateCourse(out.course);
+    return { published: data.published };
+  }, "setCourseGradesPublished");
 }
 
 const deleteCourseSchema = z.object({ courseId: idSchema, confirm: z.string() }).strict();

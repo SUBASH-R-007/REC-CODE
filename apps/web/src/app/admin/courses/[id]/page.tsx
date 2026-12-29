@@ -11,7 +11,7 @@ import { CourseSettingsForm, CourseStatusPanel, DeleteCourseForm } from "@/compo
 import { SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import { BulkCourseItemsBar } from "@/components/admin/courses/bulk-courses";
 import { CopyTopicForm, DuplicateCourseForm } from "@/components/admin/courses/course-tools";
-import { CourseStatusBadge, fileSize } from "@/components/admin/courses/course-badges";
+import { CourseGradesBadge, CourseStatusBadge, fileSize } from "@/components/admin/courses/course-badges";
 import {
   AddItemPanel,
   AddTopicForm,
@@ -118,6 +118,7 @@ export default async function AdminCoursePage({ params }: { params: Params }) {
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
             <CourseStatusBadge status={course.status} />
+            <CourseGradesBadge grades={course.grades} />
             <span className="font-mono text-xs">{course.slug}</span>
             {course.sequential ? <Badge tone="info">Topics open in order</Badge> : null}
           </span>
@@ -261,6 +262,7 @@ export default async function AdminCoursePage({ params }: { params: Params }) {
             description={course.description}
             sequential={course.sequential}
             quizWeight={course.quizWeight}
+            grades={course.grades}
           />
         </CardBody>
       </Card>
