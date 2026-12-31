@@ -2,24 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import { THEME_STORAGE_KEY } from "@/lib/theme-script";
-
-type Theme = "light" | "dark" | "system";
+import { chooseTheme, readStoredTheme, type Theme } from "@/lib/theme";
 
 const OPTIONS: ReadonlyArray<{ value: Theme; label: string; Icon: typeof Sun }> = [
   { value: "light", label: "Light theme", Icon: Sun },
   { value: "dark", label: "Dark theme", Icon: Moon },
   { value: "system", label: "System theme", Icon: Monitor },
 ];
-
-function readTheme(): Theme {
-  try {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    return stored === "light" || stored === "dark" ? stored : "system";
-  } catch {
-    return "system";
-  }
-}
 
 /**
  * The colour theme as menu radio items, for the account menu on narrow
@@ -30,18 +19,12 @@ export function ThemeMenuItems() {
   const [theme, setTheme] = useState<Theme>("system");
 
   useEffect(() => {
-    setTheme(readTheme());
+    setTheme(readStoredTheme());
   }, []);
 
   function choose(next: Theme) {
     setTheme(next);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      // Not persisted; still applied for this page view.
-    }
-    const dark = next === "dark" || (next === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    document.documentElement.classList.toggle("dark", dark);
+    chooseTheme(next);
   }
 
   return (

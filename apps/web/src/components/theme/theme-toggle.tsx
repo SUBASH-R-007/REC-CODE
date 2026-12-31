@@ -3,35 +3,13 @@
 import { useEffect, useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { cn } from "@recx/design";
-import { THEME_STORAGE_KEY } from "@/lib/theme-script";
-
-type Theme = "light" | "dark" | "system";
-
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function isTheme(value: unknown): value is Theme {
-  return value === "light" || value === "dark" || value === "system";
-}
-
-function readStoredTheme(): Theme {
-  try {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    return isTheme(stored) ? stored : "system";
-  } catch {
-    // Storage blocked (privacy mode): behave as "system".
-    return "system";
-  }
-}
-
-function applyTheme(theme: Theme) {
-  const dark = theme === "dark" || (theme === "system" && window.matchMedia(DARK_QUERY).matches);
-  document.documentElement.classList.toggle("dark", dark);
-}
+import { chooseTheme, readStoredTheme, type Theme } from "@/lib/theme";
 
 /**
  * Light / dark / system switch. The pre-paint script in
  * src/lib/theme-script.ts applies the stored choice before hydration; this
- * control only changes it (same storage key).
+ * control only changes it. Following the device's setting live is
+ * components/theme/theme-keeper.tsx, on every page.
  */
 export function ThemeToggle({ compact }: { compact?: boolean }) {
   const [theme, setTheme] = useState<Theme>("system");
@@ -40,23 +18,9 @@ export function ThemeToggle({ compact }: { compact?: boolean }) {
     setTheme(readStoredTheme());
   }, []);
 
-  // While following the system, track OS-level switches live.
-  useEffect(() => {
-    if (theme !== "system") return;
-    const media = window.matchMedia(DARK_QUERY);
-    const onChange = () => applyTheme("system");
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, [theme]);
-
   function update(next: Theme) {
     setTheme(next);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      // Not persisted; still applied for this page view.
-    }
-    applyTheme(next);
+    chooseTheme(next);
   }
 
   const options: Array<{ value: Theme; icon: React.ReactNode; label: string }> = [

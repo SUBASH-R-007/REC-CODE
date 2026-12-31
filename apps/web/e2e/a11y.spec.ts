@@ -314,3 +314,30 @@ for (const target of TARGETS) {
     }
   });
 }
+
+/**
+ * A page keeps its theme when React rebuilds it. A hydration mismatch (an
+ * extension or a page translator edits the HTML first) makes React recreate
+ * <html> without the class the pre-paint script gave it, and the page used to
+ * stay light until a refresh (components/theme/theme-keeper.tsx).
+ */
+test("a dark page stays dark when React rebuilds it", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const failures: string[] = [];
+  const note = (text: string) => {
+    if (/hydrat|#418/i.test(text)) failures.push(text);
+  };
+  page.on("pageerror", (error) => note(error.message));
+  page.on("console", (message) => note(message.text()));
+  await page.route("**/offline", async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    expect(html).toContain(">Skip to content<");
+    await route.fulfill({ response, body: html.replace(">Skip to content<", ">Changed in transit<") });
+  });
+  await openPage(page, "/offline");
+  // The rebuild happened: React put its own words back.
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+  expect(failures.length).toBeGreaterThan(0);
+  expect(await appliedTheme(page)).toBe("dark");
+});
