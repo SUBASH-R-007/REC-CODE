@@ -335,9 +335,13 @@ test("a dark page stays dark when React rebuilds it", async ({ page }) => {
     expect(html).toContain(">Skip to content<");
     await route.fulfill({ response, body: html.replace(">Skip to content<", ">Changed in transit<") });
   });
-  await openPage(page, "/offline");
-  // The rebuild happened: React put its own words back.
-  await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+  // The rebuild happened: React put its own words back. Loaded again if it did
+  // not: a dev server that restarts right after sending the HTML never sends
+  // the scripts, so React never starts (the run of 31 December 2026).
+  await expect(async () => {
+    await openPage(page, "/offline");
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
+  }).toPass({ timeout: 100_000 });
   expect(failures.length).toBeGreaterThan(0);
   expect(await appliedTheme(page)).toBe("dark");
 });
