@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -15,8 +15,10 @@ const state = vi.hoisted(() => {
   if (process.env.RECX_DB_TESTS === "1") {
     process.env.DATABASE_URL =
       process.env.RECX_TEST_DATABASE_URL ?? "postgresql://recx:recx-dev-only@127.0.0.1:5433/recx_test";
+    process.env.IP_HASH_PEPPER ??= "impersonation-test-pepper";
+    process.env.TOTP_ENCRYPTION_KEY ??= Buffer.alloc(32, 17).toString("base64");
   }
-  return { audits: [] as Array<Record<string, unknown>> };
+  return { audits: [] as Array<Record<string, unknown>>, token: "" };
 });
 
 vi.mock("@/lib/audit", () => ({
@@ -24,6 +26,17 @@ vi.mock("@/lib/audit", () => ({
     state.audits.push(entry);
   },
 }));
+
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({
+    get: (name: string) => (name === "recx_session" && state.token ? { name, value: state.token } : undefined),
+    set: () => undefined,
+  }),
+}));
+vi.mock("@/lib/flags", () => ({ isFeatureEnabled: async () => true }));
+/** Outside a request there is nothing to share, so each call reads afresh. */
+vi.mock("react", async (original) => ({ ...(await original<typeof import("react")>()), cache: (fn: unknown) => fn }));
 
 describe.skipIf(!ENABLED)("impersonation against recx_test", () => {
   const tag = `imp-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
@@ -130,5 +143,43 @@ describe.skipIf(!ENABLED)("impersonation against recx_test", () => {
     });
     expect(await lib.closeImpersonationsOf(users.student!.id, "REVOKED", users.admin!.id)).toBe(1);
     expect((await db.impersonationSession.findUniqueOrThrow({ where: { id: started.id } })).endReason).toBe("REVOKED");
+  });
+
+  it("a target who still owes a first password opens, read-only, and still owes it", async () => {
+    const guards = await import("@/lib/auth/guards");
+    const student = users.student!.id;
+    await db.user.update({ where: { id: student }, data: { passwordHash: "not-a-real-hash", mustChangePassword: true } });
+    state.token = randomBytes(32).toString("base64url");
+    const viewing = await db.session.create({
+      data: {
+        tokenHash: createHash("sha256").update(state.token).digest("hex"),
+        userId: users.admin!.id,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    const started = await lib.beginImpersonation({
+      sessionId: viewing.id,
+      impersonatorId: users.admin!.id,
+      targetUserId: student,
+      reason: `First password ${tag}`,
+      now: new Date(),
+    });
+
+    expect(await guards.requireUser()).toMatchObject({ id: student, impersonation: { id: started.id } });
+    // The password form is not theirs to fill in: home, not an error page.
+    await expect(guards.requireUserSettingInitialPassword()).rejects.toMatchObject({
+      digest: expect.stringContaining(guards.homeForRole("STUDENT")),
+    });
+    await expect(guards.requireActionUser()).rejects.toThrow(/read-only/);
+    await expect(guards.requireActionUserSettingInitialPassword()).rejects.toThrow(/read-only/);
+    expect((await db.user.findUniqueOrThrow({ where: { id: student } })).mustChangePassword).toBe(true);
+    await lib.closeImpersonation({ impersonationId: started.id, reason: "ENDED", actorId: users.admin!.id });
+
+    // Their own session is still sent to choose one.
+    await db.session.update({ where: { id: viewing.id }, data: { userId: student } });
+    await expect(guards.requireUser()).rejects.toMatchObject({
+      digest: expect.stringContaining(guards.INITIAL_PASSWORD_PATH),
+    });
+    state.token = "";
   });
 });

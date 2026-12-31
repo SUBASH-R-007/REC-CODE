@@ -181,6 +181,11 @@ async function resolveImpersonation(
   }
   return {
     ...target,
+    // The target's first password is theirs to replace, and a read-only view
+    // cannot do it: owing one would send every page to a form that refuses.
+    // Only this view is excused. The stored flag still meets them at sign-in,
+    // and every action refuses an impersonation before it looks at the flag.
+    mustChangePassword: false,
     impersonation: {
       id: row.id,
       sessionId: session.id,

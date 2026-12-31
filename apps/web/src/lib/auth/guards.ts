@@ -114,7 +114,8 @@ export async function requireActionUserEnrollingSecondFactor(): Promise<User> {
 export async function requireUserSettingInitialPassword(): Promise<User> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.impersonation) throw new ImpersonationReadOnlyError();
+  // Never somebody else's password form; the view starts at the target's home.
+  if (user.impersonation) redirect(homeForRole(user.role));
   return user;
 }
 
