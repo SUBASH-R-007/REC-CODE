@@ -47,6 +47,11 @@ export async function createSession(userId: string, userAgent?: string | null, d
   (await cookies()).set(SESSION_COOKIE, token, cookieOptions(expiresAt));
 }
 
+/** Hand this browser a session made elsewhere (lib/exam/seb-launch.ts). */
+export async function setSessionCookie(token: string, expires: Date): Promise<void> {
+  (await cookies()).set(SESSION_COOKIE, token, cookieOptions(expires));
+}
+
 /**
  * Sign this browser out. A live impersonation on the session is closed first
  * (SIGNED_OUT, audited): the ImpersonationSession row outlives the Session
@@ -195,7 +200,7 @@ async function resolveImpersonation(
  *            they came through: that password still opens the account, and a
  *            whole class may know it.
  *   "free"   nothing to do. With "Google only" the password opens nothing.
- *            Nor is a REC Exam Browser window ever asked: it was handed its
+ *            Nor is an exam browser's window ever asked: it was handed its
  *            session by one that had passed this check. And somebody who
  *            signed in with Google and is in the middle of a paper finishes
  *            it first, so moving the switch back cannot stop them handing in.

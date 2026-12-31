@@ -1,4 +1,5 @@
 import { changePasswordWithCurrent } from "@/lib/auth/change-password";
+import { passwordLoginPath } from "@/lib/auth/sign-in-method";
 import { referenceId } from "@/lib/errors";
 import { readFormBody, seeOther } from "@/lib/http/form-body";
 import { isSameOrigin } from "@/lib/help/same-origin";
@@ -37,7 +38,7 @@ export async function POST(request: Request): Promise<Response> {
       next: field("next"),
       confirm: field("confirm"),
     });
-    if (result.ok) return seeOther("/login?reset=1");
+    if (result.ok) return seeOther(`${await passwordLoginPath()}?reset=1`);
     return failed(result.failure);
   } catch (error) {
     const ref = referenceId();

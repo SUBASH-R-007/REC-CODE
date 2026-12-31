@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import { ChevronLeft, Lock } from "lucide-react";
 import { Card } from "@recx/design";
-import { sebLaunchUrl } from "@recx/shared";
 import { LaunchExamBrowser } from "@/components/exam/launch-exam-browser";
 import { SebWorkerReset } from "@/components/exam/seb-worker-reset";
 
@@ -17,8 +16,6 @@ export function ProblemLockdownGate(props: {
   readonly mode: "SEB" | "RECX";
   readonly slug: string;
   readonly title: string;
-  /** The absolute `sebs://` / `seb://` config URL source, with its token (SEB only). */
-  readonly sebConfigUrl?: string;
   /** The request came from Safe Exam Browser but without its keys: a stale service worker, usually. */
   readonly inSebWithoutKeys?: boolean;
 }) {
@@ -50,15 +47,12 @@ export function ProblemLockdownGate(props: {
         {seb ? (
           <div className="mt-5 space-y-3">
             {props.inSebWithoutKeys ? <SebWorkerReset /> : null}
-            <div className="flex flex-wrap gap-2">
-              {props.sebConfigUrl ? (
-                <a
-                  href={sebLaunchUrl(props.sebConfigUrl)}
-                  className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  Open in Safe Exam Browser
-                </a>
-              ) : null}
+            <div className="flex flex-wrap items-start gap-2">
+              <LaunchExamBrowser
+                browser="SEB"
+                slug={props.slug}
+                launchPath={`/api/problems/seb-launch/${encodeURIComponent(props.slug)}`}
+              />
               <a
                 href={`/api/problems/seb-config/${encodeURIComponent(props.slug)}`}
                 className="rounded-md border border-border px-3 py-2 text-sm font-semibold text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -68,7 +62,7 @@ export function ProblemLockdownGate(props: {
             </div>
             <p className="text-xs text-text-secondary">
               Safe Exam Browser has to be installed on this computer. If the first button does nothing, download the
-              file and open it.
+              file and open it. Opened that way, it asks you to sign in with your password.
             </p>
           </div>
         ) : (

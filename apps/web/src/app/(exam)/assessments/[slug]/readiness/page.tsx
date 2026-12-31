@@ -7,7 +7,6 @@ import {
   paperLanguageViews,
   paperQuestionCount,
   requiresDeviceAssertion,
-  sebLaunchUrl,
   type AttemptStatus,
 } from "@recx/shared";
 import type { Metadata } from "next";
@@ -18,7 +17,6 @@ import { LaunchExamBrowser } from "@/components/exam/launch-exam-browser";
 import { db } from "@/lib/db";
 import { renderMarkdown } from "@/lib/markdown";
 import { pageRequest } from "@/lib/exam/containment";
-import { SEB_CONFIG_TOKEN_PARAM, sebConfigToken } from "@/lib/exam/seb-config-link";
 import { acceptedLanguagesFor } from "@/lib/exam/language";
 import { START_REFUSAL_MESSAGES, type StartRefusal } from "@/lib/exam/start";
 import { consentContact, hasConsented } from "@/lib/exam/consent";
@@ -158,7 +156,6 @@ export default async function ReadinessPage({
    */
   const kiosk = assessment.proctorMode === "KIOSK_SEB";
   const here = await pageRequest(`/assessments/${slug}/readiness`);
-  const origin = new URL(here.url).origin;
   /**
    * The panel asks ONE question: is this request coming from Safe Exam
    * Browser at all?
@@ -300,18 +297,8 @@ export default async function ReadinessPage({
             <p className="mt-2">{SEB_REFUSAL_MESSAGES.absent}</p>
           </div>
           {sebWithoutKeys ? <SebWorkerReset /> : null}
-          <div className="flex flex-wrap items-center gap-3">
-            <a
-              /* Safe Exam Browser fetches this itself, without this page's
-                 cookies, so the link carries a signed token instead of
-                 relying on the session (lib/exam/seb-config-link.ts). */
-              href={sebLaunchUrl(
-                `${origin}/api/exam/seb-config/${slug}?${SEB_CONFIG_TOKEN_PARAM}=${encodeURIComponent(sebConfigToken(slug))}`,
-              )}
-              className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Open in Safe Exam Browser
-            </a>
+          <div className="flex flex-wrap items-start gap-3">
+            <LaunchExamBrowser browser="SEB" slug={slug} launchPath={`/api/exam/seb-launch/${encodeURIComponent(slug)}`} />
             <a
               href={`/api/exam/seb-config/${slug}`}
               className="rounded-md border border-border px-3 py-2 text-sm font-semibold text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -320,8 +307,8 @@ export default async function ReadinessPage({
             </a>
           </div>
           <p className="text-xs text-muted">
-            If nothing happens, Safe Exam Browser is not installed here — download the file and open it with Safe Exam
-            Browser, or ask your invigilator. Nothing has started yet.
+            If nothing happens, Safe Exam Browser is not installed here. Ask your invigilator, or download the file and
+            open it with Safe Exam Browser, where it asks you to sign in with your password. Nothing has started yet.
           </p>
         </div>
       ) : over ? (

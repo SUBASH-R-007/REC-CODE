@@ -41,7 +41,10 @@ vi.mock("@/lib/auth/sign-in", () => ({
   findAccount: async (identifier: string) => h.accounts.get(identifier.toLowerCase()) ?? null,
   SIGN_IN_STATUSES: new Set(["ACTIVE", "SOFT_RESTRICTED"]),
 }));
-vi.mock("@/lib/auth/sign-in-method", () => ({ signInMethod: async () => h.method }));
+vi.mock("@/lib/auth/sign-in-method", () => ({
+  signInMethod: async () => h.method,
+  passwordLoginPath: async () => (h.method === "GOOGLE" ? "/login/super" : "/login"),
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     user: {

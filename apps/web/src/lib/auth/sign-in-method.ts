@@ -7,7 +7,7 @@ import {
 } from "@recx/shared";
 import { db } from "@/lib/db";
 import { googleSetupState } from "@/lib/auth/google";
-import { ValidationError } from "@/lib/errors";
+import { SUPER_ADMIN_LOGIN_PATH } from "@/lib/auth/login-door";
 
 /**
  * Which ways of signing in the super-admin has left open (December 2026):
@@ -25,30 +25,12 @@ export async function signInMethod(): Promise<SignInMethod> {
 }
 
 /**
- * Safe Exam Browser starts with no session and opens nothing but this site
- * (`packages/shared/src/seb-config.ts`), so nobody can reach Google's page
- * inside it. With "Google only", a paper or problem that needs it could be
- * opened by no student at all, so the two are refused together: here, for
- * whoever would put something into Safe Exam Browser, and in
- * `setSignInMethod` for the switch. REC Exam Browser is handed its session
- * and is not affected.
+ * Where somebody who has just set a password signs in with it. Never throws:
+ * the password is already changed, and must not be reported as refused.
  */
-export async function assertSafeExamBrowserCanSignIn(): Promise<void> {
-  if ((await signInMethod()) !== "GOOGLE") return;
-  throw new ValidationError(
-    "Students sign in with Google only at the moment, and Google does not open in Safe Exam Browser. Use REC Exam Browser, or ask a super-admin to allow passwords again.",
-  );
-}
-
-/** What is in Safe Exam Browser now: papers published or open and not over, and published problems. */
-export async function safeExamBrowserInUse(now = new Date()): Promise<{ papers: number; problems: number }> {
-  const [papers, problems] = await Promise.all([
-    db.assessment.count({
-      where: { proctorMode: "KIOSK_SEB", status: { in: ["PUBLISHED", "OPEN"] }, closesAt: { gt: now } },
-    }),
-    db.problem.count({ where: { lockdown: "SEB", status: "PUBLISHED" } }),
-  ]);
-  return { papers, problems };
+export async function passwordLoginPath(): Promise<string> {
+  const method = await signInMethod().catch(() => null);
+  return method === "GOOGLE" ? SUPER_ADMIN_LOGIN_PATH : "/login";
 }
 
 /** The super-admin's choice as saved, whether or not Google works here. */

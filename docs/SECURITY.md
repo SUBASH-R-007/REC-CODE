@@ -371,13 +371,16 @@ own, `student.email.changed`, with the old and new address.
 of changing a password, and both providers' routes each read it from the
 database, uncached. Moving it also cancels sign-ins waiting for an
 authenticator code, except super-admins'. A failed read fails the sign-in. Under "Google only" a
-right password, a wrong one and an unknown account get one answer after the
-same work, so the form cannot be used to check passwords. Only a super-admin
+password is read only when posted from `/login/super`, the super-admins' own
+page, which `/login` does not show or mention. There a right password for
+anybody else, a wrong one and an unknown account get one answer after the same
+work, so the form cannot be used to check passwords. The address is not a
+secret and nothing rests on it. Only a super-admin
 can change it, audited at SECURITY.
 
 **It cannot lock the college out.** Super-admins keep their passwords (and
 their second factor). "Google only" is refused until a real Google sign-in
-has succeeded here, while Safe Exam Browser is in use, and to a super-admin
+has succeeded here, and to a super-admin
 whose own account has no password. While it is on, the last active
 super-admin with a password cannot be demoted or disabled. With Google not
 set up on the server, every choice means passwords.
@@ -387,8 +390,22 @@ password a department handed out would still open the account. Under "Google
 only" it opens nothing, so a Google session is excused, and a session that
 came from that password (`Session.signedInBy`) is ended: its holder may only
 have known a shared password. If passwords are allowed again, somebody in the
-middle of a paper finishes it before they are asked. A REC Exam Browser window
+middle of a paper finishes it before they are asked. An exam browser's window
 is never asked, since the session that opened it had passed the check.
+
+**Safe Exam Browser is signed in by a one-time code**
+(`apps/web/src/lib/exam/seb-launch.ts`), because it starts with no cookies and
+cannot open Google. A code is 256 random bits, made by a signed-in press, stored
+as a digest, good for five minutes, one use and one paper or problem, and
+cancelled when the session it was made in ends. It is spent only by a request
+carrying the Config Key of the settings file this site serves, checked before
+the code is, so a link pasted into an ordinary browser signs nobody in. The
+Config Key is not a secret (`docs/PROCTORING.md`), so somebody who writes their
+own client can still spend a code of their own: they gain a session on the
+account they were already signed in to. A student who hands their link to
+somebody else within five minutes hands over their sign-in, as with a password;
+the audit log records a code used from another address. The session is not
+renewable and is deleted when the paper ends.
 
 **The secret** is a file on the server. It is never in the database, on a
 screen, in a log or sent to a browser. The settings screen shows only the
@@ -612,11 +629,11 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `mentor.mock.run` | mentor | - | yes | yes | - | yes | 4 actions, 1 route, 1 page |
 | `mentor.written.grade` | mentor | - | yes | yes | - | yes | 5 actions, 2 pages |
 | `mentor.interviews.review` | mentor | - | yes | yes | - | yes | 1 action, 1 page |
-| `judge.submit` | self-service | yes | yes | yes | yes | yes | 2 actions, 1 route |
+| `judge.submit` | self-service | yes | yes | yes | yes | yes | 2 actions, 2 routes |
 | `drafts.save` | self-service | yes | yes | yes | yes | yes | 1 action, 1 route |
 | `activity.record` | self-service | yes | yes | yes | yes | yes | 1 route |
 | `courses.learn` | self-service | yes | yes | yes | yes | yes | 3 actions, 1 route |
-| `exam.heartbeat` | self-service | yes | yes | yes | yes | yes | 9 routes |
+| `exam.heartbeat` | self-service | yes | yes | yes | yes | yes | 10 routes |
 | `exam.device.assert` | self-service | yes | yes | yes | yes | yes | 1 route |
 | `aptitude.sit` | self-service | yes | yes | yes | yes | yes | 13 actions |
 | `integrity.appeal` | self-service | yes | yes | yes | yes | yes | 1 action |
@@ -639,7 +656,7 @@ regenerate it, run `RECX_UPDATE_DOCS=1` with the capabilities test.
 | `account.leave` | self-service | yes | yes | yes | yes | yes | 3 actions |
 | `profile.export` | self-service | yes | yes | yes | yes | yes | 2 actions |
 
-Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/change-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/google/start/route.ts#GET`, `app/api/auth/google/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`, `app/api/problems/seb-config/[slug]/route.ts#GET`.
+Not capabilities: 11 SUPER_ADMIN supporting actions (`admin-judge#grantJudgeQuotaOverride`, `admin-accommodations#approveAccommodation`, `admin-accommodations#rejectAccommodation`, `admin-accommodations#revokeAccommodation`, `privileged#approvePrivilegedOperation`, `privileged#selfApprovePrivilegedOperation`, `privileged#rejectPrivilegedOperation`, `privileged#cancelPrivilegedOperation`, `super-data#requestSubmissionPurge`, `super-branding#previewBrandTheme`, `super-integrations#sendTestEmail`), 4 supporting pages (`app/super/page.tsx`, `app/super/jobs/page.tsx`, `app/super/vitals/page.tsx`, `app/super/settings/integrations/page.tsx`); impersonator only: `super-impersonate#endImpersonation`; public: `auth#logout`, `app/api/auth/login/route.ts#POST`, `app/api/auth/change-password/route.ts#POST`, `app/api/auth/reset-password/route.ts#POST`, `app/api/health/route.ts#GET`, `app/api/metrics/route.ts#GET`, `app/api/vitals/route.ts#POST`, `app/api/exam/browser/exchange/route.ts#POST`, `app/api/exam/browser/signals/route.ts#POST`, `app/api/exam-browser/download/[platform]/route.ts#GET`, `app/api/auth/oidc/start/route.ts#GET`, `app/api/auth/oidc/callback/route.ts#GET`, `app/api/auth/google/start/route.ts#GET`, `app/api/auth/google/callback/route.ts#GET`, `app/api/auth/second-factor/route.ts#POST`, `app/api/exam/seb-config/[slug]/route.ts#GET`, `app/api/problems/seb-config/[slug]/route.ts#GET`, `app/api/exam/seb-start/[slug]/route.ts#GET`, `app/api/problems/seb-start/[slug]/route.ts#GET`.
 <!-- capability-matrix:end -->
 
 ## 5. Browser hardening

@@ -25,7 +25,6 @@ import {
 import { Prisma, type DbTx } from "@recx/db";
 import { audit } from "@/lib/audit";
 import { requireActionRole } from "@/lib/auth/guards";
-import { assertSafeExamBrowserCanSignIn } from "@/lib/auth/sign-in-method";
 import { db } from "@/lib/db";
 import { AppError, ConflictError, NotFoundError, ValidationError, runAction, type ActionResult } from "@/lib/errors";
 import { classTargetSchema } from "@/lib/exam/audience-input";
@@ -882,10 +881,6 @@ export async function setAssessmentStatus(
           "A lab-supervised assessment needs a hall with its network allowlist before it is published.",
         );
       }
-    }
-
-    if (assessment.proctorMode === "KIOSK_SEB" && (parsed.to === "PUBLISHED" || parsed.to === "OPEN")) {
-      await assertSafeExamBrowserCanSignIn();
     }
 
     const moved = await db.assessment.updateMany({
@@ -1828,15 +1823,6 @@ export async function updateAssessmentTerms(
       throw new ValidationError(
         "A lab-supervised assessment needs every hall to have its network allowlist. Schedule or fix the halls first.",
       );
-    }
-
-    // Moved into Safe Exam Browser, or kept open longer in it.
-    if (
-      next.proctorMode === "KIOSK_SEB" &&
-      current.status !== "DRAFT" &&
-      (current.proctorMode !== "KIOSK_SEB" || next.closesAt > current.closesAt)
-    ) {
-      await assertSafeExamBrowserCanSignIn();
     }
 
     const comparable = (value: unknown) => (value instanceof Date ? value.toISOString() : value);

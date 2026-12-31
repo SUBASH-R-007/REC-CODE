@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, useToast } from "@recx/design";
 import type { GoogleSetup, SignInMethod } from "@recx/shared/google-sign-in";
+import { SUPER_ADMIN_LOGIN_PATH } from "@/lib/auth/login-door";
 import { setSignInMethod } from "@/server/actions/super-settings";
 
 /**
@@ -29,19 +30,18 @@ export interface SignInMethodFormProps {
   readonly domains: readonly string[];
   readonly proven: boolean;
   readonly outside: number;
-  readonly seb: { readonly papers: number; readonly problems: number };
 }
 
-export function SignInMethodForm({ method, stored, setup, redirectUri, domains, proven, outside, seb }: SignInMethodFormProps) {
+export function SignInMethodForm({ method, stored, setup, redirectUri, domains, proven, outside }: SignInMethodFormProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [choice, setChoice] = useState<SignInMethod>(method);
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const ready = setup === "ready";
-  const sebInUse = seb.papers + seb.problems > 0;
+  const superAdminLogin = new URL(SUPER_ADMIN_LOGIN_PATH, redirectUri).href;
   const unavailable = (value: SignInMethod) =>
-    value !== method && ((value !== "PASSWORD" && !ready) || (value === "GOOGLE" && (!proven || sebInUse)));
+    value !== method && ((value !== "PASSWORD" && !ready) || (value === "GOOGLE" && !proven));
 
   return (
     <form
@@ -101,12 +101,6 @@ export function SignInMethodForm({ method, stored, setup, redirectUri, domains, 
                   try it.
                 </span>
               )}
-              {ready && value === "GOOGLE" && value !== method && sebInUse && (
-                <span className="block text-text-secondary">
-                  Not while Safe Exam Browser is in use (upcoming or open papers: {seb.papers}, problems:{" "}
-                  {seb.problems}). Google does not open in it. REC Exam Browser is fine.
-                </span>
-              )}
             </span>
           </label>
         ))}
@@ -131,7 +125,14 @@ export function SignInMethodForm({ method, stored, setup, redirectUri, domains, 
       )}
       {choice === "GOOGLE" && (
         <p className="rounded-xl border border-warning/30 bg-warning-subtle px-3.5 py-2.5 text-sm text-text">
-          Safe Exam Browser cannot be used with this, because Google does not open in it. REC Exam Browser can.
+          For Safe Exam Browser, students sign in with Google in their usual browser and press “Open in Safe Exam
+          Browser”. Opening a downloaded settings file by hand will not sign them in.
+        </p>
+      )}
+      {(choice === "GOOGLE" || method === "GOOGLE") && (
+        <p className="rounded-xl border border-warning/30 bg-warning-subtle px-3.5 py-2.5 text-sm text-text">
+          Super-admins sign in with their password at <code className="font-mono break-all">{superAdminLogin}</code>. The
+          sign-in page does not show or mention it, so save the address now.
         </p>
       )}
       {error && (

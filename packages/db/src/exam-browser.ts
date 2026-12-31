@@ -83,6 +83,31 @@ export async function endExamBrowserSittings(
 }
 
 /**
+ * Sign out the Safe Exam Browser windows these attempts were sat in.
+ *
+ * Only the sessions a window was given by "Open in Safe Exam Browser"
+ * (`SebLaunch`), and only for a paper that is sat in it. A student who typed
+ * their password inside the browser holds an ordinary session, and keeps it.
+ * Unlike a REC Exam Browser sitting there is no key to revoke: Safe Exam
+ * Browser's belongs to the paper's file.
+ */
+export async function endSafeExamBrowserSessions(
+  db: Pick<Db, "assessmentAttempt" | "session">,
+  attemptIds: readonly string[],
+): Promise<number> {
+  if (attemptIds.length === 0) return 0;
+  const attempts = await db.assessmentAttempt.findMany({
+    where: { id: { in: [...attemptIds] }, proctorMode: "KIOSK_SEB" },
+    select: { userId: true, assessmentId: true },
+  });
+  if (attempts.length === 0) return 0;
+  const { count } = await db.session.deleteMany({
+    where: { sebLaunch: { is: { OR: attempts.map(({ userId, assessmentId }) => ({ userId, assessmentId })) } } },
+  });
+  return count;
+}
+
+/**
  * The sittings these attempts are being sat in.
  *
  * For the caller that knows which attempts it just closed and not which

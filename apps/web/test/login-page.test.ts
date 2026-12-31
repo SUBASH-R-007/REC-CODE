@@ -158,21 +158,40 @@ describe("login page: Google", () => {
     expect(html).not.toContain("<script");
   });
 
-  it("GOOGLE: the password form is folded away for super-admins, and the password help is gone", () => {
-    const html = render({ ...NONE, method: "GOOGLE" });
-    expect(html).toContain(`<a href="${START}"`);
-    expect(details(html)).not.toBeNull();
-    expect(details(html)).not.toContain("open");
-    expect(html).toContain("Super-admin sign-in");
-    expect(html).toContain('action="/api/auth/login"');
-    expect(html).not.toContain("/change-password");
-    expect(html).not.toContain("temporary password");
+  it("GOOGLE: Google and nothing else, with no sign of a super-admin's way in", () => {
+    for (const props of [{}, { error: "That sign-in took too long.", atTop: true }, { inSeb: true }]) {
+      const html = render({ ...NONE, method: "GOOGLE", ...props });
+      expect(html).not.toMatch(/super-?admin|\/login\/super|<form|<details|type="password"|change-password|temporary password/i);
+    }
+    expect(render({ ...NONE, method: "GOOGLE" })).toContain(`<a href="${START}"`);
   });
 
-  it("GOOGLE: a message about the password form opens it", () => {
-    const html = render({ ...NONE, method: "GOOGLE", error: "Enter your password.", invalid: ["password"], focus: "password" });
-    expect(details(html)).toContain("open");
-    expect(html.indexOf("<details")).toBeLessThan(html.indexOf('role="alert"'));
+  it("/login/super: the password form alone, which says where it was posted from", () => {
+    const html = render({ ...NONE, method: "GOOGLE", superAdmin: true });
+    expect(html).toContain("Super-admin sign-in");
+    expect(html).toContain('action="/api/auth/login"');
+    expect(html).toContain('<input type="hidden" name="door" value="super-admin"/>');
+    expect(html).not.toContain(START);
+    expect(html).not.toContain("<script");
+    expect(render(NONE)).not.toContain('name="door"');
+  });
+
+  it("/login/super: only while Google is the only other way in, and its failures stay in its form", async () => {
+    const door = await import("@/pages/login/super");
+    expect(door.config).toEqual({ unstable_runtimeJS: false });
+    const visit = (query: Record<string, string> = {}, cookies: Record<string, string> = {}) =>
+      door.getServerSideProps({ req: { cookies, headers: {} }, res: { setHeader: () => undefined }, query } as never);
+    for (const method of ["PASSWORD", "BOTH"] as const) {
+      h.method.mockResolvedValue(method);
+      expect(await visit({ error: "super-admin-failed" })).toEqual({ redirect: { destination: "/login", permanent: false } });
+    }
+    h.method.mockResolvedValue("GOOGLE");
+    expect(await visit()).toMatchObject({ props: { superAdmin: true, method: "GOOGLE", error: null } });
+    const failed = await visit({ error: "super-admin-failed" }, { recx_login_id: "2116" });
+    expect(failed).toMatchObject({ props: { identifier: "2116", invalid: ["identifier", "password"], focus: "password" } });
+    expect(failed).not.toHaveProperty("props.atTop");
+    h.live.mockResolvedValue(true);
+    expect(await visit()).toEqual({ redirect: { destination: "/", permanent: false } });
   });
 
   it("a Google message is drawn once, above both ways in, and points at no field", () => {
@@ -189,14 +208,44 @@ describe("login page: Google", () => {
 
   const props = async (query: Record<string, string>, cookies: Record<string, string> = {}) => {
     const result = await page.getServerSideProps({
-      req: { cookies },
+      req: { cookies, headers: {} },
       res: { setHeader: () => undefined },
       query,
     } as unknown as Parameters<typeof page.getServerSideProps>[0]);
     return (result as { props: Props }).props;
   };
 
-  it("server props: Google's refusals go to the top; the form's own stay in it", async () => {
+  it("inside Safe Exam Browser: no Google or REC Learning link, and how to get in without them", () => {
+    for (const method of ["BOTH", "GOOGLE"] as const) {
+      const html = render({ ...NONE, method, lms: true, inSeb: true });
+      expect(html).not.toContain(START);
+      expect(html).not.toContain("/api/auth/oidc/start");
+      expect(html).toContain("Google does not open in Safe Exam Browser.");
+      expect(html).toContain("press “Open in Safe Exam Browser”");
+      // With "Google only" there is no form to offer here either.
+      expect(html.includes('action="/api/auth/login"')).toBe(method === "BOTH");
+    }
+    expect(render({ ...NONE, inSeb: true })).toBe(render(NONE));
+  });
+
+  it("server props: Safe Exam Browser is known by its user agent, and its refusals go to the top", async () => {
+    const visit = async (userAgent: string, query: Record<string, string> = {}) =>
+      page.getServerSideProps({
+        req: { cookies: {}, headers: { "user-agent": userAgent } },
+        res: { setHeader: () => undefined },
+        query,
+      } as never);
+    const seb = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/138.0.0.0 SEB/3.10.3";
+    expect(await visit(seb)).toMatchObject({ props: { inSeb: true } });
+    expect(await visit("Mozilla/5.0 Chrome/138.0.0.0")).not.toHaveProperty("props.inSeb");
+    for (const error of ["seb-expired", "seb-only", "seb-settings"]) {
+      expect(await visit(seb, { error })).toMatchObject({
+        props: { atTop: true, invalid: [], focus: null, error: expect.stringContaining("Open in Safe Exam Browser") },
+      });
+    }
+  });
+
+  it("server props: with Google only, every refusal goes to the top", async () => {
     h.method.mockResolvedValue("GOOGLE");
     h.lms.mockReturnValue(true);
     expect(await props({ error: "google-wrong-account" })).toMatchObject({
@@ -206,14 +255,13 @@ describe("login page: Google", () => {
       invalid: [],
       focus: null,
     });
-    expect(await props({ error: "password-off" }, { recx_login_id: "2116" })).toMatchObject({
-      invalid: ["identifier", "password"],
-      identifier: "2116",
-    });
-    expect(await props({ error: "password-off" }, { recx_login_id: "2116" })).not.toHaveProperty("atTop");
-    // Too many attempts: whichever door it came from.
-    expect(await props({ error: "rate-limited" })).toMatchObject({ atTop: true });
-    expect(await props({ error: "rate-limited" }, { recx_login_id: "2116" })).not.toHaveProperty("atTop");
+    // No form on this page for a message to belong to, and no word of another.
+    for (const error of ["password-off", "rate-limited", "credentials"]) {
+      const shown = await props({ error }, { recx_login_id: "2116" });
+      expect(shown).toMatchObject({ atTop: true, invalid: [], focus: null });
+      expect(shown.error).not.toMatch(/super-?admin/i);
+      expect(shown).not.toHaveProperty("superAdmin");
+    }
   });
 });
 
@@ -222,7 +270,7 @@ describe("login getServerSideProps", () => {
     const headers: Record<string, string> = {};
     return {
       ctx: {
-        req: { cookies },
+        req: { cookies, headers: {} },
         res: { setHeader: (name: string, value: string) => void (headers[name.toLowerCase()] = value) },
         query,
       } as unknown as Parameters<typeof page.getServerSideProps>[0],

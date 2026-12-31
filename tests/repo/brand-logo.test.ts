@@ -70,7 +70,7 @@ describe("the college mark", () => {
 
   it("uses the white lettering on the sign-in page's panel, which is purple in both themes", () => {
     expect(readRepoFile(COMPONENT)).toContain('brand: [{ src: DARK, shown: "" }]');
-    expect(readRepoFile("apps/web/src/pages/login.tsx")).toContain('<CollegeLogo size="lg" surface="brand" decorative />');
+    expect(readRepoFile("apps/web/src/components/auth/login-page.tsx")).toContain('<CollegeLogo size="lg" surface="brand" decorative />');
   });
 
   it("is referenced by exactly one file, which is the component", () => {

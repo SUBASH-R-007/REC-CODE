@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { Prisma, ProfileVisibility } from "@recx/db";
 import { homeForRole, requireActionUser, requireActionUserSettingInitialPassword } from "@/lib/auth/guards";
-import { signInMethod } from "@/lib/auth/sign-in-method";
+import { passwordLoginPath, signInMethod } from "@/lib/auth/sign-in-method";
 import { hashPassword, passwordIssues, verifyPassword } from "@/lib/auth/password";
 import { createSession, destroyAllSessions } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
@@ -201,7 +201,7 @@ export async function changeMyPassword(
     // Everywhere, including here. The redirect lands on the sign-in page
     // with the notice the reset flow uses: the password is set, sign in.
     await destroyAllSessions(user.id);
-    redirect("/login?reset=1");
+    redirect(`${await passwordLoginPath()}?reset=1`);
   }, "changeMyPassword");
 }
 

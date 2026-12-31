@@ -36,9 +36,10 @@ export const SIGN_IN_MESSAGES = {
    * who was half-way through signing in.
    */
   "second-factor-expired": "That sign-in took too long, or had too many tries. Start again.",
-  /** The super-admin has closed the password form (December 2026). One sentence for every outcome. */
-  "password-off":
-    "That did not work. Signing in with a password is only for super-admins at the moment. Everyone else signs in with Google.",
+  /** The super-admin has closed the password form (December 2026): it was posted from an old page. */
+  "password-off": "Signing in with a password is switched off. Sign in with your college Google account.",
+  /** On /login/super. One sentence for every outcome, whoever tried. */
+  "super-admin-failed": "That did not work. Check your email and password. Only super-admins can sign in here.",
   "google-off": "Signing in with Google is not switched on. Use your roll number or college email and your password.",
   "google-unavailable": "Google could not be reached just now. Try again in a moment.",
   "google-cancelled": "You did not finish signing in with Google. Start again when you are ready.",
@@ -49,6 +50,13 @@ export const SIGN_IN_MESSAGES = {
   "google-not-enrolled":
     "There is no REC Code account for that Google address. Ask your department to check the email on your student record.",
   "google-inactive": "Your REC Code account is not active. Please contact your department coordinator.",
+  /** Safe Exam Browser's automatic sign-in (lib/exam/seb-launch.ts). */
+  "seb-expired":
+    "This link has expired or was already used. Quit Safe Exam Browser, go back to the page in your usual browser and press “Open in Safe Exam Browser” again.",
+  "seb-only":
+    "That link only works in Safe Exam Browser. Sign in here, open the exam or problem and press “Open in Safe Exam Browser”.",
+  "seb-settings":
+    "Safe Exam Browser is not using this site's settings, so you were not signed in. Quit it, reload the page in your usual browser and press “Open in Safe Exam Browser” again.",
   "lms-inactive":
     "Your REC Code account is not active. Ask your department, who can see why and can put it back.",
 } as const;

@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 /**
- * The Launch button on the readiness page (Phase 14e).
+ * The button that opens an exam browser: REC Exam Browser (Phase 14e) or
+ * Safe Exam Browser (December 2026).
  *
  * A client island for one reason: the launch is MINTED when the button is
  * pressed, not when the page is rendered. A token in the HTML would be
@@ -11,12 +12,24 @@ import { useState } from "react";
  * logger — and the candidate would meet "that launch has already been
  * used" on a page they had only looked at.
  *
- * So: press, POST, receive a `recx-exam://` URL, hand it to the operating
- * system. Nothing is stored, and pressing again mints another.
+ * So: press, POST, receive a `recx-exam://` or `sebs://` URL, hand it to the
+ * operating system. Nothing is stored, and pressing again mints another.
  */
+const COPY = {
+  RECX: {
+    button: "Launch REC Exam Browser",
+    opened: "REC Exam Browser should be opening. If nothing happens, install it below and press Launch again. Nothing has started yet.",
+  },
+  SEB: {
+    button: "Open in Safe Exam Browser",
+    opened: "Safe Exam Browser should be opening, and it signs you in by itself. If nothing happens, it is not installed on this computer.",
+  },
+} as const;
+
 export function LaunchExamBrowser({
   slug,
   launchPath,
+  browser = "RECX",
 }: {
   readonly slug: string;
   /**
@@ -24,6 +37,7 @@ export function LaunchExamBrowser({
    * practice problem set to REC Exam Browser passes its own (December 2026).
    */
   readonly launchPath?: string;
+  readonly browser?: keyof typeof COPY;
 }) {
   const [state, setState] = useState<"idle" | "minting" | "handed-over">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -69,12 +83,11 @@ export function LaunchExamBrowser({
         disabled={state === "minting"}
         className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-fg disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        {state === "minting" ? "Preparing…" : "Launch REC Exam Browser"}
+        {state === "minting" ? "Preparing…" : COPY[browser].button}
       </button>
       {state === "handed-over" ? (
         <p className="text-sm text-text" role="status">
-          REC Exam Browser should be opening. If nothing happens, install it below and press Launch again. Nothing
-          has started yet.
+          {COPY[browser].opened}
         </p>
       ) : null}
     </div>

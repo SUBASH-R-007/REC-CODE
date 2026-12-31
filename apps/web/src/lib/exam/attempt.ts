@@ -14,7 +14,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { attemptTokenMatches, clearAttemptCookie, presentedAttemptToken } from "@/lib/exam/attempt-token";
 import { checkContainment } from "@/lib/exam/containment";
-import { endExamBrowserSitting } from "@/lib/exam/exam-browser";
+import { endExamWindow } from "@/lib/exam/exam-browser";
 
 /**
  * The attempt guard (Phase 6b): what every exam request goes through before
@@ -199,6 +199,8 @@ export async function guardAttempt(args: {
   if (left === 0) {
     const [finalised] = await autoSubmitExpired(db, { limit: 1, attemptId: attempt.id });
     if (finalised) {
+      // The sweeper ends the window of a sitting it finalises, and only those.
+      await endExamWindow(attempt.id, attempt.examBrowserSittingId);
       console.warn(
         `[exam] attempt ${attempt.id} auto-submitted by the lazy guard ${Math.round(finalised.lateMs)}ms past its deadline (the sweeper did not get there first)`,
       );
@@ -298,18 +300,9 @@ export async function autoSubmitOnFocusLimit(args: {
 
   /**
    * The sitting is over, so the exam browser's session goes with it
-   * (Phase 14h). Same rule as a candidate's own submit, and the same catch:
-   * the attempt has already moved, so a failure here must cost a session
-   * that lives a few hours longer rather than leave the attempt in a state
-   * nobody recorded.
+   * (Phase 14h). Same rule as a candidate's own submit.
    */
-  if (args.examBrowserSittingId) {
-    try {
-      await endExamBrowserSitting(args.examBrowserSittingId);
-    } catch (error) {
-      console.error(`[exam] attempt ${args.attemptId}: could not end its exam browser sitting:`, error);
-    }
-  }
+  await endExamWindow(args.attemptId, args.examBrowserSittingId ?? null);
 
   await audit({
     actorId: null,

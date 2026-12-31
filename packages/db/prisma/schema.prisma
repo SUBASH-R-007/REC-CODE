@@ -680,6 +680,7 @@ model User {
   /// Sittings of an assessment (Phase 6).
   assessmentAttempts     AssessmentAttempt[]
   examBrowserSittings    ExamBrowserSitting[]
+  sebLaunches            SebLaunch[]
 
   deviceRegistrations DeviceRegistration[]
   webAuthnChallenges  WebAuthnChallenge[]
@@ -738,8 +739,8 @@ enum SessionDoor {
   PASSWORD
   LMS
   GOOGLE
-  /// Issued to a REC Exam Browser window, from a session that had already
-  /// passed every guard.
+  /// Issued to a REC Exam Browser or Safe Exam Browser window, from a session
+  /// that had already passed every guard.
   EXAM_BROWSER
 }
 
@@ -776,6 +777,8 @@ model Session {
   /// than to a sign-in (Phase 14g). Ending the sitting deletes the session,
   /// which is what revokes it.
   examBrowserSitting ExamBrowserSitting?
+  /// Set when it was issued to a Safe Exam Browser window (December 2026).
+  sebLaunch          SebLaunch?
 
   @@index([userId])
   @@index([expiresAt])
@@ -909,6 +912,7 @@ model Problem {
 
   versions            ProblemVersion[]             @relation("ProblemVersions")
   examBrowserSittings ExamBrowserSitting[]
+  sebLaunches         SebLaunch[]
   submissions         Submission[]
   tags                ProblemTag[]
   companyTags         ProblemCompanyTag[]
@@ -3293,6 +3297,7 @@ model Assessment {
   attempts            AssessmentAttempt[]
   /// REC Exam Browser sittings launched for this paper (Phase 14b).
   examBrowserSittings ExamBrowserSitting[]
+  sebLaunches         SebLaunch[]
   /// What each candidate agreed to before sitting it (Phase 16e).
   consentRecords      ConsentRecord[]
   /// Who sits it, when it is not everybody (December 2026). See
@@ -3634,6 +3639,36 @@ model ExamBrowserSitting {
   @@index([userId, assessmentId, createdAt(sort: Desc)])
   @@index([userId, problemId, createdAt(sort: Desc)])
   @@index([expiresAt])
+}
+
+/// One press of "Open in Safe Exam Browser": a single-use code that signs one
+/// student in, inside Safe Exam Browser, for one paper or one practice problem
+/// (apps/web/src/lib/exam/seb-launch.ts).
+model SebLaunch {
+  id                String      @id @default(cuid())
+  userId            String
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Exactly one of these two is set (`SebLaunch_one_target`).
+  assessmentId      String?
+  assessment        Assessment? @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  problemId         String?
+  problem           Problem?    @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  /// sha256 of the code. The code itself is never stored.
+  codeHash          String      @unique
+  /// The session the button was pressed in. Signing out or being signed out
+  /// cancels the code. No foreign key: the row outlives that session.
+  mintedInSessionId String
+  /// sha256(ip + pepper), as everywhere.
+  ipHashMinted      String?
+  expiresAt         DateTime
+  spentAt           DateTime?
+  /// The session the window holds. Handing in deletes it.
+  sessionId         String?     @unique
+  session           Session?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  createdAt         DateTime    @default(now())
+
+  @@index([userId, assessmentId])
+  @@index([userId, problemId])
 }
 
 model ExamSession {
