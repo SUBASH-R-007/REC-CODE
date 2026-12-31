@@ -5,9 +5,11 @@ import { Download } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, ProgressBar, StatCard } from "@recx/design";
 import { topicReleased } from "@recx/shared/courses";
 import { requireAdminScopePage } from "@/lib/auth/scope";
-import { courseGradebook, itemCompletionCounts } from "@/server/queries/admin-courses";
+import { parseEnrolledFilters } from "@/lib/admin/enrolled-filters";
+import { courseGradebookPage } from "@/server/queries/admin-courses";
 import { listNamedCohortOptions } from "@/server/queries/admin-cohorts";
 import { AccountStatusBadge, AdminPageHeader, TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDateTime } from "@/components/admin/admin-ui";
+import { EnrolledFilterForm, EnrolledHeading, EnrolledPages, EnrolledSummary } from "@/components/admin/enrolled-list";
 import { SelectAllRows, SelectionProvider, SelectRow } from "@/components/admin/bulk/selection";
 import { BulkGradebookBar } from "@/components/admin/courses/bulk-courses";
 import { CourseGradesBadge, CourseStatusBadge } from "@/components/admin/courses/course-badges";
@@ -22,27 +24,30 @@ import {
 export const metadata: Metadata = { title: "Course students" };
 
 type Params = Promise<{ id: string }>;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /**
  * A course's students in the viewer's scope: enrol them, and the gradebook --
- * progress, score and grade per student, how many finished each item, and the
- * same figures as a CSV. Students are shown their score and grade from here.
+ * progress, score and grade per student, a page at a time and searchable, how
+ * many finished each item, and the same figures as a CSV. The figures and the
+ * CSV are of every enrolled student in scope, not of the page shown. Students
+ * are shown their score and grade from here.
  */
-export default async function AdminCourseStudentsPage({ params }: { params: Params }) {
+export default async function AdminCourseStudentsPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { scope } = await requireAdminScopePage();
   const { id } = await params;
   if (!/^[a-z0-9]{1,64}$/.test(id)) notFound();
   const now = new Date();
-  const [book, cohorts] = await Promise.all([courseGradebook(scope, id, now), listNamedCohortOptions()]);
+  const [book, cohorts] = await Promise.all([
+    courseGradebookPage(scope, id, parseEnrolledFilters(await searchParams), now),
+    listNamedCohortOptions(),
+  ]);
   if (!book) notFound();
-  const { course, students } = book;
+  const { course, students, enrolled, figures } = book;
+  const path = `/admin/courses/${course.id}/students`;
   const graded = course.grades !== "OFF";
-  const counts = itemCompletionCounts(book);
   // What students can see now: open topics, without the items hidden one by one.
   const released = course.topics.filter((t) => topicReleased(t, now)).map((t) => ({ ...t, items: t.items.filter((i) => !i.hidden) }));
-  const scored = students.filter((s) => s.score !== null);
-  const average = scored.length === 0 ? null : Math.round((scored.reduce((sum, s) => sum + (s.score ?? 0), 0) / scored.length) * 10) / 10;
-  const finished = students.filter((s) => s.requiredTotal > 0 && s.requiredDone === s.requiredTotal).length;
 
   return (
     <div className="space-y-6">
@@ -57,7 +62,7 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
           </span>
         }
         actions={
-          students.length > 0 ? (
+          enrolled > 0 ? (
             <a
               href={`/api/admin/courses/${course.id}/gradebook`}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-sm text-text hover:border-primary/40 hover:bg-primary-subtle"
@@ -69,9 +74,9 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Enrolled (your scope)" value={students.length} hint={book.truncated ? "Showing the first 1,000" : undefined} />
-        <StatCard label="Finished every required item" value={finished} />
-        <StatCard label="Average score" value={average === null ? "—" : `${average}%`} hint={`${scored.length} with a score`} />
+        <StatCard label="Enrolled (your scope)" value={enrolled.toLocaleString("en-IN")} />
+        <StatCard label="Finished every required item" value={figures.finished.toLocaleString("en-IN")} />
+        <StatCard label="Average score" value={figures.averageScore === null ? "—" : `${figures.averageScore}%`} hint={`${figures.scored.toLocaleString("en-IN")} with a score`} />
       </div>
 
       <Card>
@@ -91,19 +96,25 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
           items={course.topics.flatMap((t) => t.items.map((i) => ({ id: i.id, title: i.title, topic: t.title })))}
         />
         <Card>
-          <CardHeader title="Gradebook" subtitle="Score: graded quizzes (best attempt) and solved coding problems. Click a name for the full record." />
-          {students.length === 0 ? (
+          <CardHeader title={<EnrolledHeading>Gradebook</EnrolledHeading>} subtitle="Score: graded quizzes (best attempt) and solved coding problems. Click a name for the full record." />
+          {enrolled === 0 ? (
             <CardBody>
               <p className="text-sm text-text-secondary">Nobody in your scope is enrolled yet. Enroll students below.</p>
             </CardBody>
           ) : (
+            <CardBody className="space-y-4">
+              <EnrolledFilterForm path={path} list={book} />
+              <EnrolledSummary path={path} list={book} />
+            </CardBody>
+          )}
+          {students.length === 0 ? null : (
             <TableFrame label="Gradebook">
-              <table className="w-full min-w-[52rem] text-sm">
-                <caption className="sr-only">Every enrolled student in your scope and where they stand</caption>
+              <table className="relative w-full min-w-[52rem] text-sm">
+                <caption className="sr-only">Enrolled students in your scope and where they stand, page {book.filters.page} of {book.pageCount}</caption>
                 <thead>
                   <tr className={THEAD_ROW}>
                     <th scope="col" className={TH}>
-                      <SelectAllRows label="Select every student shown" />
+                      <SelectAllRows label="Select every student on this page" />
                     </th>
                     <th scope="col" className={TH}>
                       Student
@@ -173,12 +184,17 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
               </table>
             </TableFrame>
           )}
+          {book.pageCount > 1 ? (
+            <CardBody>
+              <EnrolledPages path={path} list={book} />
+            </CardBody>
+          ) : null}
         </Card>
       </SelectionProvider>
 
-      {students.length > 0 && released.length > 0 ? (
+      {enrolled > 0 && released.length > 0 ? (
         <Card>
-          <CardHeader title="Item completion" subtitle="How many of these students have done each item in the open topics." />
+          <CardHeader title="Item completion" subtitle="How many of the enrolled students in your scope have done each item in the open topics." />
           <CardBody>
             <ol className="space-y-4">
               {released.map((t) => (
@@ -187,9 +203,9 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
                   {t.items.length === 0 ? <p className="text-xs text-muted">No items.</p> : null}
                   <ul className="mt-2 space-y-1.5">
                     {t.items.map((i) => {
-                      const n = counts.get(i.id) ?? 0;
+                      const n = figures.itemDone.get(i.id) ?? 0;
                       return (
-                        <li key={i.id} className="grid grid-cols-[minmax(0,1fr)_8rem_4rem] items-center gap-3 text-sm">
+                        <li key={i.id} className="grid grid-cols-[minmax(0,1fr)_5rem_5rem] items-center gap-3 text-sm sm:grid-cols-[minmax(0,1fr)_8rem_5.5rem]">
                           <span className="truncate">
                             {i.quiz ? (
                               <Link href={`/admin/courses/${course.id}/quizzes/${i.id}` as never} className="hover:text-primary hover:underline">
@@ -200,9 +216,9 @@ export default async function AdminCourseStudentsPage({ params }: { params: Para
                             )}
                             {!i.required ? <span className="text-xs text-muted"> (optional)</span> : null}
                           </span>
-                          <ProgressBar size="sm" value={n} max={Math.max(1, students.length)} label={`Done: ${i.title}`} />
-                          <span className="text-right text-xs tabular-nums text-text-secondary">
-                            {n} / {students.length}
+                          <ProgressBar size="sm" value={n} max={enrolled} label={`Done: ${i.title}`} />
+                          <span className="whitespace-nowrap text-right text-xs tabular-nums text-text-secondary">
+                            {n} / {enrolled}
                           </span>
                         </li>
                       );

@@ -14,8 +14,9 @@ export const dynamic = "force-dynamic";
  * CSV (December 2026): one row per enrolled student in the actor's scope,
  * with progress, score, grade and the best percentage on each graded quiz.
  *
- * The same read as the page (courseGradebook), so an ADMIN with one
- * department exports one department; audited before the file is built; and
+ * Every enrolled student, whatever page or filter the gradebook shows, read
+ * the way the page reads them (admin-courses#gradebookRows), so an ADMIN with
+ * one department exports one department; audited before the file is built; and
  * the first line names the course, who exported it and when, so a file found
  * later can say where it came from. A course that gives no grades has no
  * grade column. Only released topics count, as on the
@@ -56,7 +57,7 @@ export async function GET(_request: Request, context: { params: Promise<{ course
     entityType: "Course",
     entityId: book.course.id,
     sensitivity: "SENSITIVE",
-    metadata: { slug: book.course.slug, rows: book.students.length, truncated: book.truncated },
+    metadata: { slug: book.course.slug, rows: book.students.length },
   });
 
   const gradedQuizzes = book.course.topics
@@ -83,7 +84,7 @@ export async function GET(_request: Request, context: { params: Promise<{ course
     ...gradedQuizzes.map((q) => `quiz: ${q.title}`),
   ];
   const lines = [
-    `# REC Code · ${book.course.title} (${book.course.slug}) · exported ${at} by ${actorLabel} · ${book.students.length} enrolled in your scope${book.truncated ? " (first part only)" : ""}`,
+    `# REC Code · ${book.course.title} (${book.course.slug}) · exported ${at} by ${actorLabel} · ${book.students.length} enrolled in your scope`,
     header.map(csvCell).join(","),
     ...book.students.map((s) =>
       [

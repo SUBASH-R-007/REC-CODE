@@ -2623,6 +2623,11 @@ seed-managed sheet stays read-only until detached. Audited (NORMAL, on the
 StudyPlan) as `plan.enrollment_mode.changed`, `plan.students.enrolled` and
 `plan.student.unenrolled`.
 
+**The list of enrolled students** on the sheet's page works as a course's
+does (§2.38, "Finding a student"): 10, 100 or 200 a page, a search, and
+batch, department and section filters. It has every student in your scope,
+however many there are.
+
 ### 2.36 Hiding a sheet's section from students (December 2026)
 
 **Deploying it.** One migration, `20261209120000_study_plan_section_hidden`
@@ -2772,6 +2777,14 @@ count. **Students and grades** shows every in-scope student's completion,
 score, grade and last activity, item by item; **Download CSV** exports it
 (audited at SENSITIVE as `course.gradebook.exported`, before the file is
 built).
+
+**Finding a student.** The gradebook lists 100 students a page (10 or 200
+under **Per page**), by roll number, with a search (part of a roll number or
+name, or the start of an email) and batch, department and section filters.
+The counts, average and item completion above and below it, and the CSV, are
+always of every enrolled student in your scope, whatever page or filter is
+shown. Ticking the box in the heading ticks the students on that page only.
+There is no upper limit on how many are listed.
 
 **When students see their grade.** Not until staff press **Publish grades**
 on **Students and grades**. Until then they see their progress and their

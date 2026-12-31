@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { NO_ENROLLED_FILTERS } from "@/lib/admin/enrolled-filters";
 
 /**
  * Who enrols students on a sheet (December 2026), against recx_test: a
@@ -226,8 +227,9 @@ describe.skipIf(!ENABLED)("sheet enrolment by staff, against recx_test", () => {
       state.user = admin;
       return m.scope.requireAdminScopeAction();
     })();
-    const listed = await m.queries.listPlanEnrollees(scope, planId);
-    expect(listed.map((e) => e.userId).sort()).toEqual([u.stuA.id, u.stuB.id].sort());
+    const listed = await m.queries.listPlanEnrollees(scope, planId, NO_ENROLLED_FILTERS);
+    expect(listed.enrolled).toBe(2);
+    expect(listed.rows.map((e) => e.userId).sort()).toEqual([u.stuA.id, u.stuB.id].sort());
   });
 
   it("a student can neither enrol in nor leave a staff-enrolled sheet", async () => {
