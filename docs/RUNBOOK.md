@@ -867,7 +867,9 @@ reconciler intervals without a finished tick.
 
 **Impersonation.** `/super/impersonate`: find the account, give a reason,
 start. The browser lands on the user's home with a banner; nothing can be
-changed until "End impersonation" (or 15 minutes, or sign-out).
+changed until "End impersonation" (or 15 minutes, or sign-out). An account
+that still holds its first password opens too: the view skips the "Set your
+own password" page, and the account still owes the change at its own sign-in.
 
 ### 2.12 Alerts: what each one means, and what to do (Phase 10b)
 
