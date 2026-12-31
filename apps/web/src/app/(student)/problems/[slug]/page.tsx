@@ -33,9 +33,6 @@ import { Workspace } from "@/components/workspace/workspace";
 import { headers } from "next/headers";
 import { currentSessionId } from "@/lib/auth/session";
 import { pageRequest } from "@/lib/exam/containment";
-import { requestOrigin } from "@/lib/exam/request-url";
-import { SEB_CONFIG_TOKEN_PARAM, problemSebConfigToken } from "@/lib/exam/seb-config-link";
-import { env } from "@/lib/env";
 import { checkProblemLockdown, problemLockdownBySlug } from "@/lib/problems/lockdown";
 import { CloseExamBrowserButton } from "@/components/problems/close-exam-browser";
 import { ProblemLockdownGate } from "@/components/problems/problem-lockdown-gate";
@@ -127,18 +124,12 @@ export default async function ProblemPage({ params }: Params) {
       pageRender: { sessionId: await currentSessionId() },
     });
     if (!verdict.ok) {
-      const origin = requestOrigin(request, env().APP_URL);
       const userAgent = (await headers()).get("user-agent") ?? "";
       return (
         <ProblemLockdownGate
           mode={lockdown}
           slug={problem.slug}
           title={problem.title}
-          sebConfigUrl={
-            lockdown === "SEB"
-              ? `${origin}/api/problems/seb-config/${problem.slug}?${SEB_CONFIG_TOKEN_PARAM}=${encodeURIComponent(problemSebConfigToken(problem.slug))}`
-              : undefined
-          }
           inSebWithoutKeys={lockdown === "SEB" && /\bSEB\//.test(userAgent) && verdict.detail === "absent"}
         />
       );

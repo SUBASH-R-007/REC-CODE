@@ -6,9 +6,11 @@ import { isSameOrigin } from "@/lib/help/same-origin";
 import { loginFailed } from "@/lib/metrics";
 import { signIn } from "@/lib/auth/sign-in";
 import { LOGIN_IDENTIFIER_COOKIE } from "@/lib/auth/login-cookie";
+import { LOGIN_DOOR_FIELD, SUPER_ADMIN_DOOR, SUPER_ADMIN_LOGIN_PATH } from "@/lib/auth/login-door";
 import { INITIAL_PASSWORD_PATH } from "@/lib/auth/guards";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/auth/return-path";
 import type { SignInFailure } from "@/lib/auth/sign-in-errors";
+import { signInMethod } from "@/lib/auth/sign-in-method";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,10 @@ export const dynamic = "force-dynamic";
  *              60-second, /login-only, httpOnly cookie so the form comes
  *              back filled in — never in the URL.
  *
+ * With "Google only", a password is looked at only when it was posted from
+ * the super-admins' page (lib/auth/login-door.ts), and a failure goes back
+ * there. Posted from anywhere else it is refused unread, a super-admin's too.
+ *
  * Cross-site posts are refused before the body is read (login CSRF; the
  * session cookie is SameSite=Lax on top). Rate limits, the Argon2id check
  * (a decoy hash for unknown accounts), session rotation and the audit trail
@@ -41,7 +47,12 @@ export async function POST(request: Request): Promise<Response> {
   const typed = typeof identifier === "string" ? identifier.trim().slice(0, 254) : "";
   const returnTo = safeReturnPath(form.get(RETURN_PARAM));
 
+  let superAdmin = false;
   try {
+    if ((await signInMethod()) === "GOOGLE") {
+      superAdmin = form.get(LOGIN_DOOR_FIELD) === SUPER_ADMIN_DOOR;
+      if (!superAdmin) return failed("password-off", { returnTo });
+    }
     const result = await signIn({ identifier, password: form.get("password") });
     if (result.ok) {
       // A second factor or a forced password change comes first; the
@@ -51,11 +62,12 @@ export async function POST(request: Request): Promise<Response> {
       response.cookies.delete({ name: LOGIN_IDENTIFIER_COOKIE, path: "/login" });
       return response;
     }
-    return failed(result.failure, { typed, retry: result.retryMinutes, returnTo });
+    const failure = superAdmin && result.failure === "password-off" ? "super-admin-failed" : result.failure;
+    return failed(failure, { typed, retry: result.retryMinutes, returnTo, superAdmin });
   } catch (error) {
     const ref = referenceId();
     console.error(`[auth] unexpected sign-in error (ref ${ref}):`, error);
-    return failed("unavailable", { typed, ref, returnTo });
+    return failed("unavailable", { typed, ref, returnTo, superAdmin });
   }
 }
 
@@ -72,7 +84,7 @@ function see(location: string): NextResponse {
 
 function failed(
   failure: SignInFailure,
-  extra: { typed?: string; retry?: number; ref?: string; returnTo?: string | null } = {},
+  extra: { typed?: string; retry?: number; ref?: string; returnTo?: string | null; superAdmin?: boolean } = {},
 ): NextResponse {
   /**
    * `auth_login_failures_total` is counted HERE rather than in `signIn()`,
@@ -92,7 +104,7 @@ function failed(
   if (extra.ref) query.set("ref", extra.ref);
   // Kept across a mistyped password, so the next try still goes back to the paper.
   if (extra.returnTo) query.set(RETURN_PARAM, extra.returnTo);
-  const response = see(`/login?${query.toString()}`);
+  const response = see(`${extra.superAdmin ? SUPER_ADMIN_LOGIN_PATH : "/login"}?${query.toString()}`);
   if (extra.typed) {
     response.cookies.set(LOGIN_IDENTIFIER_COOKIE, extra.typed, {
       httpOnly: true,

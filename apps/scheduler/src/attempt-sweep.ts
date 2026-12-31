@@ -2,7 +2,7 @@ import type { Db } from "@recx/db";
 import { appendAuditEntries } from "@recx/db/audit";
 import { autoSubmitExpired, markDisconnectedAttempts } from "@recx/db/attempt";
 import { handInFinishedAttempts } from "@recx/db/attempt-hand-in";
-import { endExamBrowserSittings, examBrowserSittingsOfAttempts } from "@recx/db/exam-browser";
+import { endExamBrowserSittings, endSafeExamBrowserSessions, examBrowserSittingsOfAttempts } from "@recx/db/exam-browser";
 import {
   ATTEMPT_AUTO_SUBMIT_BATCH,
   ATTEMPT_AUTO_SUBMIT_INTERVAL_MS,
@@ -138,6 +138,7 @@ export class AttemptSweepJob {
               "exam browser sittings ended with the attempts they were sitting",
             );
           }
+          await endSafeExamBrowserSessions(this.db, submitted.map((row) => row.id));
         } catch (error) {
           this.log.error({ err: error }, "could not end the exam browser sittings of auto-submitted attempts");
         }

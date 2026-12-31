@@ -2908,7 +2908,8 @@ Google in a private window. *Google only* can be chosen after somebody has
 done that in the last 30 days: it proves Google's side is right too.
 
 **What "Google only" does.** Passwords stop working for everyone except
-super-admins, who sign in under "Super-admin sign-in" on the same page. That
+super-admins, who sign in at `/login/super`. Nothing links to it: `/login`
+shows only the Google button, and refuses a password sent any other way. That
 is the way back in if Google, the name or the secret breaks. Nobody signed in
 is signed out, except anybody still on a password their department set. REC
 Learning sign-in is closed too.
@@ -2917,10 +2918,11 @@ Learning sign-in is closed too.
   email is not on an accepted domain. Correct their emails by importing the
   roster; that signs the student out and is audited. Adding `gmail.com` to
   `RECX_GOOGLE_DOMAINS` lets them in as they are.
-* **Safe Exam Browser** opens nothing but this site, so Google's page cannot
-  load in it. *Google only* is refused while a paper or problem uses it, and
-  while *Google only* is on nothing can be put into it. REC Exam Browser is
-  handed its session and works.
+* **Exam browsers** work. Neither can open Google's page, and neither needs
+  to: the student signs in with Google in their usual browser and presses the
+  open button, which signs the exam browser in (§2.41 for Safe Exam Browser).
+  What does not work under *Google only* is opening a downloaded `.seb` file by
+  hand, since only super-admins can sign in there with a password.
 * **First passwords.** Somebody still holding the password their department
   set must choose their own, except under *Google only*, where that password
   opens nothing. If passwords are allowed again, they are asked then.
@@ -2937,7 +2939,8 @@ Learning sign-in is closed too.
 | `google-wrong-account` | A personal account, or one from another organisation. | Choose the college account. |
 | `google-not-enrolled` | No record has that email. | Correct the email on the student's record. |
 | `google-inactive` | The account may not sign in. | `/admin/students` shows why. |
-| `password-off` | A password was tried under *Google only*. | Use Google. |
+| `password-off` | A password was sent from an old `/login` page under *Google only*. | Use Google. |
+| `super-admin-failed` | On `/login/super`: a wrong password, or not a super-admin. | Check both. |
 
 **Reading the log.** A Google sign-in is `auth.login` with
 `metadata.via = "google"`. A changed choice is
@@ -2946,6 +2949,41 @@ Learning sign-in is closed too.
 **Turning it off.** Choose *Password*. If nobody can reach the screen, remove
 the Google lines from the compose file and `up -d`: without them the app
 always accepts passwords, whatever was chosen.
+
+### 2.41 Automatic sign-in for Safe Exam Browser (December 2026)
+
+A signed-in student presses **Open in Safe Exam Browser** on a paper's
+readiness page or on a problem, and Safe Exam Browser opens there already
+signed in. Migration `20261231200000_seb_launch` adds one table, `SebLaunch`.
+
+* The press makes a one-time code: five minutes, one use, one paper or problem,
+  cancelled if the student signs out. Only its sha256 is stored.
+* The `.seb` file now starts on `/api/exam/seb-start/<slug>` (problems:
+  `/api/problems/seb-start/<slug>`), and Safe Exam Browser adds the code to that
+  address (`startURLAppendQueryParameter`). The code is not in the file, so the
+  Config Key is the same for every student.
+* The sign-in lasts the paper plus four hours (a problem: four hours), is never
+  renewed, and ends when the paper is handed in or runs out of time.
+
+**A `.seb` file downloaded before this release no longer works**, nor does a
+Config Key copied from one into the SEB keys settings. Download the file again.
+Papers using the button need nothing.
+
+**On the sign-in page.**
+
+| Code | What happened | What to do |
+| --- | --- | --- |
+| `seb-expired` | The code was used, is older than five minutes, or the student signed out. | Press the button again. |
+| `seb-only` | The link was opened in an ordinary browser. | Open it from the page with the button. |
+| `seb-settings` | Safe Exam Browser is running other settings. | Quit it, reload the page, press the button again. |
+
+**Reading the log.** `exam.seb.launch_minted`, `exam.seb.launch_used` (with
+`sameAddress: false` when it was used from another network address: the link may
+have been passed on), `exam.seb.launch_reused`, `exam.seb.launch_refused`.
+
+Checked with Safe Exam Browser 3.10.3 for Windows on a practice problem. Run one
+trial paper before the first real one. Try macOS and iPad before relying on them:
+without support for the added code, they show the ordinary sign-in page.
 
 ## 3. Gate log
 

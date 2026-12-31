@@ -1,7 +1,7 @@
 import "server-only";
 import { effectiveSignInMethod, type GoogleSetup, type SignInMethod } from "@recx/shared";
 import { googleRedirectUri, googleSetupState, googleSignInConfig } from "@/lib/auth/google";
-import { safeExamBrowserInUse, storedSignInMethod } from "@/lib/auth/sign-in-method";
+import { storedSignInMethod } from "@/lib/auth/sign-in-method";
 import { db } from "@/lib/db";
 
 /** Reads for the "How people sign in" card (SUPER_ADMIN; the page and the action guard themselves). */
@@ -37,14 +37,12 @@ export interface SignInMethodOverview {
   readonly proven: boolean;
   /** Accounts that may sign in, are not super-admins, and whose email Google sign-in would refuse. */
   readonly outside: number;
-  /** Upcoming or open papers and published problems that need Safe Exam Browser. */
-  readonly seb: { readonly papers: number; readonly problems: number };
 }
 
 export async function signInMethodOverview(): Promise<SignInMethodOverview> {
   const setup = googleSetupState();
   const domains = googleSignInConfig()?.domains ?? [];
-  const [stored, proven, outside, seb] = await Promise.all([
+  const [stored, proven, outside] = await Promise.all([
     storedSignInMethod(),
     setup === "ready" ? googleSignInProven() : false,
     setup === "ready"
@@ -56,7 +54,6 @@ export async function signInMethodOverview(): Promise<SignInMethodOverview> {
           },
         })
       : 0,
-    safeExamBrowserInUse(),
   ]);
   return {
     method: effectiveSignInMethod(stored, setup === "ready"),
@@ -66,6 +63,5 @@ export async function signInMethodOverview(): Promise<SignInMethodOverview> {
     domains,
     proven,
     outside,
-    seb,
   };
 }

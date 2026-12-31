@@ -1436,6 +1436,39 @@ describe.skipIf(!ENABLED)("student exposure canaries against recx_test", () => {
       ),
       status: [404],
     },
+    /**
+     * Safe Exam Browser's automatic sign-in, against what does not exist: no
+     * code is made, and the start route only redirects to a page that guards
+     * itself.
+     */
+    "api/exam/seb-launch/[slug]/route.ts#POST": {
+      call: call(
+        () => studentRequest(`/api/exam/seb-launch/${tag}-no-such-assessment`, { method: "POST" }),
+        () => params({ slug: `${tag}-no-such-assessment` }),
+      ),
+      status: [404],
+    },
+    "api/problems/seb-launch/[slug]/route.ts#POST": {
+      call: call(
+        () => studentRequest(`/api/problems/seb-launch/${tag}-no-such-problem`, { method: "POST" }),
+        () => params({ slug: `${tag}-no-such-problem` }),
+      ),
+      status: [404],
+    },
+    "api/exam/seb-start/[slug]/route.ts#GET": {
+      call: call(
+        () => studentRequest(`/api/exam/seb-start/${tag}-no-such-assessment`),
+        () => params({ slug: `${tag}-no-such-assessment` }),
+      ),
+      status: [303],
+    },
+    "api/problems/seb-start/[slug]/route.ts#GET": {
+      call: call(
+        () => studentRequest(`/api/problems/seb-start/${tag}-no-such-problem`),
+        () => params({ slug: `${tag}-no-such-problem` }),
+      ),
+      status: [303],
+    },
     "api/exam/browser/exchange/route.ts#POST": {
       call: call(() =>
         studentRequest("/api/exam/browser/exchange", { method: "POST", json: { token: "n".repeat(64) } }),

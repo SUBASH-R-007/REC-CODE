@@ -269,15 +269,6 @@ export async function setSignInMethod(input: unknown): Promise<ActionResult<{ me
         "Nobody has signed in with Google here yet. Choose “Password or Google” first, sign in once with Google, then come back.",
       );
     }
-    if (method === "GOOGLE") {
-      const { safeExamBrowserInUse } = await import("@/lib/auth/sign-in-method");
-      const { papers, problems } = await safeExamBrowserInUse();
-      if (papers + problems > 0) {
-        throw new ValidationError(
-          `Google does not open in Safe Exam Browser, and it is in use (upcoming or open papers: ${papers}, problems: ${problems}). Move them to REC Exam Browser first.`,
-        );
-      }
-    }
     const previous = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"setting:" + SIGN_IN_METHOD_SETTING_KEY}))`;
       const row = await tx.platformSetting.findUnique({

@@ -12,7 +12,7 @@ import {
   verifyExamBrowser,
   type ExamBrowserVerdict,
 } from "@recx/shared";
-import { endExamBrowserSittings } from "@recx/db/exam-browser";
+import { endExamBrowserSittings, endSafeExamBrowserSessions } from "@recx/db/exam-browser";
 import { hashSessionToken } from "@/lib/auth/session-token";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -506,4 +506,19 @@ export async function endExamBrowserSitting(sittingId: string): Promise<void> {
    * the two processes that do it.
    */
   await endExamBrowserSittings(db, [sittingId]);
+}
+
+/**
+ * The attempt is over: sign out the exam browser window it was sat in,
+ * whichever of the two that was. Never throws. The attempt has already moved,
+ * so a failure here costs a session that lives a few hours longer rather than
+ * a candidate their exam.
+ */
+export async function endExamWindow(attemptId: string, examBrowserSittingId: string | null): Promise<void> {
+  try {
+    if (examBrowserSittingId) await endExamBrowserSitting(examBrowserSittingId);
+    await endSafeExamBrowserSessions(db, [attemptId]);
+  } catch (error) {
+    console.error(`[exam] attempt ${attemptId}: could not end its exam browser window:`, error);
+  }
 }

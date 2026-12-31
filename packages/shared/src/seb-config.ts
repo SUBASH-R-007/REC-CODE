@@ -35,7 +35,7 @@
  */
 
 export interface SebConfigOptions {
-  /** Where SEB opens: the readiness page, never the sitting itself. */
+  /** Where SEB opens: the route that signs the student in and goes on to the page. */
   readonly startUrl: string;
   /** Where "quit" returns to, so a candidate who finishes can leave cleanly. */
   readonly quitUrl: string;
@@ -81,6 +81,10 @@ const int = (key: string, value: number): SebSetting => [key, Math.trunc(value)]
 export function sebConfigSettings(options: SebConfigOptions): readonly SebSetting[] {
   return [
     str("startURL", options.startUrl),
+    // The one-time sign-in code rides on the `sebs://` link (`sebLaunchUrl`)
+    // and SEB adds it to the start URL. It is not a setting, so the file, and
+    // the Config Key with it, is the same for every student.
+    bool("startURLAppendQueryParameter", true),
     // SEB sends the two headers this product verifies. Without this the
     // whole kiosk mode is decoration: the server would have nothing to
     // check and would refuse every request as `absent`. SEB for Windows
@@ -244,7 +248,7 @@ export function sebConfigKey(options: SebConfigOptions, sha256: (text: string) =
  */
 export function sebConfigOptionsFor(origin: string, slug: string): SebConfigOptions {
   return {
-    startUrl: `${origin}/assessments/${slug}/readiness`,
+    startUrl: `${origin}/api/exam/seb-start/${slug}`,
     quitUrl: `${origin}/assessments`,
     allowedOrigin: origin,
   };
@@ -252,13 +256,13 @@ export function sebConfigOptionsFor(origin: string, slug: string): SebConfigOpti
 
 /**
  * The options for one practice problem whose lockdown is SEB (December
- * 2026): the same file as a paper's, starting on the problem itself and
- * quitting to the problem list. One function for the route that serves it
+ * 2026): the same file as a paper's, starting on the problem's own sign-in
+ * route and quitting to the problem list. One function for the route that serves it
  * and the check that derives its Config Key, as for a paper.
  */
 export function sebProblemConfigOptions(origin: string, slug: string): SebConfigOptions {
   return {
-    startUrl: `${origin}/problems/${slug}`,
+    startUrl: `${origin}/api/problems/seb-start/${slug}`,
     quitUrl: `${origin}/problems`,
     allowedOrigin: origin,
   };
@@ -273,9 +277,20 @@ export function sebProblemConfigOptions(origin: string, slug: string): SebConfig
  * file, find it, open it with the right application" into one click — and
  * on a machine with no SEB the link simply does nothing, which is why the
  * page offers the plain download beside it.
+ *
+ * `code` is a one-time sign-in code. SEB for Windows takes everything from
+ * the LAST `?` of the link's query, when there is a second one, and adds it to
+ * the start URL (`ConfigurationOperation.HandleStartUrlQuery`). Written as
+ * `&?launch=…`, it leaves the parameters before it readable by the route that
+ * serves the file.
  */
-export function sebLaunchUrl(configUrl: string): string {
+export function sebLaunchUrl(configUrl: string, code?: string): string {
   const url = new URL(configUrl);
   const scheme = url.protocol === "https:" ? "sebs:" : "seb:";
-  return `${scheme}//${url.host}${url.pathname}${url.search}`;
+  const query = url.search === "" ? "?" : url.search;
+  const launch = code === undefined ? "" : `&?${SEB_LAUNCH_PARAM}=${encodeURIComponent(code)}`;
+  return `${scheme}//${url.host}${url.pathname}${code === undefined ? url.search : query}${launch}`;
 }
+
+/** The start URL's parameter that carries the one-time sign-in code. */
+export const SEB_LAUNCH_PARAM = "launch";

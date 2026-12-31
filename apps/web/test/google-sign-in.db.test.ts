@@ -26,7 +26,7 @@ const h = vi.hoisted(() => {
     process.env.TOTP_ENCRYPTION_KEY ??= Buffer.alloc(32, 17).toString("base64");
     process.env.APP_URL = "http://localhost:3000";
   }
-  return { jar: new Map<string, string>(), seb: { papers: 0, problems: 0 } as { papers: number; problems: number } | null };
+  return { jar: new Map<string, string>() };
 });
 
 vi.mock("next/headers", () => ({
@@ -45,13 +45,6 @@ vi.mock("next/cache", () => ({
   revalidateTag: () => undefined,
   unstable_cache: (fn: unknown) => fn,
 }));
-// Other files leave Safe Exam Browser papers behind; what the switch does
-// about them is tested with the count set here, and the count on its own.
-vi.mock("@/lib/auth/sign-in-method", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/auth/sign-in-method")>();
-  return { ...actual, safeExamBrowserInUse: async (now?: Date) => h.seb ?? actual.safeExamBrowserInUse(now) };
-});
-
 const DOMAIN = "rajalakshmi.edu.in";
 const CLIENT_ID = "recx-under-test.apps.example";
 const PASSWORD = "a-shared-first-pass-1";
@@ -74,6 +67,7 @@ describe.skipIf(!ENABLED)("Google sign-in, against recx_test", () => {
   let lmsCallback: typeof import("@/app/api/auth/oidc/callback/route");
   let session: typeof import("@/lib/auth/session");
   let signIn: (typeof import("@/lib/auth/sign-in"))["signIn"];
+  let login: typeof import("@/app/api/auth/login/route");
   let setSignInMethod: (typeof import("@/server/actions/super-settings"))["setSignInMethod"];
   const KEY = "security.signIn.method";
 
@@ -120,6 +114,7 @@ describe.skipIf(!ENABLED)("Google sign-in, against recx_test", () => {
     lmsCallback = await import("@/app/api/auth/oidc/callback/route");
     session = await import("@/lib/auth/session");
     ({ signIn } = await import("@/lib/auth/sign-in"));
+    login = await import("@/app/api/auth/login/route");
     ({ setSignInMethod } = await import("@/server/actions/super-settings"));
     passwordHash = await (await import("@/lib/auth/password")).hashPassword(PASSWORD);
   }, 120_000);
@@ -139,7 +134,6 @@ describe.skipIf(!ENABLED)("Google sign-in, against recx_test", () => {
 
   beforeEach(async () => {
     h.jar.clear();
-    h.seb = { papers: 0, problems: 0 };
     nextToken = null;
     exchanges = [];
     await choose("BOTH");
@@ -368,6 +362,56 @@ describe.skipIf(!ENABLED)("Google sign-in, against recx_test", () => {
     expect(await sessionsOf(student.id)).toEqual([{ signedInBy: "PASSWORD" }]);
   });
 
+  it("GOOGLE: a password is read only from the super-admins' page, and opens only their accounts", async () => {
+    const superAdmin = await account("door", { role: "SUPER_ADMIN" });
+    const student = await account("dst");
+    const admin = await account("dad", { role: "ADMIN" });
+    const send = async (identifier: string, password: string, door?: string) => {
+      const response = await login.POST(
+        new Request("http://localhost:3000/api/auth/login", {
+          method: "POST",
+          headers: {
+            host: "localhost:3000",
+            origin: "http://localhost:3000",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({ identifier, password, ...(door ? { door } : {}) }).toString(),
+        }),
+      );
+      return response.headers.get("location");
+    };
+    const failures = (userId: string) => db.auditLog.count({ where: { targetUserId: userId, action: "auth.login_failed" } });
+
+    await choose("GOOGLE");
+    // From /login, or anywhere else: unread, a super-admin's right password too.
+    for (const door of [undefined, "admin", "SUPER-ADMIN"]) {
+      expect(await send(superAdmin.email, PASSWORD, door)).toBe("/login?error=password-off");
+      expect(await send(student.email, PASSWORD, door)).toBe("/login?error=password-off");
+    }
+    expect(await failures(superAdmin.id)).toBe(0);
+    expect(await sessionsOf(superAdmin.id)).toEqual([]);
+
+    // From their page: one answer for everybody else, and for a wrong password.
+    for (const [identifier, password] of [
+      [student.email, PASSWORD],
+      [admin.email, PASSWORD],
+      [superAdmin.email, "wrong-password-9"],
+      [`${tag}-nobody@${DOMAIN}`, PASSWORD],
+    ] as const) {
+      expect(await send(identifier, password, "super-admin"), identifier).toBe("/login/super?error=super-admin-failed");
+    }
+    expect(await sessionsOf(student.id)).toEqual([]);
+    expect(await sessionsOf(admin.id)).toEqual([]);
+    const home = await send(superAdmin.email, PASSWORD, "super-admin");
+    expect(home).not.toMatch(/^\/login/);
+    expect(await sessionsOf(superAdmin.id)).toEqual([{ signedInBy: "PASSWORD" }]);
+
+    // With passwords open to everyone the field means nothing.
+    await choose("BOTH");
+    expect(await send(student.email, "wrong-password-9", "super-admin")).toBe("/login?error=credentials");
+  });
+
   it("GOOGLE: an admin's password is closed too, a super-admin's is not, and REC Learning is", async () => {
     const admin = await account("adm", { role: "ADMIN" });
     const superAdmin = await account("sup", { role: "SUPER_ADMIN" });
@@ -507,7 +551,7 @@ describe.skipIf(!ENABLED)("Google sign-in, against recx_test", () => {
     expect(row).toMatchObject({ sensitivity: "SECURITY", metadata: { from: "BOTH", to: "PASSWORD" } });
   });
 
-  it("“Google only” waits for a real Google sign-in, and for Safe Exam Browser to be out of use", async () => {
+  it("“Google only” waits for a real Google sign-in", async () => {
     // Only this file writes these rows, so clearing them is clearing its own.
     await db.auditLog.deleteMany({ where: { metadata: { path: ["via"], equals: "google" } } });
     const superAdmin = await account("proof", { role: "SUPER_ADMIN" });
@@ -516,19 +560,7 @@ describe.skipIf(!ENABLED)("Google sign-in, against recx_test", () => {
     expect(unproven).toMatchObject({ ok: false, error: expect.stringContaining("Nobody has signed in with Google") });
 
     expect(await flow({ email: superAdmin.email })).toBe("/admin");
-    h.seb = { papers: 1, problems: 0 };
-    expect(await setSignInMethod({ method: "GOOGLE" })).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("Safe Exam Browser"),
-    });
-    h.seb = { papers: 0, problems: 0 };
     expect(await setSignInMethod({ method: "GOOGLE" })).toEqual({ ok: true, data: { method: "GOOGLE" } });
-
-    // And from the other side: nothing can be put into it now.
-    const { assertSafeExamBrowserCanSignIn } = await import("@/lib/auth/sign-in-method");
-    await expect(assertSafeExamBrowserCanSignIn()).rejects.toThrow(/Google does not open in Safe Exam Browser/);
-    await choose("BOTH");
-    await expect(assertSafeExamBrowserCanSignIn()).resolves.toBeUndefined();
   });
 
   it("“Google only” is refused to a super-admin with no password, and cancels waiting codes", async () => {
@@ -565,63 +597,6 @@ describe.skipIf(!ENABLED)("Google sign-in, against recx_test", () => {
     await choose("GOOGLE");
     await expect(assertSuperAdminWithPassword(counting(0))).rejects.toThrow(/last active super-admin with a password/);
     await expect(assertSuperAdminWithPassword(counting(1))).resolves.toBeUndefined();
-  });
-
-  it("counts the Safe Exam Browser papers that are not over", async () => {
-    h.seb = null;
-    const owner = await account("papers", { role: "ADMIN" });
-    const paper = (suffix: string, proctorMode: "KIOSK_SEB" | "KIOSK_RECX", status: "PUBLISHED" | "DRAFT") =>
-      db.assessment.create({
-        data: {
-          slug: `${tag}-${suffix}`,
-          title: "A paper",
-          instructions: "x",
-          status,
-          proctorMode,
-          opensAt: new Date("2095-01-01T00:00:00Z"),
-          closesAt: new Date("2095-01-02T00:00:00Z"),
-          durationSec: 3600,
-          createdById: owner.id,
-        },
-      });
-    const seb = await paper("seb", "KIOSK_SEB", "PUBLISHED");
-    await paper("draft", "KIOSK_SEB", "DRAFT");
-    await paper("recx", "KIOSK_RECX", "PUBLISHED");
-    const { safeExamBrowserInUse } = await import("@/lib/auth/sign-in-method");
-    expect((await safeExamBrowserInUse(new Date("2095-01-01T12:00:00Z"))).papers).toBe(1);
-    expect((await safeExamBrowserInUse(new Date("2095-01-03T00:00:00Z"))).papers).toBe(0);
-
-    // Under "Google only" such a paper may be shortened, never kept open longer.
-    await flow({ email: owner.email });
-    const { updateAssessmentTerms } = await import("@/server/actions/admin-assessments");
-    const closing = (closesAt: string) =>
-      updateAssessmentTerms({
-        assessmentId: seb.id,
-        title: seb.title,
-        instructions: "Read every question.",
-        proctorMode: seb.proctorMode,
-        affectsPlacementEligibility: seb.affectsPlacementEligibility,
-        opensAt: seb.opensAt.toISOString(),
-        closesAt,
-        durationMinutes: "60",
-        maxAttempts: String(seb.maxAttempts),
-        maxFocusWarnings: String(seb.maxFocusWarnings),
-        onLimit: seb.onLimit,
-        strictMode: seb.strictMode,
-        refuseOutsidePaste: seb.refuseOutsidePaste,
-        sitInPopup: seb.sitInPopup,
-        audienceBatchYear: null,
-        audienceDepartmentCode: null,
-        audienceSection: null,
-      } as never);
-    await choose("GOOGLE");
-    expect(await closing("2095-01-05T00:00:00.000Z")).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("Safe Exam Browser"),
-    });
-    expect(await closing("2095-01-01T20:00:00.000Z")).toMatchObject({ ok: true });
-    await choose("BOTH");
-    expect(await closing("2095-01-05T00:00:00.000Z")).toMatchObject({ ok: true });
   });
 
   it("the card's numbers: who Google could not serve", async () => {

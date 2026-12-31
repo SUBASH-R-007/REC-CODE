@@ -415,6 +415,9 @@ describe("route handlers are bound and guarded", () => {
     "app/api/exam/seb-config/[slug]/route.ts#GET",
     /** The same file for a practice problem an admin put behind Safe Exam Browser. */
     "app/api/problems/seb-config/[slug]/route.ts#GET",
+    /** Where Safe Exam Browser starts, with the one-time code that signs it in. */
+    "app/api/exam/seb-start/[slug]/route.ts#GET",
+    "app/api/problems/seb-start/[slug]/route.ts#GET",
   ];
 
   /** Route methods that must be bound: admin and super trees, plus every mutating API route except judge-node ones. */

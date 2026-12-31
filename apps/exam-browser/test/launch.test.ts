@@ -7,7 +7,7 @@ import {
   RECX_SIGNATURE_HEADER,
   RECX_SITTING_HEADER,
 } from "@recx/shared/exam-browser";
-import { EXCHANGE_PATH, exchange, launchUrlIn, safeLandingPath } from "../src/launch";
+import { LAUNCH_FAILURE_MESSAGES, EXCHANGE_PATH, exchange, launchUrlIn, safeLandingPath } from "../src/launch";
 import { sessionCookieFor } from "../src/policy";
 import { attestationHeaders, heldSitting, holdSitting, releaseSitting, type Sitting } from "../src/sitting";
 
@@ -197,6 +197,24 @@ describe("the session the exchange hands back (Phase 14g)", () => {
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     expect(fetchImpl.mock.calls[0]?.[1]?.credentials).toBe("omit");
+  });
+
+  it("tells a certificate nobody trusts and a dead network apart from a stale launch", async () => {
+    const failing = (message: string) => vi.fn(async () => Promise.reject(new Error(message)));
+    for (const [message, reason] of [
+      ["net::ERR_CERT_AUTHORITY_INVALID", "untrusted_server"],
+      ["net::ERR_CERT_COMMON_NAME_INVALID", "untrusted_server"],
+      ["net::ERR_CONNECTION_REFUSED", "unreachable"],
+      ["net::ERR_NAME_NOT_RESOLVED", "unreachable"],
+    ] as const) {
+      const outcome = await exchange({
+        launchUrl: examBrowserLaunchUrl({ origin: ALLOWED[0]!, token: TOKEN }),
+        allowedOrigins: ALLOWED,
+        fetchImpl: failing(message) as unknown as typeof fetch,
+      });
+      expect(outcome, message).toEqual({ ok: false, reason });
+      expect(LAUNCH_FAILURE_MESSAGES[reason], reason).toBeTruthy();
+    }
   });
 });
 

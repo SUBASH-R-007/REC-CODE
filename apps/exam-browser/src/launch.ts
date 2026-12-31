@@ -122,10 +122,23 @@ export async function exchange(args: {
   } catch (error) {
     // The message, never the token: this function holds one, and a stack
     // trace in a log file is a place a credential should never reach.
-    return { ok: false, reason: error instanceof Error ? error.name : "exchange_failed" };
+    return { ok: false, reason: networkFailure(error) };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Why the request never got an answer. Chromium puts its own code in the
+ * message (`net::ERR_CERT_AUTHORITY_INVALID`) and names every one "Error",
+ * so a certificate nobody trusts used to read as a launch gone stale.
+ */
+function networkFailure(error: unknown): string {
+  if (!(error instanceof Error)) return "exchange_failed";
+  if (error.name === "AbortError") return error.name;
+  if (/net::ERR_CERT_/.test(error.message)) return "untrusted_server";
+  if (/net::ERR_/.test(error.message)) return "unreachable";
+  return error.name;
 }
 
 /** What the candidate reads when a launch does not work. */
@@ -135,6 +148,9 @@ export const LAUNCH_FAILURE_MESSAGES: Readonly<Record<string, string>> = Object.
     "This launch pointed somewhere this exam browser is not allowed to go. Do not enter your password. Tell your invigilator.",
   bad_token: "This launch was not readable. Go back to the readiness check and press Launch again.",
   exchange_malformed: "The server answered in a way this version does not understand. Tell your invigilator.",
+  untrusted_server:
+    "This computer does not trust the exam server's certificate, so nothing was opened. Open REC Code at https://rajalakshmieducation.net and press Launch there. If it happens again, tell your invigilator.",
+  unreachable: "The exam server could not be reached. Check the network and launch again from the readiness check.",
   AbortError: "The server did not answer in time. Check the network and launch again from the readiness check.",
 });
 

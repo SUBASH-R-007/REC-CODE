@@ -35,7 +35,8 @@ export const DEV_ORIGIN_VARIABLE = "RECX_EXAM_DEV_ORIGIN";
  * `docs/EXAM-BROWSER.md` section 8 says so beside the release steps.
  */
 export const RELEASE_ORIGINS: readonly string[] = Object.freeze([
-  "https://code.rec.edu.in",
+  // Where students go (December 2026), with a publicly trusted certificate.
+  "https://rajalakshmieducation.net",
   // The campus deployment, which students reach by address (RUNBOOK 2.34).
   "https://172.16.0.41",
   // The same server from outside the campus (December 2026).
@@ -130,7 +131,7 @@ export const DEVELOPMENT_BUILD_WARNING = Object.freeze({
  * every request and compared against the deployment's floor, so a build
  * that lied about its version would be a build that could not be cut off.
  */
-export const APP_VERSION = "1.2.0";
+export const APP_VERSION = "1.3.0";
 
 /** Where the candidate lands after exchanging the launch token. */
 export function readinessPath(assessmentSlug: string): string {

@@ -22,7 +22,7 @@ import {
 
 const config = () =>
   buildSebConfig({
-    startUrl: "https://rec.example/assessments/mid-sem/readiness",
+    startUrl: "https://rec.example/api/exam/seb-start/mid-sem",
     quitUrl: "https://rec.example/assessments",
     allowedOrigin: "https://rec.example",
   });
@@ -38,11 +38,11 @@ describe("the SEB configuration", () => {
     expect((xml.match(/<dict>/g) ?? []).length).toBe((xml.match(/<\/dict>/g) ?? []).length);
   });
 
-  it("opens the readiness page, never the sitting", () => {
+  it("opens the sign-in route, never the sitting", () => {
     // The clock starts on the arena. A configuration that pointed SEB at
     // the attempt URL would drop a candidate into a timed paper the moment
     // the browser launched.
-    expect(config()).toContain("<string>https://rec.example/assessments/mid-sem/readiness</string>");
+    expect(config()).toContain("<string>https://rec.example/api/exam/seb-start/mid-sem</string>");
     expect(config()).not.toContain("/attempt");
   });
 
@@ -169,6 +169,15 @@ describe("the launch link", () => {
     );
   });
 
+  it("puts a one-time code after a second ?, which is where SEB looks for what to add to the start URL", () => {
+    const launch = sebLaunchUrl("https://rec.example/api/exam/seb-config/mid-sem?t=1796.abc_-", "Co-de_1");
+    expect(launch).toBe("sebs://rec.example/api/exam/seb-config/mid-sem?t=1796.abc_-&?launch=Co-de_1");
+    const { search, searchParams } = new URL(launch.replace(/^sebs/, "https"));
+    expect(search.slice(search.lastIndexOf("?"))).toBe("?launch=Co-de_1");
+    // The route that serves the file still reads its own parameter whole.
+    expect(searchParams.get("t")).toBe("1796.abc_-");
+  });
+
   it("uses seb: for a plain-http deployment, so development works too", () => {
     expect(sebLaunchUrl("http://127.0.0.1:3000/api/exam/x/seb-config")).toBe(
       "seb://127.0.0.1:3000/api/exam/x/seb-config",
@@ -215,7 +224,8 @@ describe("the Config Key, computed the way Safe Exam Browser computes it", () =>
       '"showMenuBar":false',
       '"showReloadButton":true',
       '"showTaskBar":true',
-      '"startURL":"https://rec.example/assessments/mid-sem/readiness"',
+      '"startURL":"https://rec.example/api/exam/seb-start/mid-sem"',
+      '"startURLAppendQueryParameter":true',
       '"URLFilterEnable":true',
       '"URLFilterEnableContentFilter":true',
       '"URLFilterRules":[{"action":1,"active":true,"expression":"https://rec.example/*","regex":false}]',

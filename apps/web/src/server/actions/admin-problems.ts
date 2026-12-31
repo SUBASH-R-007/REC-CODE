@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireActionRole } from "@/lib/auth/guards";
-import { assertSafeExamBrowserCanSignIn } from "@/lib/auth/sign-in-method";
 import { audit } from "@/lib/audit";
 import {
   approveSchema,
@@ -160,7 +159,6 @@ export async function setProblemLockdown(input: {
     });
     if (!before) throw new NotFoundError("That problem was not found.");
     if (before.lockdown !== data.lockdown) {
-      if (data.lockdown === "SEB") await assertSafeExamBrowserCanSignIn();
       await db.problem.update({ where: { id: data.problemId }, data: { lockdown: data.lockdown } });
       await audit({
         actorId: actor.id,
@@ -349,10 +347,6 @@ export async function publishProblemVersion(input: {
   return runAction(async () => {
     const actor = await requireActionRole(...STAFF);
     const data = publishSchema.parse(input);
-    const lockedToSeb = await db.problem.count({
-      where: { lockdown: "SEB", status: { not: "PUBLISHED" }, versions: { some: { id: data.versionId } } },
-    });
-    if (lockedToSeb > 0) await assertSafeExamBrowserCanSignIn();
     const result = await publishVersion(data.versionId, {
       actorId: actor.id,
       via: "admin",

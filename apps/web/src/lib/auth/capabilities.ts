@@ -982,6 +982,8 @@ export const SELF_SERVICE_CAPABILITIES = deepFreeze([
       // page. The route checks the Problems section and the problem itself;
       // the browser's exchange stays in PUBLIC_ROUTES, as for a paper.
       "app/api/problems/browser/launch/[slug]/route.ts#POST",
+      // The same for Safe Exam Browser: a one-time sign-in code for its window.
+      "app/api/problems/seb-launch/[slug]/route.ts#POST",
     ],
   },
   {
@@ -1029,6 +1031,8 @@ export const SELF_SERVICE_CAPABILITIES = deepFreeze([
       // is unauthenticated and sits in PUBLIC_ROUTES instead -- by then
       // there is no session to check, and the token is the credential.
       "app/api/exam/browser/launch/[slug]/route.ts#POST",
+      // The same for Safe Exam Browser: a one-time sign-in code for its window.
+      "app/api/exam/seb-launch/[slug]/route.ts#POST",
       "app/api/exam/[attemptId]/hb/route.ts#POST",
       "app/api/exam/[attemptId]/events/route.ts#POST",
       "app/api/exam/[attemptId]/snapshot/route.ts#POST",
@@ -1680,6 +1684,16 @@ export const PUBLIC_ROUTES: readonly RouteRef[] = Object.freeze([
    * lockdown is SEB.
    */
   "app/api/problems/seb-config/[slug]/route.ts#GET",
+  /**
+   * December 2026: where Safe Exam Browser starts, before it has a session.
+   * What stands in for a guard is the one-time code a signed-in student's
+   * press minted: single use, five minutes, one paper or problem, cancelled by
+   * signing out, and spent only by a request carrying the Config Key of the
+   * settings file above (`lib/exam/seb-launch.ts`). Without a good code the
+   * route only redirects to the page, which guards itself.
+   */
+  "app/api/exam/seb-start/[slug]/route.ts#GET",
+  "app/api/problems/seb-start/[slug]/route.ts#GET",
 ] as const);
 
 export type StaffCapabilityKey = (typeof STAFF_CAPABILITIES)[number]["key"];

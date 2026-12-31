@@ -13,7 +13,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { enqueueJudge } from "@/lib/judge/queue";
 import { flagAttemptIfNeeded } from "@/lib/integrity/flag";
-import { endExamBrowserSitting } from "@/lib/exam/exam-browser";
+import { endExamWindow } from "@/lib/exam/exam-browser";
 import { deriveSnapshotJumps } from "@/lib/exam/snapshot-jump";
 import { languagesOfSitting } from "@/lib/exam/language";
 import { markAttemptMcqs } from "@/lib/exam/mcq";
@@ -400,18 +400,10 @@ async function finalise(attemptId: string, now: Date, examBrowserSittingId: stri
    * signed-in kiosk window on a machine the candidate owns, for as long as
    * the slack lasts.
    *
-   * Behind a catch, and the catch is deliberate: the submission is already
-   * recorded and the judge is about to run, so a failure here must cost a
-   * session that lives a few hours longer rather than a candidate their
-   * exam. The scheduler's deadline sweep ends it in that case.
+   * It never throws: the submission is already recorded and the judge is
+   * about to run.
    */
-  if (examBrowserSittingId !== null) {
-    try {
-      await endExamBrowserSitting(examBrowserSittingId);
-    } catch (error) {
-      console.error(`[exam] attempt ${attemptId}: could not end its exam browser sitting:`, error);
-    }
-  }
+  await endExamWindow(attemptId, examBrowserSittingId);
   return true;
 }
 

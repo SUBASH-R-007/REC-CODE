@@ -1658,6 +1658,18 @@ export const HAND_WRITTEN_CHECKS: ReadonlyArray<{ name: string; table: string; m
       ["CourseItemProgress_seconds_check", "CourseItemProgress"],
     ] as const
   ).map(([name, table]) => ({ name, table, migration: "20261215110000_courses" })),
+  ...(
+    [
+      // 20261231200000_seb_launch. A Safe Exam Browser sign-in code is stored
+      // as a digest, is for one paper or one problem, and holds a session only
+      // once it has been spent.
+      ["SebLaunch_code_is_a_digest", "SebLaunch"],
+      ["SebLaunch_expiry_follows_creation", "SebLaunch"],
+      ["SebLaunch_one_target", "SebLaunch"],
+      ["SebLaunch_session_implies_spent", "SebLaunch"],
+      ["SebLaunch_ip_is_hashed", "SebLaunch"],
+    ] as const
+  ).map(([name, table]) => ({ name, table, migration: "20261231200000_seb_launch" })),
   // Aptitude quizzes and practice records.
   ...(
     [

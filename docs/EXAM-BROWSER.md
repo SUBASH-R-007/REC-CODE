@@ -583,6 +583,11 @@ Written here so they are built with the application rather than after it.
   needs 1.2.0. The certificate at either address comes from the college's
   own authority, which has to be installed on the machine first: the app
   trusts what the operating system trusts and never waves an error through.
+  From 1.3.0 it holds `https://rajalakshmieducation.net`, whose certificate
+  every machine already trusts, so nothing has to be installed. Launch from
+  there; 1.2.0 and older refuse it. 1.3.0 also says so when the server's
+  certificate is not trusted or the server cannot be reached. Both used to
+  read as "this sitting could not be started".
 * **Development builds are a separate channel** (Phase 14k), because
   "allow localhost" must never mean "a release build allows localhost".
   There are two ways to point the application at a laptop and neither
