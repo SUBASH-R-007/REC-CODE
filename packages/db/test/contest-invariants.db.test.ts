@@ -425,7 +425,8 @@ describe.skipIf(!RUN_DB_TESTS)(TITLE, () => {
     it("refuses rewriting ratingComputedAt, even by raw SQL", async () => {
       const message = await refused(() =>
         db.$executeRawUnsafe(
-          `UPDATE "public"."Contest" SET "ratingComputedAt" = now() WHERE "id" = $1`,
+          // Stored to the millisecond: a plain now() can equal the first one, which is no change.
+          `UPDATE "public"."Contest" SET "ratingComputedAt" = now() + interval '1 second' WHERE "id" = $1`,
           contestId,
         ),
       );
