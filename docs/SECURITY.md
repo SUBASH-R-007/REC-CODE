@@ -1099,6 +1099,8 @@ Fixed, in order of what it actually bought:
 | cross-spawn (added 2026-12-03) | critical | ESLint: dev only | pinned `>=7.1.0 <8`; lint runs on it |
 | tar, nineteen advisories (added 2026-12-03) | high | electron-builder and node-gyp, which package the REC Exam Browser: build time only | pinned `>=8.0.2 <9`, a major above the 7.x they declare. Their `create` and `extract` calls were checked against 8.1.0; a full `release:dir` was not completed (the download was reset), so package the browser once before its next release |
 | domutils excessive CPU use (x2, published 2026-12-22) | high | the web app, through sanitize-html -> htmlparser2, which only re-exports it; the sanitiser itself uses the parser | pinned `>=4.1.0 <5`; the Markdown and sanitiser tests run on it |
+| tar memory disclosure and a crash on a broken archive (published 2026-12-29) | high | packaging REC Exam Browser only, through electron-builder; not in any server image that runs | pinned `>=8.1.5 <9` |
+| js-yaml 4 excessive CPU use (published 2026-12-30) | high | ESLint only, reading our own configuration | pinned `>=4.3.3 <5` |
 
 **The overrides are bounded to their majors, and that is not cosmetic.** The
 first attempt wrote `effect: ">=3.20.0"`, which resolved to effect **4.x**
