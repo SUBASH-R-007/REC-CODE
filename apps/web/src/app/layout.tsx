@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { ToastProvider } from "@recx/design";
 import { ImpersonationBanner } from "@/components/impersonation/impersonation-banner";
 import { ServiceWorkerRegistration } from "@/components/pwa/service-worker-registration";
+import { ThemeKeeper } from "@/components/theme/theme-keeper";
 import { getBrand } from "@/lib/brand/theme";
 import { COLLEGE_NAME, PRODUCT_NAME } from "@/lib/brand/names";
 import { themeInitScript } from "@/lib/theme-script";
@@ -75,6 +76,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         >
           Skip to content
         </a>
+        {/* Puts the theme back if React ever rebuilds <html>. */}
+        <ThemeKeeper />
         {/* Read-only "view as" banner (super-admin impersonation); renders nothing otherwise. */}
         <ImpersonationBanner />
         <ToastProvider>{children}</ToastProvider>

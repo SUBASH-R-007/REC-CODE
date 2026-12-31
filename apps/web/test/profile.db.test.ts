@@ -38,7 +38,7 @@ describe.skipIf(!ENABLED)("profile reads against recx_test", () => {
         firstName: `Pf${name}`,
         lastName: "Privatesurname",
         handle: `${tag}-${name}`,
-        batchYear: 2027,
+        batchYear: 2091, // no date on a profile holds it, so finding it means a leak
         departmentCode: "CSE",
         section: "A",
         bio: `Bio of ${name}`,
@@ -150,7 +150,7 @@ describe.skipIf(!ENABLED)("profile reads against recx_test", () => {
     expect(profile.name).toBe("Pfpublic P.");
     expect(profile.avatar).toEqual({ firstName: "P", lastName: "P" });
     const json = JSON.stringify(profile);
-    for (const secret of [users.public!.email, users.public!.collegeId, "Privatesurname", "CSE", "2027"]) {
+    for (const secret of [users.public!.email, users.public!.collegeId, "Privatesurname", "CSE", "2091"]) {
       expect(json).not.toContain(secret);
     }
     expect(profile.topics.every((t) => t.assisted === 0)).toBe(true);

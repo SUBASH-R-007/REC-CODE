@@ -2,6 +2,7 @@
 
 import { TriangleAlert } from "lucide-react";
 import { Button, Card, EmptyState } from "@recx/design";
+import { ThemeKeeper } from "@/components/theme/theme-keeper";
 import "./globals.css";
 
 /**
@@ -21,6 +22,7 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body className="font-sans antialiased">
+        <ThemeKeeper />
         <main className="app-backdrop flex min-h-dvh items-center justify-center px-4">
           <Card className="w-full max-w-md">
             <EmptyState
