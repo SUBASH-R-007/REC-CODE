@@ -1,18 +1,13 @@
 import Link from "@/components/link";
 import { ExternalLink, ListChecks, Lock } from "lucide-react";
 import type { StudyPlanKind } from "@recx/db";
-import { ButtonLink, Card, CardHeader, DifficultyBadge, EmptyState } from "@recx/design";
-import {
-  ENROLLEE_PAGE,
-  type AdminPlanDetail,
-  type AdminPlanRow,
-  type PickableProblem,
-  type PlanEnrollee,
-} from "@/server/queries/admin-plans";
+import { ButtonLink, Card, CardBody, CardHeader, DifficultyBadge, EmptyState } from "@recx/design";
+import type { AdminPlanDetail, AdminPlanRow, PickableProblem, PlanEnrolleeList } from "@/server/queries/admin-plans";
 import { PLAN_KINDS, planHref } from "@/components/plans/kinds";
 import { AdminPageHeader } from "@/components/admin/admin-ui";
 import { BulkPlansBar } from "@/components/admin/bulk/list-bars";
 import { SelectionProvider } from "@/components/admin/bulk/selection";
+import { EnrolledFilterForm, EnrolledHeading, EnrolledPages, EnrolledSummary } from "@/components/admin/enrolled-list";
 import { DuplicatePlanForm } from "@/components/admin/plans/duplicate-plan";
 import { ADMIN_PLAN_PATH, PlanIndex, PlanStateBadges } from "@/components/admin/plans/plan-index";
 import { AccountStatusBadge, TableFrame, TBODY_ROW, TD, TH, THEAD_ROW, formatDate } from "@/components/admin/admin-ui";
@@ -83,7 +78,7 @@ export function PlanNewView({ kind }: { kind: StudyPlanKind }) {
 
 /** What a sheet's page needs for enrolment; a track's page passes nothing. */
 export interface PlanEnrollmentData {
-  enrollees: PlanEnrollee[];
+  enrollees: PlanEnrolleeList;
   cohorts: ReadonlyArray<{ id: string; name: string }>;
 }
 
@@ -233,6 +228,7 @@ function StaffEnrollmentSection({
   enrollees,
   cohorts,
 }: PlanEnrollmentData & { planId: string; disabled: boolean }) {
+  const path = `${ADMIN_PLAN_PATH.SHEET}/${planId}`;
   return (
     <section aria-labelledby="sheet-enrol-heading" className="mt-6 space-y-6">
       <h2 id="sheet-enrol-heading" className="font-display text-lg font-semibold tracking-tight">
@@ -262,20 +258,24 @@ function StaffEnrollmentSection({
       )}
       <Card className="overflow-hidden">
         <CardHeader
-          title={`Enrolled students (${enrollees.length}${enrollees.length >= ENROLLEE_PAGE ? "+" : ""})`}
-          subtitle={
-            enrollees.length >= ENROLLEE_PAGE
-              ? `Showing the first ${ENROLLEE_PAGE} by roll number, in your scope.`
-              : "Students in your scope, by roll number. Removing a student keeps their solved problems."
-          }
+          title={<EnrolledHeading>Enrolled students ({enrollees.enrolled.toLocaleString("en-IN")})</EnrolledHeading>}
+          subtitle="Students in your scope, by roll number. Removing a student keeps their solved problems."
         />
-        {enrollees.length === 0 ? (
+        {enrollees.enrolled === 0 ? (
           <p className="px-5 pb-5 pt-2 text-sm text-text-secondary">Nobody in your scope is enrolled yet.</p>
         ) : (
-          <div className="pb-4 pt-3">
+          <CardBody className="space-y-4">
+            <EnrolledFilterForm path={path} list={enrollees} />
+            <EnrolledSummary path={path} list={enrollees} />
+          </CardBody>
+        )}
+        {enrollees.rows.length === 0 ? null : (
+          <div className="pb-4">
             <TableFrame label="Students enrolled in this sheet">
-              <table className="w-full text-sm">
-                <caption className="sr-only">Students enrolled in this sheet, in your scope</caption>
+              <table className="relative w-full text-sm">
+                <caption className="sr-only">
+                  Students enrolled in this sheet, in your scope, page {enrollees.filters.page} of {enrollees.pageCount}
+                </caption>
                 <thead>
                   <tr className={THEAD_ROW}>
                     <th scope="col" className={TH}>
@@ -302,7 +302,7 @@ function StaffEnrollmentSection({
                   </tr>
                 </thead>
                 <tbody>
-                  {enrollees.map((e) => (
+                  {enrollees.rows.map((e) => (
                     <tr key={e.userId} className={TBODY_ROW}>
                       <th scope="row" className={`${TD} text-left font-mono text-xs`}>
                         <Link href={`/admin/students/${e.userId}` as never} className="text-primary hover:underline">
@@ -331,6 +331,11 @@ function StaffEnrollmentSection({
             </TableFrame>
           </div>
         )}
+        {enrollees.pageCount > 1 ? (
+          <CardBody>
+            <EnrolledPages path={path} list={enrollees} />
+          </CardBody>
+        ) : null}
       </Card>
     </section>
   );

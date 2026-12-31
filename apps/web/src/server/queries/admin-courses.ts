@@ -1,10 +1,12 @@
 import "server-only";
-import type { AccountStatus, CourseMaterialKind, CourseMaterialState, CourseQuizMode, CourseStatus } from "@recx/db";
+import type { AccountStatus, CourseMaterialKind, CourseMaterialState, CourseQuizMode, CourseStatus, Prisma } from "@recx/db";
 import { answerCorrect, courseGradeState, parseQuizLayout, type CourseGradeState } from "@recx/shared/courses";
 import { db } from "@/lib/db";
-import { scopedStudentWhere, type StudentScope } from "@/lib/auth/scope";
+import { scopedStudentSql, scopedStudentWhere, type StudentScope } from "@/lib/auth/scope";
 import { standingOf, type StudentRows } from "@/lib/courses/compute";
 import { quizRowsOf, readCourseView, structureOf, type CourseView } from "@/lib/courses/student";
+import { enrolledWhere, type EnrolledFilters, type EnrolledList } from "@/lib/admin/enrolled-filters";
+import { enrolledList } from "@/server/queries/admin-enrolled";
 
 /**
  * Courses, the admin reads (December 2026). Every read of a student's rows
@@ -13,8 +15,8 @@ import { quizRowsOf, readCourseView, structureOf, type CourseView } from "@/lib/
  * course totals count only those.
  */
 
-/** Most enrolled students one gradebook page shows. */
-export const GRADEBOOK_PAGE = 1_000;
+/** Students whose rows are read at a time, so a large course is never one huge query. */
+const GRADEBOOK_BATCH = 500;
 
 export interface AdminCourseRow {
   readonly id: string;
@@ -266,8 +268,6 @@ export interface GradebookStudent {
 export interface Gradebook {
   readonly course: CourseView;
   readonly students: readonly GradebookStudent[];
-  /** Enrolled in scope, beyond the page shown. */
-  readonly truncated: boolean;
 }
 
 function groupByUser<T extends { userId: string }>(rows: readonly T[]): Map<string, T[]> {
@@ -280,34 +280,27 @@ function groupByUser<T extends { userId: string }>(rows: readonly T[]): Map<stri
   return out;
 }
 
-/**
- * Every in-scope enrolled student's standing in one course, computed exactly
- * as the student's own page computes it (lib/courses/compute.ts).
- */
-export async function courseGradebook(
-  scope: StudentScope,
-  courseId: string,
-  now = new Date(),
-  /** One student only (their own page). */
-  only?: string,
-): Promise<Gradebook | null> {
-  const course = await readCourseView(courseId);
-  if (!course) return null;
-  const enrolments = await db.courseEnrollment.findMany({
-    where: { courseId, user: only === undefined ? scopedStudentWhere(scope) : scopedStudentWhere(scope, { id: only }) },
-    orderBy: { user: { collegeId: "asc" } },
-    take: GRADEBOOK_PAGE + 1,
-    select: {
-      enrolledAt: true,
-      user: {
-        select: { id: true, collegeId: true, firstName: true, lastName: true, batchYear: true, departmentCode: true, section: true, status: true },
-      },
-    },
-  });
-  const truncated = enrolments.length > GRADEBOOK_PAGE;
-  const shown = enrolments.slice(0, GRADEBOOK_PAGE);
-  const ids = shown.map((e) => e.user.id);
+const ENROLMENT_SELECT = {
+  enrolledAt: true,
+  user: {
+    select: { id: true, collegeId: true, firstName: true, lastName: true, batchYear: true, departmentCode: true, section: true, status: true },
+  },
+} satisfies Prisma.CourseEnrollmentSelect;
+type EnrolmentRow = Prisma.CourseEnrollmentGetPayload<{ select: typeof ENROLMENT_SELECT }>;
 
+/**
+ * These enrolled students' standings in one course, computed exactly as the
+ * student's own page computes them (lib/courses/compute.ts).
+ */
+async function gradebookRows(
+  scope: StudentScope,
+  course: CourseView,
+  enrolments: readonly EnrolmentRow[],
+  now: Date,
+): Promise<GradebookStudent[]> {
+  if (enrolments.length === 0) return [];
+  const courseId = course.id;
+  const ids = enrolments.map((e) => e.user.id);
   const quizItem = new Map<string, string>();
   const problemIds: string[] = [];
   for (const t of course.topics) {
@@ -317,31 +310,28 @@ export async function courseGradebook(
     }
   }
 
-  const [progress, attempts, solves] =
-    ids.length === 0
-      ? [[], [], []]
-      : await Promise.all([
-          db.courseItemProgress.findMany({
-            where: { courseId, user: scopedStudentWhere(scope, { id: { in: ids } }) },
-            select: { userId: true, itemId: true, completedAt: true, lastPingAt: true },
-          }),
-          db.courseQuizAttempt.findMany({
-            where: { courseId, user: scopedStudentWhere(scope, { id: { in: ids } }) },
-            select: { userId: true, quizId: true, score: true, maxScore: true, submittedAt: true, startedAt: true },
-          }),
-          problemIds.length === 0
-            ? Promise.resolve([])
-            : db.userProblemStatus.findMany({
-                where: { problemId: { in: problemIds }, status: "SOLVED", user: scopedStudentWhere(scope, { id: { in: ids } }) },
-                select: { userId: true, problemId: true },
-              }),
-        ]);
+  const [progress, attempts, solves] = await Promise.all([
+    db.courseItemProgress.findMany({
+      where: { courseId, user: scopedStudentWhere(scope, { id: { in: ids } }) },
+      select: { userId: true, itemId: true, completedAt: true, lastPingAt: true },
+    }),
+    db.courseQuizAttempt.findMany({
+      where: { courseId, user: scopedStudentWhere(scope, { id: { in: ids } }) },
+      select: { userId: true, quizId: true, score: true, maxScore: true, submittedAt: true, startedAt: true },
+    }),
+    problemIds.length === 0
+      ? Promise.resolve([])
+      : db.userProblemStatus.findMany({
+          where: { problemId: { in: problemIds }, status: "SOLVED", user: scopedStudentWhere(scope, { id: { in: ids } }) },
+          select: { userId: true, problemId: true },
+        }),
+  ]);
 
   const structure = structureOf(course);
   const progressBy = groupByUser(progress);
   const attemptsBy = groupByUser(attempts);
   const solvesBy = groupByUser(solves);
-  const students = shown.map((e): GradebookStudent => {
+  return enrolments.map((e): GradebookStudent => {
     const mine = progressBy.get(e.user.id) ?? [];
     const myAttempts = attemptsBy.get(e.user.id) ?? [];
     const rows: StudentRows = {
@@ -377,7 +367,140 @@ export async function courseGradebook(
       lastActive: stamps.length === 0 ? null : new Date(Math.max(...stamps.map((d) => d.getTime()))),
     };
   });
-  return { course, students, truncated };
+}
+
+/** Every in-scope enrolled student's standing in one course, by roll number: the CSV, and one student's page. */
+export async function courseGradebook(
+  scope: StudentScope,
+  courseId: string,
+  now = new Date(),
+  /** One student only (their own page). */
+  only?: string,
+): Promise<Gradebook | null> {
+  const course = await readCourseView(courseId);
+  if (!course) return null;
+  const enrolments = await db.courseEnrollment.findMany({
+    where: { courseId, user: only === undefined ? scopedStudentWhere(scope) : scopedStudentWhere(scope, { id: only }) },
+    orderBy: { user: { collegeId: "asc" } },
+    select: ENROLMENT_SELECT,
+  });
+  const students: GradebookStudent[] = [];
+  for (let i = 0; i < enrolments.length; i += GRADEBOOK_BATCH) {
+    students.push(...(await gradebookRows(scope, course, enrolments.slice(i, i + GRADEBOOK_BATCH), now)));
+  }
+  return { course, students };
+}
+
+/** Figures over every in-scope enrolled student, whatever page or filter is shown. */
+export interface CourseFigures {
+  /** Every required item done, when there are any. */
+  readonly finished: number;
+  /** Students with a score, and their average, one decimal. */
+  readonly scored: number;
+  readonly averageScore: number | null;
+  /** Per item: how many have done it. */
+  readonly itemDone: ReadonlyMap<string, number>;
+}
+
+/** "3,7,12" → those entries of `ids`, 1-based as Postgres counts. */
+function listed(positions: string | null, ids: readonly string[]): Set<string> {
+  return new Set((positions ?? "").split(",").flatMap((p) => ids[Number(p) - 1] ?? []));
+}
+
+/**
+ * The same standings as gradebookRows, of the whole class, for its totals
+ * only. A large course has a progress row per student per item, too many to
+ * read on every page, so Postgres sends one short row per student -- which
+ * items, quizzes and problems, by position -- and the one calculator
+ * (standingOf) does the rest. test/enrolled-lists.db.test.ts holds the two
+ * to the same answer.
+ */
+async function courseFigures(scope: StudentScope, course: CourseView, now: Date): Promise<CourseFigures> {
+  const items = course.topics.flatMap((t) => t.items);
+  const itemIds = items.map((i) => i.id);
+  const quizItems = items.flatMap((i) => (i.quiz ? [{ quizId: i.quiz.id, itemId: i.id }] : []));
+  const quizIds = quizItems.map((q) => q.quizId);
+  const problemIds = items.flatMap((i) => (i.problem ? [i.problem.id] : []));
+  const rows = await db.$queryRaw<Array<{ done: string | null; quizzes: string | null; solved: string | null }>>`
+    WITH enrolled AS MATERIALIZED (
+      SELECT e."userId" FROM "CourseEnrollment" e
+        JOIN "User" u ON u.id = e."userId" AND ${scopedStudentSql(scope, "u")}
+       WHERE e."courseId" = ${course.id}),
+    done AS (
+      SELECT p."userId", string_agg(array_position(${itemIds}::text[], p."itemId")::text, ',') AS list
+        FROM "CourseItemProgress" p JOIN enrolled USING ("userId")
+       WHERE p."courseId" = ${course.id} AND p."completedAt" IS NOT NULL
+       GROUP BY p."userId"),
+    best AS (
+      SELECT a."userId", array_position(${quizIds}::text[], a."quizId") AS quiz,
+             max(CASE WHEN a."maxScore" > 0 THEN a.score / a."maxScore" END) AS fraction
+        FROM "CourseQuizAttempt" a JOIN enrolled USING ("userId")
+       WHERE a."courseId" = ${course.id} AND a."submittedAt" IS NOT NULL
+       GROUP BY a."userId", a."quizId"),
+    quizzes AS (
+      SELECT "userId", string_agg(quiz::text || ':' || coalesce(fraction::text, ''), ',') AS list FROM best GROUP BY "userId"),
+    solved AS (
+      SELECT s."userId", string_agg(array_position(${problemIds}::text[], s."problemId")::text, ',') AS list
+        FROM "UserProblemStatus" s JOIN enrolled USING ("userId")
+       WHERE s."problemId" = ANY(${problemIds}::text[]) AND s.status = 'SOLVED'
+       GROUP BY s."userId")
+    SELECT done.list AS done, quizzes.list AS quizzes, solved.list AS solved
+      FROM enrolled
+      LEFT JOIN done USING ("userId")
+      LEFT JOIN quizzes USING ("userId")
+      LEFT JOIN solved USING ("userId")`;
+
+  const structure = structureOf(course);
+  const itemDone = new Map<string, number>();
+  let finished = 0;
+  let scored = 0;
+  let sum = 0;
+  for (const row of rows) {
+    const quiz = new Map<string, { bestFraction: number | null; submitted: number }>();
+    for (const entry of (row.quizzes ?? "").split(",")) {
+      const [position, fraction] = entry.split(":");
+      const item = quizItems[Number(position) - 1];
+      // How many attempts there were does not matter here, only that there was one.
+      if (item) quiz.set(item.itemId, { bestFraction: fraction ? Number(fraction) : null, submitted: 1 });
+    }
+    const s = standingOf(structure, { materialDone: listed(row.done, itemIds), quiz, solved: listed(row.solved, problemIds) }, now);
+    if (s.requiredTotal > 0 && s.requiredDone === s.requiredTotal) finished += 1;
+    if (s.score !== null) {
+      scored += 1;
+      sum += s.score;
+    }
+    for (const id of s.done) itemDone.set(id, (itemDone.get(id) ?? 0) + 1);
+  }
+  return { finished, scored, averageScore: scored === 0 ? null : Math.round((sum / scored) * 10) / 10, itemDone };
+}
+
+export interface GradebookPage extends EnrolledList {
+  readonly course: CourseView;
+  /** The students on this page. */
+  readonly students: readonly GradebookStudent[];
+  readonly figures: CourseFigures;
+}
+
+/** One page of the gradebook, by roll number, with the figures of the whole class. */
+export async function courseGradebookPage(
+  scope: StudentScope,
+  courseId: string,
+  wanted: EnrolledFilters,
+  now = new Date(),
+): Promise<GradebookPage | null> {
+  const course = await readCourseView(courseId);
+  if (!course) return null;
+  const [list, figures] = await Promise.all([enrolledList(scope, { courseId }, wanted), courseFigures(scope, course, now)]);
+  const { filters } = list;
+  const enrolments = await db.courseEnrollment.findMany({
+    where: { courseId, user: scopedStudentWhere(scope, enrolledWhere(filters)) },
+    orderBy: { user: { collegeId: "asc" } },
+    skip: (filters.page - 1) * filters.pageSize,
+    take: filters.pageSize,
+    select: ENROLMENT_SELECT,
+  });
+  const students = await gradebookRows(scope, course, enrolments, now);
+  return { ...list, course, students, figures };
 }
 
 export interface StudentCourseItemDetail {
@@ -568,11 +691,3 @@ export async function getQuizEditor(scope: StudentScope, courseId: string, itemI
     passed,
   };
 }
-
-/** Per item: how many in-scope enrolled students have done it (for the course editor). */
-export function itemCompletionCounts(book: Gradebook): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const s of book.students) for (const id of s.done) out.set(id, (out.get(id) ?? 0) + 1);
-  return out;
-}
-

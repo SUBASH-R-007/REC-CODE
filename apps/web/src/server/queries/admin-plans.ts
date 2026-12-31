@@ -2,6 +2,8 @@ import "server-only";
 import type { AccountStatus, Difficulty, ProblemStatus, StudyPlanKind } from "@recx/db";
 import { db } from "@/lib/db";
 import { scopedStudentWhere, type StudentScope } from "@/lib/auth/scope";
+import { enrolledWhere, type EnrolledFilters, type EnrolledList } from "@/lib/admin/enrolled-filters";
+import { enrolledList } from "@/server/queries/admin-enrolled";
 
 /**
  * Read side of /admin/sheets and /admin/tracks. Plans are college-wide
@@ -224,9 +226,6 @@ export async function listPickableProblems(): Promise<PickableProblem[]> {
   });
 }
 
-/** How many enrolled students the sheet's admin page lists at most. */
-export const ENROLLEE_PAGE = 1000;
-
 export interface PlanEnrollee {
   userId: string;
   collegeId: string;
@@ -241,16 +240,24 @@ export interface PlanEnrollee {
   enrolledAt: Date;
 }
 
+export interface PlanEnrolleeList extends EnrolledList {
+  readonly rows: readonly PlanEnrollee[];
+}
+
 /**
- * The students enrolled on a plan, in the viewer's scope only, by roll
- * number. Students outside the scope are neither listed nor counted here
- * (the header's figures already count only the scope).
+ * One page of the students enrolled on a plan that match the filters, by
+ * roll number, in the viewer's scope only. Students outside the scope are
+ * neither listed nor counted here (the header's figures already count only
+ * the scope).
  */
-export async function listPlanEnrollees(scope: StudentScope, planId: string): Promise<PlanEnrollee[]> {
+export async function listPlanEnrollees(scope: StudentScope, planId: string, wanted: EnrolledFilters): Promise<PlanEnrolleeList> {
+  const list = await enrolledList(scope, { planId }, wanted);
+  const { filters } = list;
   const rows = await db.studyPlanEnrollment.findMany({
-    where: { planId, user: scopedStudentWhere(scope) },
+    where: { planId, user: scopedStudentWhere(scope, enrolledWhere(filters)) },
     orderBy: { user: { collegeId: "asc" } },
-    take: ENROLLEE_PAGE,
+    skip: (filters.page - 1) * filters.pageSize,
+    take: filters.pageSize,
     select: {
       itemsDone: true,
       itemsTotal: true,
@@ -270,17 +277,20 @@ export async function listPlanEnrollees(scope: StudentScope, planId: string): Pr
       },
     },
   });
-  return rows.map((r) => ({
-    userId: r.user.id,
-    collegeId: r.user.collegeId,
-    name: `${r.user.firstName} ${r.user.lastName}`.trim(),
-    batchYear: r.user.batchYear,
-    departmentCode: r.user.departmentCode,
-    section: r.user.section,
-    status: r.user.status,
-    itemsDone: r.itemsDone,
-    itemsTotal: r.itemsTotal,
-    completed: r.completedAt !== null,
-    enrolledAt: r.enrolledAt,
-  }));
+  return {
+    ...list,
+    rows: rows.map((r) => ({
+      userId: r.user.id,
+      collegeId: r.user.collegeId,
+      name: `${r.user.firstName} ${r.user.lastName}`.trim(),
+      batchYear: r.user.batchYear,
+      departmentCode: r.user.departmentCode,
+      section: r.user.section,
+      status: r.user.status,
+      itemsDone: r.itemsDone,
+      itemsTotal: r.itemsTotal,
+      completed: r.completedAt !== null,
+      enrolledAt: r.enrolledAt,
+    })),
+  };
 }
